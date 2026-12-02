@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
 const profile = process.env.GH_CONFIG_DIR;
-if (!profile || profile !== process.cwd() || (fs.statSync(profile).mode & 0o077) || process.env.GH_TOKEN || process.env.GITHUB_TOKEN) process.exit(2);
+if (!profile || fs.realpathSync(profile) !== fs.realpathSync(process.cwd()) || (fs.statSync(profile).mode & 0o077) || process.env.GH_TOKEN || process.env.GITHUB_TOKEN) process.exit(2);
 const state = path.join(profile, 'token');
 if (args[1] === 'login') {
   if (!['--web','--insecure-storage','--clipboard=false','https'].every(flag => args.includes(flag))) process.exit(3);

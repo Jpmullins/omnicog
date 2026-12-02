@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -127,7 +127,7 @@ test('Coding swarm integrates two real Git patches and runs the verification che
     const { patch } = await rpc<Result>('/command', { type: 'codingPatch', runId, taskId: 'verifier' })
     assert.ok(patch)
     const { verifiedPatch } = await rpc<Result>('/command', { type: 'verifiedCodingPatch', runId })
-    assert.deepEqual(verifiedPatch, { directory: repo, revision: selection.repository.revision, files: 2, patch })
+    assert.deepEqual(verifiedPatch, { directory: await realpath(repo), revision: selection.repository.revision, files: 2, patch })
     const changes = Buffer.from(patch, 'base64').toString('utf-8')
     assert.match(changes, /\+ALPHA/)
     assert.match(changes, /\+BETA/)
