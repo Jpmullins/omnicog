@@ -1,0 +1,73 @@
+name: macOS package checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/macos-package.yml'
+      - 'index.html'
+      - 'package*.json'
+      - 'scripts/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'tsconfig.json'
+      - 'vite*.mjs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            cpu: arm64
+          - runner: macos-15-intel
+            arch: x64
+            cpu: x86_64
+    env:
+      OMNICOG_ARCH: ${{ matrix.arch }}
+      OMNICOG_CPU: ${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.21.0'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Build the ad hoc signed ZIP
+        run: npm run package -- --mac zip "--$OMNICOG_ARCH" --config.mac.identity=- --config.mac.notarize=false --publish never
+      - name: Verify the extracted app on macOS
+        shell: bash
+        run: |
+          test "$(uname -m)" = "$OMNICOG_CPU"
+          shopt -s nullglob
+          archives=(release/Omnicog-*-mac.zip)
+          test "${#archives[@]}" -eq 1
+          ditto -x -k "${archives[0]}" "$RUNNER_TEMP/omnicog-bundle"
+          app="$RUNNER_TEMP/omnicog-bundle/Omnicog.app"
+          test "$(lipo -archs "$app/Contents/MacOS/Omnicog")" = "$OMNICOG_CPU"
+          codesign --verify --deep --strict "$app"
+          node scripts/verify-macos-package.mjs "$app" release/macos-check
+      - name: Save verification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-${{ matrix.arch }}-evidence
+          path: release/macos-check/
+          if-no-files-found: ignore
+          retention-days: 7
