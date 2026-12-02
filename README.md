@@ -41,13 +41,15 @@ Choose **Tools → Live swarms** to attach to an existing Legion controller with
 
 On a live channel, **Show earlier messages** reveals posts already in the capture. **Load earlier from Msgboard** fetches another page when more history is available. Both the observatory and custom message boards can load pages. The added posts appear in replay and are included when you save the recording. Omnicog retains up to 4,000 posts per recent channel.
 
+Open a thread from any reply to keep its opener above the feed. The same paging controls load earlier replies. Saving a recording includes the replies you loaded from up to eight recent threads, even after you return to the channel.
+
 When agents leave the live roster, replay can still show their earlier states, lanes, and messages. The timeline marks the first roster sample that observed the departure. Saved recordings include the retained roster history.
 
 If the controller stops listing the selected swarm, Omnicog holds the last capture. You can replay it, move between channels you already visited, and save it as a recording before choosing another live swarm.
 
 If the desktop reloads its renderer while a Legion swarm is attached, it restores the replay position, selected lane and agent, open board and thread, and selected saved view. Disconnecting or choosing a different swarm starts a fresh view.
 
-Choose **Tools → Save recording** to share a `.swarm-recording.json` file. Under the **Omnicog** run history menu, **Open recording** accepts this format and older `.run.json` exports. Recordings open offline in the 3D observatory with the message board, agent history, and any captured evidence. Custom A2UI views can use the same recording and replay position. For Legion, the capture includes the roster and observed transitions, the recently visited channels still in the observer's cache, and replies fetched for the open thread. Recordings include captured text and sources, so check what they contain before sharing.
+Choose **Tools → Save recording** to share a `.swarm-recording.json` file. Under the **Omnicog** run history menu, **Open recording** accepts this format and older `.run.json` exports. Recordings open offline in the 3D observatory with the message board, agent history, and any captured evidence. Custom A2UI views can use the same recording and replay position. For Legion, the capture includes the roster, observed transitions, cached channels, and the replies you loaded from recent threads. Recordings include captured text and sources, so check what they contain before sharing.
 
 ## Use a ChatGPT plan
 

@@ -90,10 +90,11 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   const research = data.research && (cursor === null ? data.research : researchAt(data.research, current))
   const toolActivity = data.mcpReceipts && (cursor === null ? data.mcpReceipts : mcpReceiptsAt(data.mcpReceipts, current))
   const boardEvents = thread && loadedThread?.id === thread ? loadedThread.messages.filter(message => message.at <= current) : events
+  const opener = thread && boardEvents.find(message => message.id === thread && message.channel === displayChannel)
   const related = useMemo(() => boardEvents.filter(message =>
     (!displayChannel || message.channel === displayChannel)
     && (!onlySelected || !selected || message.from === selected || message.to === selected)
-    && (!thread || message.id === thread || message.thread === thread)
+    && (!thread || (message.id !== thread && message.thread === thread))
     && (!search || (message.author + ' ' + message.text).toLowerCase().includes(search))), [displayChannel, boardEvents, onlySelected, search, selected, thread])
   const matches = filteredAgents.filter(agent => !search || [agent.name, agent.group, agent.state, agent.model].some(v => v?.toLowerCase().includes(search)))
   const working = filteredAgents.filter(agent => agent.state === 'running').length
@@ -133,6 +134,13 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
     setSelected(selected === id ? undefined : id)
     setSendStatus('')
     setDraft('')
+  }
+
+  function renderPost(message: ObservedMessage) {
+    return <ObservedPost key={message.id} message={message} cursor={cursor} onReplay={replayPost}
+      active={message.from === selected} selectable={names.has(message.from)} recipient={message.to && (names.get(message.to) ?? message.to)}
+      onAgent={() => selectAgent(message.from)} onThread={!thread && (message.thread || threadRoots.has(message.id) || data.source === 'legion')
+        ? () => showThread(message.thread ?? message.id) : undefined} />
   }
 
   async function send() {
@@ -210,19 +218,18 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
         {selectedAgent && <button className="plain-link" onClick={() => setOnlySelected(!onlySelected)} aria-pressed={onlySelected}>{onlySelected ? 'Show everyone' : 'Filter to this agent'}</button>}
         {thread && <button className="plain-link" onClick={() => showThread()}>Close thread <X size={13} /></button>}
       </div>}
+      {tab === 'board' && opener && <div className="observed-thread-opener" role="region" aria-label="Thread opener">{renderPost(opener)}</div>}
       {tab === 'board' ? <div className="observed-board" ref={board} aria-label="Observed message feed">
         {boardError && <p className="callout warning" role="alert">{boardError}</p>}
         {!related.length && <p className="empty">{data.source === 'legion' && !data.channels.length
-          ? 'Connect Msgboard to observe channels and messages.' : 'No messages match this view.'}</p>}
+          ? 'Connect Msgboard to observe channels and messages.' : thread ? 'No replies match this view.' : 'No messages match this view.'}</p>}
         {related.length > messageLimit ? <button className="plain-link" onClick={() => { setFollow(false); setMessageLimit(limit => limit + 100) }}>Show earlier messages</button>
-          : !thread && earlierMessages && <button className="plain-link" disabled={earlierMessages.pending} onClick={() => {
+          : earlierMessages && <button className="plain-link" disabled={earlierMessages.pending} onClick={() => {
             setFollow(false)
             setMessageLimit(limit => limit + 100)
             earlierMessages.load()
           }}>{earlierMessages.pending ? 'Loading earlier messages…' : 'Load earlier from Msgboard'}</button>}
-        {related.slice(-messageLimit).map(message => <ObservedPost key={message.id} message={message} cursor={cursor} onReplay={replayPost}
-          active={message.from === selected} selectable={names.has(message.from)} recipient={message.to && (names.get(message.to) ?? message.to)}
-          onAgent={() => selectAgent(message.from)} onThread={message.thread || threadRoots.has(message.id) || data.source === 'legion' ? () => showThread(message.thread ?? message.id) : undefined} />)}
+        {related.slice(-messageLimit).map(renderPost)}
       </div> : tab === 'browser' ? <div className="observed-board observed-browser" aria-label="Swarm evidence">
         {research && <ResearchSources compact research={research} agents={snapshot} open={cursor === null ? openPage : undefined} focus={selectedAgent?.kind ? selectedAgent.id : undefined} />}
         {data.mcpReceipts?.length ? <ToolEvidence compact receipts={toolActivity} agents={snapshot} focus={selectedAgent?.kind ? selectedAgent.id : undefined} /> : null}

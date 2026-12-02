@@ -371,3 +371,76 @@ test('Msgboard history loads backward without losing concurrent live posts and b
   assert.deepEqual(replay.messages, JSON.parse(JSON.stringify(snapshot.messages)))
   assert.deepEqual(observationAt(replay, post(36).created_at).messages.map(message => Number(message.id)), history.slice(0, 39).map(message => message.id))
 })
+
+test('Long Msgboard threads keep their opener, page replies and retain the captured history after closing', async t => {
+  const post = (id: number, thread?: number) => ({
+    id, seq: id, thread_id: thread, created_at: 1_795_867_200_000 + id,
+    sender: { external_id: thread ? 'replying-agent' : 'original-agent' }, body: 'Post ' + id,
+  })
+  const main = [post(1), ...Array.from({ length: 779 }, (_, index) => post(index + 2, 1)), post(781)]
+  const queries: URLSearchParams[] = []
+  const server = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    const send = (body: unknown) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/swarms') return send([{ swarm: 'threaded', agents_total: 0 }])
+    if (url.pathname === '/swarms/threaded/agents') return send({ agents: [] })
+    if (url.pathname === '/swarms/threaded/health') return send({ body: {} })
+    if (url.pathname === '/v1/channels') return send({ channels: [{ id: 1, name: 'general' }, { id: 2, name: 'review' }] })
+    if (url.pathname === '/v1/channels/2/messages') return send({ messages: [], has_more: false })
+    if (url.pathname !== '/v1/channels/1/messages') return response.writeHead(404).end()
+    const { searchParams } = url
+    const before = searchParams.get('before')
+    const after = searchParams.get('after')
+    const thread = searchParams.get('thread')
+    const limit = Number(searchParams.get('limit'))
+    queries.push(searchParams)
+    const included = main.filter(message => (!thread || String(message.id) === thread || String(message.thread_id) === thread)
+      && (before ? message.seq < Number(before) : message.seq > Number(after)))
+    const messages = before ? included.slice(-limit) : included.slice(0, limit)
+    return send({ messages, next_cursor: messages.at(-1)?.seq, has_more: included.length > messages.length })
+  })
+  const observer = new LiveObserver()
+  t.after(() => {
+    observer.disconnect()
+    server.closeAllConnections()
+    return new Promise<void>(resolve => server.close(() => resolve()))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const url = 'http://127.0.0.1:' + address.port
+  const initial = await observer.command({ type: 'connect', url, board: { url } })
+  assert.equal(initial.observation?.messages.some(message => message.id === '1'), false)
+  const opened = await observer.command({ type: 'thread', id: '1' })
+  assert.equal(opened.thread?.messages[0]?.id, '1')
+  assert.equal(opened.thread?.messages[1]?.id, '281')
+  assert.equal(opened.thread?.messages.length, 501)
+  assert.equal(opened.thread?.messages.at(-1)?.to, 'original-agent')
+  assert.equal(opened.thread.earlierMessages, true)
+  assert.ok(queries.some(query => query.get('thread') === '1' && query.get('after') === '0' && query.get('limit') === '1'))
+  const earlier = await observer.command({ type: 'earlier', channel: '1', thread: '1' })
+  assert.equal(earlier.thread?.messages[1]?.id, '31')
+  assert.equal(earlier.thread.earlierMessages, true)
+  const complete = await observer.command({ type: 'earlier', channel: '1', thread: '1' })
+  assert.equal(complete.thread?.earlierMessages, false)
+  assert.equal(complete.earlierMessages, true)
+  assert.deepEqual(complete.thread?.messages.map(message => Number(message.id)), Array.from({ length: 780 }, (_, index) => index + 1))
+  assert.deepEqual(queries.filter(query => query.has('thread') && query.has('before')).map(query => query.get('before')),
+    [String(Number.MAX_SAFE_INTEGER), '281', '31'])
+
+  main.push(post(782, 1))
+  const live = await observer.command({ type: 'poll' })
+  assert.equal(live.thread?.messages.at(-1)?.id, '782')
+  await observer.command({ type: 'thread' })
+  await observer.command({ type: 'channel', id: '2' })
+  main.push(post(783, 1))
+  await observer.command({ type: 'channel', id: '1' })
+  const count = queries.length
+  const reopened = await observer.command({ type: 'thread', id: '1' })
+  assert.equal(queries.length, count)
+  assert.equal(reopened.thread?.messages[1]?.id, '2')
+  assert.equal(reopened.thread?.messages.at(-1)?.id, '783')
+  await observer.command({ type: 'thread' })
+  const capture = await observer.command({ type: 'capture', id: 'threaded' })
+  assert.deepEqual(capture.observation?.messages.map(message => Number(message.id)), main.map(message => message.id))
+})

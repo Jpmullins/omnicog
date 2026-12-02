@@ -120,8 +120,9 @@ export function LiveSources({ live, visible, desktop, providers, saved, command,
   const chooseChannel = useCallback((id: string) => { void submit({ type: 'channel', id }) }, [submit])
   const chooseThread = useCallback((id?: string) => { void submit({ type: 'thread', id }) }, [submit])
   const channel = result.observation?.currentChannel
-  const earlierMessages = channel && result.earlierMessages
-    ? { pending: working, load: () => { void submit({ type: 'earlier', channel }) } } : undefined
+  const hasEarlier = result.thread ? result.thread.earlierMessages : result.earlierMessages
+  const earlierMessages = channel && hasEarlier
+    ? { pending: working, load: () => { void submit({ type: 'earlier', channel, thread: result.thread?.id }) } } : undefined
 
   return <section hidden={!visible} className={'live-source' + (observed && !custom ? ' external-observatory' : ' page-stack')}>
     {(result.ended || stale || (!dialog && error)) && <div className="live-connection-alert">

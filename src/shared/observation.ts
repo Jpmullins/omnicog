@@ -100,6 +100,8 @@ export function mcpReceiptsAt(receipts: McpReceipt[], time: number): McpReceipt[
   })
 }
 
+const threadId = z.string().regex(/^\d{1,16}$/)
+
 export const observerCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('connect'), url: z.url({ protocol: /^https?$/ }), token: z.string().max(8192).optional(),
@@ -108,8 +110,8 @@ export const observerCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('select'), id: z.string().min(1).max(200) }),
   z.object({ type: z.literal('channel'), id: z.string().min(1).max(200) }),
-  z.object({ type: z.literal('earlier'), channel: z.string().min(1).max(200) }),
-  z.object({ type: z.literal('thread'), id: z.string().regex(/^\d{1,16}$/).optional() }),
+  z.object({ type: z.literal('earlier'), channel: z.string().min(1).max(200), thread: threadId.optional() }),
+  z.object({ type: z.literal('thread'), id: threadId.optional() }),
   z.object({ type: z.literal('capture'), id: z.string().min(1).max(200) }),
   z.object({ type: z.literal('poll') }),
   z.object({ type: z.literal('disconnect') }),
@@ -125,7 +127,7 @@ export type ObserverResult = {
   boardError?: string
   nextPollMs?: number
   earlierMessages?: boolean
-  thread?: { id: string; messages: ObservedMessage[] }
+  thread?: { id: string; messages: ObservedMessage[]; earlierMessages?: boolean }
 }
 
 const core = [

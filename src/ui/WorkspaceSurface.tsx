@@ -8,7 +8,7 @@ import { CommonSchemas } from '@a2ui/web_core/v1_0'
 import { ArrowLeft, ChevronRight, Clock3, Globe2, Hash, ShieldCheck, UsersRound } from 'lucide-react'
 import { z } from 'zod/v3'
 import { replayActivity } from '../shared/replay-activity.js'
-import type { Observation, ObservedAgent, ObserverResult } from '../shared/observation.js'
+import type { Observation, ObservedAgent, ObservedMessage, ObserverResult } from '../shared/observation.js'
 import type { Workspace, WorkspaceFilter } from '../shared/workspace.js'
 import { workspaceAgentMatches, workspaceCatalog, workspaceLiveData, workspaceNeedsAttention, workspaceStates, workspaceSurface } from '../shared/workspace.js'
 import { McpAppPanel } from './McpApps.js'
@@ -87,12 +87,20 @@ function BoardPanel({ title, channel, focus }: { title?: string; channel?: strin
   const selectedAgent = focus === 'selected' && selected ? observation.agents.find(agent => agent.id === selected) : undefined
   const messages = thread && loadedThread?.id === thread ? loadedThread.messages : observation.messages
   const threadRoots = useMemo(() => new Set(messages.flatMap(post => post.thread ? [post.thread] : [])), [messages])
-  const related = messages.filter(post => post.channel === current && (thread ? post.thread === thread || post.id === thread :
+  const opener = thread && messages.find(post => post.id === thread && post.channel === current)
+  const related = messages.filter(post => post.channel === current && (thread ? post.id !== thread && post.thread === thread :
     !selectedAgent || post.from === selectedAgent.id || post.to === selectedAgent.id))
   const posts = related.slice(-messageLimit).reverse()
   function open(id?: string) {
     setLocalThread(id)
     onThread?.(id)
+  }
+  function renderPost(post: ObservedMessage) {
+    return <article key={post.id}>
+      <div><strong>{post.author}</strong><ReplayMessageTime at={post.at} author={post.author} current={timeline.cursor === post.at} jump={navigation.jump} /></div>
+      <p>{post.text}</p>
+      {onThread && !thread && (!offline || post.thread || threadRoots.has(post.id)) && <button className="generated-thread" onClick={() => open(post.thread ?? post.id)}>Open thread <ChevronRight size={12} /></button>}
+    </article>
   }
   return <section className="generated-panel generated-board" aria-label={title ?? 'Message board'}>
     <header><Hash size={16} /><h3>{title ?? 'Message board'}</h3>
@@ -105,16 +113,13 @@ function BoardPanel({ title, channel, focus }: { title?: string; channel?: strin
       </select>}
     </header>
     {thread ? <button className="generated-thread-back" onClick={() => open()}><ArrowLeft size={14} /> Back to channel</button> : selectedAgent && <div className="generated-board-focus">Posts involving {selectedAgent.name}</div>}
+    {opener && <div className="generated-posts generated-thread-opener" role="region" aria-label="Thread opener">{renderPost(opener)}</div>}
     {boardError && <p className="generated-empty" role="status">{boardError}</p>}
     <div className="generated-posts" ref={board}>
-      {posts.map(post => <article key={post.id}>
-        <div><strong>{post.author}</strong><ReplayMessageTime at={post.at} author={post.author} current={timeline.cursor === post.at} jump={navigation.jump} /></div>
-        <p>{post.text}</p>
-        {onThread && !thread && (!offline || post.thread || threadRoots.has(post.id)) && <button className="generated-thread" onClick={() => open(post.thread ?? post.id)}>Open thread <ChevronRight size={12} /></button>}
-      </article>)}
-      {!posts.length && <p className="generated-empty">{channel && !current ? 'Channel “' + channel + '” is unavailable.' : 'No messages in this view.'}</p>}
+      {posts.map(renderPost)}
+      {!posts.length && <p className="generated-empty">{channel && !current ? 'Channel “' + channel + '” is unavailable.' : thread ? 'No replies in this view.' : 'No messages in this view.'}</p>}
       {related.length > messageLimit ? <button className="generated-more" onClick={() => setMessageLimit(limit => limit + 80)}>Show earlier messages</button>
-        : !thread && earlierMessages && <button className="generated-more" disabled={earlierMessages.pending} onClick={() => {
+        : earlierMessages && <button className="generated-more" disabled={earlierMessages.pending} onClick={() => {
           setMessageLimit(limit => limit + 80)
           earlierMessages.load()
         }}>{earlierMessages.pending ? 'Loading earlier messages…' : 'Load earlier from Msgboard'}</button>}
