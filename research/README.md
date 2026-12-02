@@ -1,15 +1,48 @@
-# Collective Intelligence Engineering — Research Workspace
+# Collective Intelligence Engineering — Research & Venture Program (v2)
 
-This directory houses the foundational research, formal models, literature synthesis, experimental designs, empirical findings, and product/venture analysis for **Collective Intelligence Engineering**.
+Single-source-of-truth workspace on branch `cie-research` for the scientific foundations, formal framework, experimental roadmap, **Capability-First Collective Intelligence Suite** architecture, and venture execution plan.
 
-## Structure
+---
 
-- [brief.md](./brief.md) — Source founding brief (research, technology, product, and venture hypotheses).
-- `literature/` — Prior-work reviews and critical synthesis (multi-agent scaling, inference-time compute, formal/naturalized epistemology, mechanism design, organizational theory).
-- `theory/` — Formal frameworks (`S = (A, G, P, E, B, M)`, operationalized epistemic dispositions `b_i(φ | h, c)`, distributional inference operators, organizational advantage `Δ_org(B)`).
-- `experiments/` — Controlled experimental protocols, matched-budget baselines, Pareto-frontier benchmarks, and empirical logs (built on and extending the Omnicog runtime).
-- `strategy/` — Proprietary technology moats, product wedge hypotheses, and venture analysis.
+## Core Deliverables (A–G — All v2 Post-Audit Verified)
+1. **Deliverable A — Scientific Landscape & Literature Review (Chicago Author–Date + BibTeX):** [A-scientific-landscape-and-literature-review.md](./deliverables/A-scientific-landscape-and-literature-review.md) · [references.bib](./deliverables/references.bib)
+2. **Deliverable B — Formal Research Framework (Non-Mentalistic / NAE-Aligned):** [B-formal-research-framework.md](./deliverables/B-formal-research-framework.md)
+3. **Deliverable C — 18–36 Month Research Roadmap (Power-Calibrated, `Exp 0–5`):** [C-research-roadmap.md](./deliverables/C-research-roadmap.md)
+4. **Deliverable D — Product & Competitive Landscape (Capability-First Suite):** [D-product-and-competitive-landscape.md](./deliverables/D-product-and-competitive-landscape.md)
+5. **Deliverable E — Product Requirements & Technical Architecture (Clean-Room Suite):** [E-product-requirements-and-architecture.md](./deliverables/E-product-requirements-and-architecture.md)
+6. **Deliverable F — Founding & Commercial Execution Plan (2026 Market-Calibrated):** [F-founding-and-commercial-execution-plan.md](./deliverables/F-founding-and-commercial-execution-plan.md)
+7. **Deliverable G — Ongoing Decision & Evidence Tracker:** [G-decision-and-evidence-tracker.md](./deliverables/G-decision-and-evidence-tracker.md)
 
-## Relationship to Omnicog
+## Source Brief, Engineering Audit & Review Records
+- [brief.md](./brief.md) — Founding brief (§§1–12 verbatim; §§13–36 structured summary of full prompt).
+- [experiments/omnicog-testbed-gap-analysis.md](./experiments/omnicog-testbed-gap-analysis.md) — Line-verified audit of `src/` vs. $S = (A, G, P, E, B, M)$ and complete 18-item §19 infrastructure checklist.
+- [reviews/adversarial-review-synthesis.md](./reviews/adversarial-review-synthesis.md) — **Swarm Audit v1** (5-agent red-team of v1 deliverables).
+- [reviews/v2-adversarial-review.md](./reviews/v2-adversarial-review.md) — **Review #1 (Adversarial Audit of v2)**: Science/math/citation audit + Strategy/architecture red-team of the v2 rebuild.
+- [reviews/build-design-review.md](./reviews/build-design-review.md) — **Review #2 (Creative & Constructive Build Design Review)**: Iconic product design (*Charter · Cognitive Observatory · Living Evidence Ledger · Governance Console*, 6 signature UX instruments, *The Living Research Institute* #1 archetype) + unified `src/kernel/` TypeScript build blueprint (2w $\to$ 6w $\to$ 12w vertical slices).
 
-The existing Omnicog codebase (`src/`) already provides a local-first multi-agent runtime with explicit topologies (`mesh`, `hub`, `lanes`, `pipeline`), heterogeneous multi-provider model routing, hierarchical verification, and full event recording/replay. As the research program identifies concrete mechanisms, measurement instruments, and experimental harnesses, we can instrument, extend, or refactor `src/` directly on this branch (`cie-research`).
+---
+
+## Canonical Registry (Single Source of Truth — Prevent Cross-File Drift)
+
+### Experiments (`Exp 0–5`)
+| ID | Canonical Name | Phase | Primary Target |
+| :--- | :--- | :--- | :--- |
+| **`Exp 0`** | Behavioral Metrology & Instrument Validation | Phase 0 (M1–4) | 2D log-odds profile ($S_{\text{evid}}, \mathbf{u}_{\text{non-evid}}$), equivariant ICC, $\bar{\kappa}_i$, $\eta_i$, Partner-Correction E-C, negative controls |
+| **`Exp 1`** | Epistemic Resilience & Strategic vs. Contextual Attribution | Phase 1 (M4–8) | Martingale-breaking protocols, fault injection, pre/post $\Delta\hat{\rho}_{ij}$, $2\times 2$ incentive-vs.-framing test |
+| **`Exp 2`** | Institutional Verification & Correlated Judgment | Phase 1 (M6–10) | Separation of duties, cross-family factor correlation, oracle-integrity/reproducer gating, Neyman–Pearson false-approval reduction |
+| **`Exp 3`** | Matched-Budget Organizational Scaling Laws | Phase 1 (M7–12) | Fractional-factorial Pareto hypervolume over separate USD / FLOP / latency axes, tool-matched baselines, generational drift slope |
+| **`Exp 4`** | Diachronic Institutional Memory ($M_{\text{inst}}$) | Phase 2 (M12–18) | Content-hash-pinned persistent memory over $T = 100$ sequential tasks vs. RAG + delayed poisoning resistance |
+| **`Exp 5`** | Institution-Specialized Post-Training | Phase 2 (M15–24) | 7B–32B Specialist Falsifier / Adjudicator / Compressor via precision-constrained RLVR on synthetic adversarial simulators |
+
+### Phases & Hard Gates
+- **Pre-Seed (M1–12, 4 FTEs, \$2.25M):** Phase 0 (`M4` Metrology Gate) + Phase 1 (`M12` Generational Pareto / Attenuation Gate + 2 paid design partners).
+- **Seed (M12–24/30, 10–14 FTEs, \$8M–\$12M):** Phase 2 (`M18` Diachronic Memory + `ORG-COMP` OOD Gate; `M24` Specialist Models Gate).
+- **Series A (M24–36, 25–40 FTEs, \$25M–\$45M+):** Phase 3 (`M30` Auditable Latent Comm Gate; `M36` Multi-Month Persistent Organization Viability Gate).
+
+### Canonical Symbols
+- $S = (A, G, P, E, B, M)$ — Collective system tuple; $P = (Q, \mathcal{I}, \delta_{\text{inst}}, \Gamma_{\text{reg}}, \Gamma_{\text{stat}})$ (alphabet $\mathcal{I}$, reserving $\Sigma$ for covariance).
+- $b_{i,t,E}(\phi \mid h, c)$ — Speaker-at-a-time behavioral assent disposition (never reified as $[\phi]$).
+- $\delta_{i,t,E}(\phi, m)$ — Clipped log-odds update; $(S_{\text{evid}}(i), \mathbf{u}_{\text{non-evid}}(i))$ — 2D Behavioral Susceptibility Profile.
+- $\Delta_{\text{org}}(B)$ — Organizational advantage over tool-matched baseline envelope $J_{\text{baseline}^*}(B)$.
+- $n_{\text{eff}} = n / [1 + (n-1)\bar{\rho}]$ — Exchangeable Bernoulli diagnostic only (aggregation uses factor-structured Dawid–Skene / shrunk non-negative LDA).
+- $\mathcal{V}_P$ — Institutional viability kernel for non-terminating environments (§15).
