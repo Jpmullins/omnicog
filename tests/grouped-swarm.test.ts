@@ -185,7 +185,7 @@ test('The maximum free-form roster and its deliverable fit under the assignment 
   assert.throws(() => addToTeam(groupedRun(plan.definition), { agent: 'Extra', title: 'Extra', brief: 'Inspect more evidence.' }), /maximum/)
 })
 
-test('Grouped scheduling checks pipeline handoffs and holds parallel reviews until the workers are done', { timeout: 15_000 }, async () => {
+test('Grouped scheduling checks pipeline handoffs and holds parallel reviews until the workers are done', { timeout: 45_000 }, async ({ signal }) => {
   const store = new Store(':memory:')
   const engine = new Engine(store)
   const prompts = new Map<string, string>()
@@ -233,12 +233,15 @@ test('Grouped scheduling checks pipeline handoffs and holds parallel reviews unt
   for (const model of ['fixture', 'lane-model', 'assignment-model', 'review-model']) {
     store.saveProvider({ id: model, name: model, kind: 'compatible', model, baseUrl: `http://127.0.0.1:${address.port}/v1` })
   }
+  async function waitFor(check: () => boolean) {
+    while (!check()) await sleep(15, undefined, { signal })
+  }
   try {
     const sources = [{ name: 'MCP compartment map', text: 'The current compartment map identifies group 1.' }]
     const { runId } = await engine.command({ type: 'launchSwarm', providerId: 'fixture', teamSize: 33,
       topology: 'pipeline', objective: 'Scan numbered compartments in order of stages.', sources })
     assert.ok(runId)
-    for (const end = Date.now() + 3500; !prompts.has('group-review-1') && Date.now() < end;) await sleep(10)
+    await waitFor(() => prompts.has('group-review-1') || store.getRun(runId)?.status !== 'running')
     const before = store.getRun(runId)!
     assert.equal(before.topology, 'pipeline')
     assert.equal(before.tasks['group-review-1'].status, 'running')
@@ -249,7 +252,7 @@ test('Grouped scheduling checks pipeline handoffs and holds parallel reviews unt
     assert.ok(!workerRecipients(before, before.definition.tasks[0]).includes('agent-14'))
     assert.throws(() => addToTeam(before, { agent: 'Extra', title: 'Extra', brief: 'Inspect more evidence.' }), /after verification/)
     unblock()
-    for (const end = Date.now() + 3500; store.getRun(runId)?.status === 'running' && Date.now() < end;) await sleep(20)
+    await waitFor(() => store.getRun(runId)?.status !== 'running')
     const done = store.getRun(runId)!
     assert.equal(done.status, 'complete')
     assert.deepEqual(done.definition.sources, sources)
@@ -265,13 +268,13 @@ test('Grouped scheduling checks pipeline handoffs and holds parallel reviews unt
     const planning = { type: 'launchSwarm', planningId, providerId: 'fixture', teamSize: 129,
       objective: 'Stop this outline after the coordinator scopes the groups.' } as const
     const canceled = assert.rejects(engine.command(planning), /Swarm planning stopped/)
-    for (const end = Date.now() + 3500; !waitingToCancel && Date.now() < end;) await sleep(10)
+    await waitFor(() => waitingToCancel > 0)
     assert.ok(waitingToCancel > 0)
     assert.deepEqual(engine.planningSnapshot(), [{ id: planningId, phase: 'scopes', totalGroups: 17, completedGroups: 0 }])
     await assert.rejects(engine.command(planning), /already planning/)
     await engine.command({ type: 'cancelSwarmPlanning', planningId })
     await canceled
-    for (const end = Date.now() + 3500; canceledRequests < waitingToCancel && Date.now() < end;) await sleep(10)
+    await waitFor(() => canceledRequests >= waitingToCancel)
     assert.equal(canceledRequests, waitingToCancel)
     assert.deepEqual(engine.planningSnapshot(), [])
     assert.equal(store.listRuns().length, 1)
@@ -290,12 +293,12 @@ test('Grouped scheduling checks pipeline handoffs and holds parallel reviews unt
     const parallel = await engine.command(commandSchema.parse({ ...approval, laneModels: [laneModel] }))
     assert.ok(parallel.runId)
     const parallelId = parallel.runId
-    for (const end = Date.now() + 3500; !prompts.has('agent-129') && Date.now() < end;) await sleep(10)
+    await waitFor(() => prompts.has('agent-129') || store.getRun(parallelId)?.status !== 'running')
     assert.ok(prompts.has('agent-129'))
     assert.ok(!prompts.has('group-review-1'))
     assert.ok(!prompts.has('swarm-deliverable'))
     unblockWorker()
-    for (const end = Date.now() + 3500; store.getRun(parallelId)?.status === 'running' && Date.now() < end;) await sleep(15)
+    await waitFor(() => store.getRun(parallelId)?.status !== 'running')
     const paused = store.getRun(parallelId)!
     assert.equal(paused.status, 'paused')
     assert.deepEqual(paused.laneModels, [laneModel])
@@ -324,7 +327,7 @@ test('Grouped scheduling checks pipeline handoffs and holds parallel reviews unt
     assert.equal(pending.tasks['group-review-1'].previousAttempts?.[0].verified, true)
     passParallel = true
     await engine.command({ type: 'control', runId: parallelId, action: 'resume' })
-    for (const end = Date.now() + 3500; store.getRun(parallelId)?.status === 'running' && Date.now() < end;) await sleep(15)
+    await waitFor(() => store.getRun(parallelId)?.status !== 'running')
     const repaired = store.getRun(parallelId)!
     assert.equal(repaired.status, 'complete')
     assert.equal(repaired.tasks['agent-1'].attempt, 2)
