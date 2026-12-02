@@ -12,6 +12,7 @@ import type { Observation, ObservedAgent, ObserverResult } from '../shared/obser
 import type { Workspace, WorkspaceFilter } from '../shared/workspace.js'
 import { workspaceAgentMatches, workspaceCatalog, workspaceLiveData, workspaceNeedsAttention, workspaceStates, workspaceSurface } from '../shared/workspace.js'
 import { McpAppPanel } from './McpApps.js'
+import type { EarlierMessages } from './Observe.js'
 import { GuidanceComposer } from './GuidanceComposer.js'
 import type { GuidanceAccess } from './GuidanceComposer.js'
 import { ResearchSources } from './Research.js'
@@ -44,6 +45,7 @@ type Context = {
   onChannel?: (id: string) => void
   onThread?: (id?: string) => void
   loadedThread?: ObserverResult['thread']
+  earlierMessages?: EarlierMessages
   boardError?: string
 }
 const Source = createContext<Context | null>(null)
@@ -65,9 +67,10 @@ function MapPanel({ title, lane, model, role, state }: WorkspaceFilter & { title
 }
 
 function BoardPanel({ title, channel, focus }: { title?: string; channel?: string; focus?: 'all' | 'selected' }) {
-  const { observation, timeline, navigation, selected, onChannel, onThread, loadedThread, boardError, offline } = useSource()
+  const { observation, timeline, navigation, selected, onChannel, onThread, loadedThread, earlierMessages, boardError, offline } = useSource()
   const [override, setOverride] = useState<string>()
   const [localThread, setLocalThread] = useState<string>()
+  const [messageLimit, setMessageLimit] = useState(80)
   const thread = onThread ? loadedThread?.id : localThread
   const requestedChannel = observation.channels.find(room => normalized(room.name) === normalized(channel) || room.id === channel)?.id
   const current = (onChannel ? observation.currentChannel ?? requestedChannel : override ?? requestedChannel)
@@ -80,11 +83,13 @@ function BoardPanel({ title, channel, focus }: { title?: string; channel?: strin
     if (observation.currentChannel !== requestedChannel) onChannel(requestedChannel)
   }, [requestedChannel, observation.currentChannel, onChannel])
   useEffect(() => { if (navigation.revision && board.current) board.current.scrollTop = 0 }, [navigation.revision])
+  useEffect(() => { setMessageLimit(80) }, [current, thread])
   const selectedAgent = focus === 'selected' && selected ? observation.agents.find(agent => agent.id === selected) : undefined
   const messages = thread && loadedThread?.id === thread ? loadedThread.messages : observation.messages
   const threadRoots = useMemo(() => new Set(messages.flatMap(post => post.thread ? [post.thread] : [])), [messages])
-  const posts = messages.filter(post => post.channel === current && (thread ? post.thread === thread || post.id === thread :
-    !selectedAgent || post.from === selectedAgent.id || post.to === selectedAgent.id)).slice(-80).reverse()
+  const related = messages.filter(post => post.channel === current && (thread ? post.thread === thread || post.id === thread :
+    !selectedAgent || post.from === selectedAgent.id || post.to === selectedAgent.id))
+  const posts = related.slice(-messageLimit).reverse()
   function open(id?: string) {
     setLocalThread(id)
     onThread?.(id)
@@ -108,6 +113,11 @@ function BoardPanel({ title, channel, focus }: { title?: string; channel?: strin
         {onThread && !thread && (!offline || post.thread || threadRoots.has(post.id)) && <button className="generated-thread" onClick={() => open(post.thread ?? post.id)}>Open thread <ChevronRight size={12} /></button>}
       </article>)}
       {!posts.length && <p className="generated-empty">{channel && !current ? 'Channel “' + channel + '” is unavailable.' : 'No messages in this view.'}</p>}
+      {related.length > messageLimit ? <button className="generated-more" onClick={() => setMessageLimit(limit => limit + 80)}>Show earlier messages</button>
+        : !thread && earlierMessages && <button className="generated-more" disabled={earlierMessages.pending} onClick={() => {
+          setMessageLimit(limit => limit + 80)
+          earlierMessages.load()
+        }}>{earlierMessages.pending ? 'Loading earlier messages…' : 'Load earlier from Msgboard'}</button>}
     </div>
   </section>
 }

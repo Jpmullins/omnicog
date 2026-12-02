@@ -8,6 +8,7 @@ import { exampleWorkspace, workspaceSchema } from '../shared/workspace.js'
 import type { SavedWorkspace, Workspace } from '../shared/workspace.js'
 import { download, Modal } from './Editor.js'
 import { useMcpApps } from './McpApps.js'
+import type { EarlierMessages } from './Observe.js'
 import { ReplayNotice } from './ReplayTransport.js'
 import type { WorkspaceTimeline } from './WorkspaceSurface.js'
 import type { GuidanceAccess } from './GuidanceComposer.js'
@@ -24,7 +25,7 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error?: strin
   }
 }
 
-export function Workspaces({ observation, providers, saved, command, run, connect, openAgent, openPage, onChannel, onThread, loadedThread, boardError, stale, selection, timeline, offline, initialWorkspaceId, onWorkspaceSelection }: {
+export function Workspaces({ observation, providers, saved, command, run, connect, openAgent, openPage, onChannel, onThread, loadedThread, earlierMessages, boardError, stale, selection, timeline, offline, initialWorkspaceId, onWorkspaceSelection }: {
   observation: Observation
   providers: Provider[]
   saved: SavedWorkspace[]
@@ -36,6 +37,7 @@ export function Workspaces({ observation, providers, saved, command, run, connec
   onChannel?: (id: string) => void
   onThread?: (id?: string) => void
   loadedThread?: ObserverResult['thread']
+  earlierMessages?: EarlierMessages
   boardError?: string
   stale?: boolean
   selection?: { agent?: string; select: (id?: string) => void }
@@ -206,7 +208,7 @@ export function Workspaces({ observation, providers, saved, command, run, connec
         changeModel={agent => {
           setError('')
           setModelChange({ agent, provider: '' })
-        }} onChannel={onChannel} onThread={onThread} loadedThread={loadedThread} boardError={boardError} />
+        }} onChannel={onChannel} onThread={onThread} loadedThread={loadedThread} earlierMessages={earlierMessages} boardError={boardError} />
     </Suspense></PreviewBoundary>}
     {source !== undefined && <Modal title="A2UI workspace source" wide close={() => { setSource(undefined); setError('') }}>
       <div className="provider-form"><label>Workspace JSON<textarea className="generated-source" rows={16} value={source} maxLength={100_000} onChange={event => setSource(event.target.value)} spellCheck={false} /></label>

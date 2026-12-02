@@ -298,3 +298,76 @@ test('Legion observation paginates 1,000 agents and follows Msgboard cursors and
     await new Promise<void>(resolve => server.close(() => resolve()))
   }
 })
+
+test('Msgboard history loads backward without losing concurrent live posts and becomes part of replay', async t => {
+  const postTime = Date.parse('2026-11-28T12:00:00.000Z')
+  function post(id: number) {
+    // Both sides of the first page boundary have the same timestamp.
+    return { id, seq: id, created_at: postTime + Math.floor(id / 10), body: 'Post ' + id, sender: { external_id: 'agent' } }
+  }
+  const history = Array.from({ length: 620 }, (_, index) => post(index + 1))
+  const requests: string[] = []
+  let signalLiveRequest!: () => void
+  let releaseLive!: () => void
+  const liveRequested = new Promise<void>(resolve => { signalLiveRequest = resolve })
+  const waitForRelease = new Promise<void>(resolve => { releaseLive = resolve })
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    const send = (body: unknown) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+    if (url.pathname === '/swarms') return send([{ swarm: 'catalog', agents_total: 0 }])
+    if (url.pathname === '/swarms/catalog/agents') return send({ agents: [] })
+    if (url.pathname === '/swarms/catalog/health') return send({ body: {} })
+    if (url.pathname === '/v1/channels') return send({ channels: [{ id: 1, name: 'general' }] })
+    if (url.pathname !== '/v1/channels/1/messages') return response.writeHead(404).end()
+    const before = url.searchParams.get('before')
+    const after = url.searchParams.get('after')
+    const limit = Number(url.searchParams.get('limit'))
+    requests.push(before ? 'before:' + before : 'after:' + after)
+    if (after === '620') {
+      signalLiveRequest()
+      await waitForRelease
+    }
+    const matches = history.filter(message => before ? message.seq < Number(before) : message.seq > Number(after))
+    const messages = before ? matches.slice(-limit) : matches.slice(0, limit)
+    return send({ messages, has_more: messages.length < matches.length, next_cursor: messages.at(-1)?.seq })
+  })
+  const observer = new LiveObserver()
+  t.after(() => {
+    observer.disconnect()
+    releaseLive()
+    server.closeAllConnections()
+    return new Promise<void>(resolve => server.close(() => resolve()))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const url = 'http://127.0.0.1:' + address.port
+  const first = await observer.command({ type: 'connect', url, board: { url } })
+  assert.equal(first.earlierMessages, true)
+  assert.equal(first.observation?.messages[0]?.id, '371')
+
+  const live = observer.command({ type: 'poll' })
+  await liveRequested
+  history.push(post(621))
+  const earlier = await observer.command({ type: 'earlier', channel: '1' })
+  assert.equal(earlier.earlierMessages, true)
+  assert.deepEqual(earlier.observation?.messages.map(message => Number(message.id)), Array.from({ length: 500 }, (_, index) => index + 121))
+  releaseLive()
+  const merged = await live
+  assert.equal(merged.observation?.messages.length, 501)
+  assert.equal(merged.observation?.messages[0]?.id, '121')
+  assert.equal(merged.observation?.messages.at(-1)?.id, '621')
+
+  await observer.command({ type: 'earlier', channel: 'unselected' })
+  const all = await observer.command({ type: 'earlier', channel: '1' })
+  assert.deepEqual(requests, ['before:' + Number.MAX_SAFE_INTEGER, 'after:620', 'before:371', 'before:121'])
+  assert.equal(all.earlierMessages, false)
+  assert.deepEqual(all.observation?.messages.map(message => Number(message.id)), history.map(message => message.id))
+  await observer.command({ type: 'poll' })
+  assert.equal(requests.at(-1), 'after:621')
+
+  const snapshot = (await observer.command({ type: 'capture', id: 'catalog' })).observation!
+  const replay = readSwarmRecording(JSON.stringify(swarmRecording(snapshot))).observation
+  assert.deepEqual(replay.messages, JSON.parse(JSON.stringify(snapshot.messages)))
+  assert.deepEqual(observationAt(replay, post(36).created_at).messages.map(message => Number(message.id)), history.slice(0, 39).map(message => message.id))
+})

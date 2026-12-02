@@ -39,6 +39,8 @@ The replay track shows when posts and agent state changes occurred. Hover over a
 
 Choose **Tools → Live swarms** to attach to an existing Legion controller with an optional Msgboard URL. The same observatory displays the controller's roster and health. Open **Board** to switch channels, read threads, or find an agent. Omnicog follows the active channel and resumes its message cursor when you return to a recent channel. Replay uses observations recorded during the attachment and the message history retrieved from Msgboard. The attachment keeps collecting while you visit a local run. Requests are read-only and credentials stay in the desktop session.
 
+On a live channel, **Show earlier messages** reveals posts already in the capture. **Load earlier from Msgboard** fetches another page when more history is available. Both the observatory and custom message boards can load pages. The added posts appear in replay and are included when you save the recording. Omnicog retains up to 4,000 posts per recent channel.
+
 When agents leave the live roster, replay can still show their earlier states, lanes, and messages. The timeline marks the first roster sample that observed the departure. Saved recordings include the retained roster history.
 
 If the controller stops listing the selected swarm, Omnicog holds the last capture. You can replay it, move between channels you already visited, and save it as a recording before choosing another live swarm.

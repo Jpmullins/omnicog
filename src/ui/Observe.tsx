@@ -29,8 +29,9 @@ export type ObservationPosition = ReplayPosition & {
 export type ObservatoryState = ObservationPosition & {
   board: boolean; closeBoard: () => void;
 }
+export type EarlierMessages = { load: () => void; pending: boolean }
 
-export function Observe({ data, run, command, openTranscript, openPage, onChannel, onThread, loadedThread, boardError, stale, observatory, position, laneFilter, active = true }: {
+export function Observe({ data, run, command, openTranscript, openPage, onChannel, onThread, loadedThread, earlierMessages, boardError, stale, observatory, position, laneFilter, active = true }: {
   data: Observation
   run?: Run
   command?: (input: Command) => Promise<Result>
@@ -39,6 +40,7 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   onChannel?: (id: string) => void
   onThread?: (id?: string) => void
   loadedThread?: ObserverResult['thread']
+  earlierMessages?: EarlierMessages
   boardError?: string
   stale?: boolean
   observatory?: ObservatoryState
@@ -212,7 +214,12 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
         {boardError && <p className="callout warning" role="alert">{boardError}</p>}
         {!related.length && <p className="empty">{data.source === 'legion' && !data.channels.length
           ? 'Connect Msgboard to observe channels and messages.' : 'No messages match this view.'}</p>}
-        {related.length > messageLimit && <button className="plain-link" onClick={() => { setFollow(false); setMessageLimit(limit => limit + 100) }}>Show earlier messages</button>}
+        {related.length > messageLimit ? <button className="plain-link" onClick={() => { setFollow(false); setMessageLimit(limit => limit + 100) }}>Show earlier messages</button>
+          : !thread && earlierMessages && <button className="plain-link" disabled={earlierMessages.pending} onClick={() => {
+            setFollow(false)
+            setMessageLimit(limit => limit + 100)
+            earlierMessages.load()
+          }}>{earlierMessages.pending ? 'Loading earlier messages…' : 'Load earlier from Msgboard'}</button>}
         {related.slice(-messageLimit).map(message => <ObservedPost key={message.id} message={message} cursor={cursor} onReplay={replayPost}
           active={message.from === selected} selectable={names.has(message.from)} recipient={message.to && (names.get(message.to) ?? message.to)}
           onAgent={() => selectAgent(message.from)} onThread={message.thread || threadRoots.has(message.id) || data.source === 'legion' ? () => showThread(message.thread ?? message.id) : undefined} />)}

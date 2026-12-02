@@ -119,6 +119,9 @@ export function LiveSources({ live, visible, desktop, providers, saved, command,
     : result.thread
   const chooseChannel = useCallback((id: string) => { void submit({ type: 'channel', id }) }, [submit])
   const chooseThread = useCallback((id?: string) => { void submit({ type: 'thread', id }) }, [submit])
+  const channel = result.observation?.currentChannel
+  const earlierMessages = channel && result.earlierMessages
+    ? { pending: working, load: () => { void submit({ type: 'earlier', channel }) } } : undefined
 
   return <section hidden={!visible} className={'live-source' + (observed && !custom ? ' external-observatory' : ' page-stack')}>
     {(result.ended || stale || (!dialog && error)) && <div className="live-connection-alert">
@@ -136,14 +139,14 @@ export function LiveSources({ live, visible, desktop, providers, saved, command,
     {observed && displayed && <div key={location?.attachmentId} className="live-stage">
       <div className="observatory-canvas" hidden={custom}>
         <Observe data={observed} active={visible && !custom} boardError={result.boardError || (!dialog ? error : undefined)} stale={Boolean(stale)}
-          loadedThread={result.thread} onThread={chooseThread} onChannel={chooseChannel}
+          loadedThread={result.thread} earlierMessages={earlierMessages} onThread={chooseThread} onChannel={chooseChannel}
           laneFilter={{ lane, select: setLane }} observatory={{ cursor, seek: setCursor, agent, select: setAgent, board, closeBoard }} />
       </div>
       {customOpened && <div hidden={!custom}>
         <Workspaces observation={displayed} providers={providers} saved={saved} command={command} connect={connect}
           initialWorkspaceId={layout} onWorkspaceSelection={setLayout}
           selection={{ agent, select: setAgent }} timeline={{ history: observed, cursor, seek: setCursor, active: visible && custom }}
-          boardError={result.boardError || (!dialog ? error : undefined)} stale={Boolean(stale)} loadedThread={thread}
+          boardError={result.boardError || (!dialog ? error : undefined)} stale={Boolean(stale)} loadedThread={thread} earlierMessages={earlierMessages}
           onThread={chooseThread} onChannel={visible && custom ? chooseChannel : undefined} />
       </div>}
     </div>}

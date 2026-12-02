@@ -108,6 +108,7 @@ export const observerCommandSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('select'), id: z.string().min(1).max(200) }),
   z.object({ type: z.literal('channel'), id: z.string().min(1).max(200) }),
+  z.object({ type: z.literal('earlier'), channel: z.string().min(1).max(200) }),
   z.object({ type: z.literal('thread'), id: z.string().regex(/^\d{1,16}$/).optional() }),
   z.object({ type: z.literal('capture'), id: z.string().min(1).max(200) }),
   z.object({ type: z.literal('poll') }),
@@ -123,6 +124,7 @@ export type ObserverResult = {
   error?: string
   boardError?: string
   nextPollMs?: number
+  earlierMessages?: boolean
   thread?: { id: string; messages: ObservedMessage[] }
 }
 

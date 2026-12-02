@@ -17,11 +17,12 @@ const agentPage = z.object({
 const channelList = z.object({ channels: z.array(z.object({ id: z.number(), name: z.string(), kind: z.string().optional() })) })
 const messagePage = z.object({
   messages: z.array(z.object({
-    id: z.number(), seq: z.number(), created_at: z.union([z.number(), z.string()]),
+    id: z.int().positive(), seq: z.int().positive(), created_at: z.union([z.number(), z.string()]),
     body: z.string(), thread_id: z.number().nullish(), reply_to: z.number().nullish(),
     sender: z.object({ id: z.number().optional(), external_id: z.string(), display_name: z.string().nullish() }),
   })),
   next_cursor: z.number().nullish(),
+  has_more: z.boolean().optional(),
 })
 const healthSchema = z.object({ body: z.object({ alerts: z.array(z.object({ msg: z.string() })).optional() }) })
 
@@ -29,7 +30,11 @@ type Credentials = { url: string; token?: string }
 type Connection = Extract<ObserverCommand, { type: 'connect' }>
 type Board = NonNullable<Connection['board']>
 type BoardPage = z.infer<typeof messagePage>['messages']
+type BoardCapture = { cursor: number; before?: number; messages: ObservedMessage[] }
 type Registry = { agents: ObservedAgent[]; complete: boolean }
+const boardPageSize = 250
+const boardHistoryLimit = 4000
+const compareBoardPosts = (a: ObservedMessage, b: ObservedMessage) => a.at - b.at || Number(a.id) - Number(b.id)
 
 class ExternalError extends Error {
   constructor(service: string, readonly status?: number, readonly retryMs?: number) {
@@ -116,7 +121,13 @@ function boardMessages(channel: string, page: BoardPage, existing: ObservedMessa
       thread: message.thread_id ? String(message.thread_id) : undefined, to: parent?.from,
     })
   }
-  return [...messages.values()].sort((a, b) => a.at - b.at).slice(-4000)
+  return [...messages.values()].sort(compareBoardPosts).slice(-boardHistoryLimit)
+}
+
+function earlierCursor(page: z.infer<typeof messagePage>, limit: number) {
+  if (!page.messages.length || !(page.has_more ?? page.messages.length === limit)) return undefined
+  // The upstream next_cursor points to the newest message even in a backward page.
+  return Math.min(...page.messages.map(message => message.seq))
 }
 
 function recordRoster(observation: Observation, registry: Registry, at: number) {
@@ -169,16 +180,19 @@ export class LiveObserver {
   private lastChannels = 0
   private boardRetryAt = 0
   private lastHealth = 0
-  private readonly boardHistory = new Map<string, { cursor: number; messages: ObservedMessage[] }>()
+  private readonly boardHistory = new Map<string, BoardCapture>()
   private thread?: ObserverResult['thread']
   private threadRequest = 0
   private lastPoll?: Promise<ObserverResult>
 
   private result(extra: Partial<ObserverResult> = {}): ObserverResult {
+    const capture = this.channel ? this.boardHistory.get(this.channel) : undefined
     return {
       sources: this.sources.map(item => ({ id: item.swarm, name: item.swarm, agents: item.agents_total })), connected: Boolean(this.connection),
       attachmentId: this.attachmentId, observation: this.observation, ended: this.ended || undefined,
-      boardError: this.boardError, thread: this.thread, ...extra,
+      boardError: this.boardError, thread: this.thread,
+      earlierMessages: !this.ended && capture?.before !== undefined && capture.messages.length < boardHistoryLimit,
+      ...extra,
     }
   }
 
@@ -210,12 +224,13 @@ export class LiveObserver {
         channels.add(post.channel)
       }
       return this.result({ observation: {
-        ...observation, live: false, messages: [...messages.values()].sort((a, b) => a.at - b.at),
+        ...observation, live: false, messages: [...messages.values()].sort(compareBoardPosts),
         channels: observation.channels.filter(channel => channels.has(channel.id)),
         currentChannel: observation.currentChannel && channels.has(observation.currentChannel) ? observation.currentChannel : undefined,
       } })
     }
     if (!this.connection) return this.result()
+    if (input.type === 'earlier') return this.readEarlier(input.channel)
     if (input.type === 'thread') {
       const request = ++this.threadRequest
       if (!input.id) {
@@ -362,12 +377,13 @@ export class LiveObserver {
       if (registryError instanceof ExternalError && registryError.status === 404) this.lastRoster = 0
       if (registry && !registryError) this.lastAgents = now
       if (refreshHealth) this.lastHealth = now
+      const capture = this.channel ? this.boardHistory.get(this.channel) : undefined
       this.observation = {
         ...observation,
         ...(nextRoster && recordRoster(observation, nextRoster, now)),
         live: !current?.released,
         updatedAt: registryError ? observation.updatedAt : now,
-        messages: board?.messages ?? observation.messages,
+        messages: capture?.messages ?? board?.messages ?? observation.messages,
         channels: board?.channels ?? observation.channels,
         currentChannel: this.channel,
         stats: {
@@ -408,6 +424,33 @@ export class LiveObserver {
     return { agents: [...agents.values()].slice(0, 10_000), complete: !cursor && agents.size <= 10_000 }
   }
 
+  private async readEarlier(channel: string): Promise<ObserverResult> {
+    const board = this.connection?.board
+    const capture = this.boardHistory.get(channel)
+    const before = capture?.before
+    if (!board || this.ended || this.channel !== channel || !capture || before === undefined) return this.result()
+    const limit = Math.min(boardPageSize, boardHistoryLimit - capture.messages.length)
+    if (limit <= 0) return this.result()
+    const signal = this.lifetime.signal
+    const current = () => !signal.aborted && !this.ended && this.channel === channel && this.boardHistory.get(channel)?.before === before
+    try {
+      const parameters = new URLSearchParams({ before: String(before), limit: String(limit) })
+      const page = messagePage.parse(await this.boardRequest(board, '/channels/' + encodeURIComponent(channel) + '/messages?' + parameters, signal))
+      if (!current()) return this.result()
+      if (page.messages.some(message => message.seq >= before)) throw new Error('Msgboard returned an overlapping history page. Try loading earlier messages again.')
+      const latest = this.boardHistory.get(channel)!
+      const messages = boardMessages(channel, page.messages, latest.messages)
+      this.boardHistory.set(channel, { ...latest, before: earlierCursor(page, limit), messages })
+      if (this.observation) this.observation = { ...this.observation, messages }
+    } catch (error) {
+      if (current()) {
+        if (error instanceof z.ZodError) throw new Error('Msgboard returned an unsupported history page.')
+        throw error
+      }
+    }
+    return this.result()
+  }
+
   private async readBoard(board: Board, observation: Observation, signal: AbortSignal) {
     if (Date.now() < this.boardRetryAt) return
     const read = (path: string) => this.boardRequest(board, path, signal)
@@ -420,15 +463,18 @@ export class LiveObserver {
         this.lastChannels = Date.now()
       }
       const channel = rooms.find(room => room.id === this.channel) ?? rooms.find(room => room.name === 'general') ?? rooms[0]
-      if (!channel) return { channels: rooms, messages: [] }
+      if (!channel) {
+        this.channel = undefined
+        return { channels: rooms, messages: [] }
+      }
       const switched = this.channel !== channel.id
-      const captured = this.boardHistory.get(channel.id)
-      const cursor = captured?.cursor
-      const parameters = new URLSearchParams({ limit: '250' })
+      const cursor = this.boardHistory.get(channel.id)?.cursor
+      const parameters = new URLSearchParams({ limit: String(boardPageSize) })
       if (cursor === undefined) parameters.set('before', String(Number.MAX_SAFE_INTEGER))
       else parameters.set('after', String(cursor))
       const page = messagePage.parse(await read('/channels/' + encodeURIComponent(channel.id) + '/messages?' + parameters))
       if (signal.aborted) return
+      const captured = this.boardHistory.get(channel.id)
       const messages = boardMessages(channel.id, page.messages, captured?.messages ?? [])
       const thread = this.thread
       if (thread && !switched) {
@@ -438,7 +484,7 @@ export class LiveObserver {
       this.channel = channel.id
       const nextCursor = Math.max(cursor ?? 0, page.next_cursor ?? 0, ...page.messages.map(message => message.seq))
       this.boardHistory.delete(channel.id)
-      this.boardHistory.set(channel.id, { messages, cursor: nextCursor })
+      this.boardHistory.set(channel.id, { messages, cursor: nextCursor, before: captured ? captured.before : earlierCursor(page, boardPageSize) })
       if (this.boardHistory.size > 8) this.boardHistory.delete(this.boardHistory.keys().next().value!)
       this.boardError = undefined
       this.boardRetryAt = 0
