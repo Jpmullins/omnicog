@@ -3,7 +3,7 @@ import type { Run, TaskDefinition } from './protocol.js'
 import { workerId } from './workers.js'
 
 const providerId = z.string().min(1).max(100)
-const modelRouteSchema = z.discriminatedUnion('kind', [
+export const modelRouteSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('provider'), providerId }),
   z.strictObject({ kind: z.literal('worker'), workerId }),
 ])
@@ -18,6 +18,11 @@ export type LaneModel = z.infer<typeof laneModelSchema>
 export type ProviderReceipt = { id: string; name: string; model: string }
 
 type LaneAssignment = Pick<TaskDefinition, 'role' | 'purpose' | 'lane'>
+
+export function canChangeReviewModel(run: Run) {
+  return !run.sample && !run.repository && run.status === 'paused' && Boolean(run.mode === 'swarm' || run.dataset)
+    && run.definition.tasks.some(task => task.role === 'verifier' && !['complete', 'retired'].includes(run.tasks[task.id].status))
+}
 
 export function modelLane(task: LaneAssignment) {
   return task.role === 'worker' && !task.purpose ? task.lane : undefined

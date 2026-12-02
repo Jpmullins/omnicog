@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import {
   ArrowDownToLine, ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock3, CloudOff,
   DraftingCompass, FileText, FolderOpen, GitBranch, Globe2, Layers3, LayoutTemplate, Network, PanelRight, Pencil, Play, Plus,
-  MessageSquare, Plug, Puzzle, Radio, Search, SlidersHorizontal, Square, Workflow as WorkflowIcon, X,
+  MessageSquare, Plug, Puzzle, Radio, Search, ShieldCheck, SlidersHorizontal, Square, Workflow as WorkflowIcon, X,
 } from 'lucide-react'
 import type { Command, Definition, DesktopBridge, Result, Run, Snapshot, SwarmSource } from '../shared/protocol.js'
 import { sourceCountLimit, sourcesTextLimit } from '../shared/protocol.js'
@@ -12,6 +12,7 @@ import type { RemoteExecution } from '../shared/workers.js'
 import type { SwarmTopology } from '../shared/topology.js'
 import type { ResearchConfig } from '../shared/research.js'
 import type { AssignmentModels, LaneModel } from '../shared/assignment-models.js'
+import { assignmentWorkers, canChangeReviewModel } from '../shared/assignment-models.js'
 import { teamSettingsFromRun } from '../shared/swarm-setup.js'
 import type { SwarmTeamSettings } from '../shared/swarm-setup.js'
 import { sample, starterTemplates } from '../shared/templates.js'
@@ -32,6 +33,7 @@ import { Workspaces } from './Workspaces.js'
 import { McpAppsPage, McpAppsProvider, McpEvidenceContext } from './McpApps.js'
 import type { McpConnector } from './McpApps.js'
 import { CodeChanges } from './CodeChanges.js'
+import { AssignmentModelSettings } from './AssignmentModelSettings.js'
 import { SwarmSetupDialog, SwarmSetups } from './SwarmSetups.js'
 import type { SetupAction } from './SwarmSetups.js'
 import { observationAt, observeRun } from '../shared/observation.js'
@@ -106,6 +108,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
   const [sources, setSources] = useState<SwarmSource[]>([])
   const [execution, setExecution] = useState<RemoteExecution>()
   const [assignmentModels, setAssignmentModels] = useState<AssignmentModels>()
+  const [reviewSettings, setReviewSettings] = useState<{ runId: string; revision: number }>()
   const [teamSize, setTeamSize] = useState<number>()
   const [topology, setTopology] = useState<SwarmTopology>()
   const [workerLanes, setWorkerLanes] = useState<(string | null)[]>()
@@ -238,6 +241,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
   function selectRun(id: string) {
     followUpSequence.current++
     setPreparingFollowUp(false)
+    setReviewSettings(undefined)
     if (inRun && selected === id) { setPopup(null); return }
     setPage('swarms')
     setSelected(id)
@@ -561,6 +565,8 @@ function App({ startup }: { startup: WorkbenchStartup }) {
           <button className="workbench-control" aria-label="Views" aria-expanded={popup === 'views'} onClick={() => setPopup(value => value === 'views' ? null : 'views')} title="Views"><LayoutTemplate size={16} /><span>Views</span></button>
           {!recording && run.status === 'running' && <button className="workbench-control workbench-icon" aria-label="Pause" disabled={controlling} onClick={() => void control('pause')} title="Pause swarm"><CirclePause size={17} /></button>}
           {!recording && run.status === 'paused' && <button className="workbench-control workbench-icon" aria-label="Resume" disabled={controlling} onClick={() => void control('resume')} title="Resume swarm"><Play size={16} /></button>}
+          {!recording && !replaying && canChangeReviewModel(run) && <button className="workbench-control" aria-label="Review model"
+            title="Change the review model" onClick={() => setReviewSettings({ runId: run.id, revision: run.revision })}><ShieldCheck size={16} /><span>Review model</span></button>}
         </>}
         {attached && <>
           {live.custom && <button className="workbench-control" aria-label="Observe" onClick={live.showObservatory} title="Open observatory"><Radio size={16} /><span>Observe</span></button>}
@@ -735,6 +741,13 @@ function App({ startup }: { startup: WorkbenchStartup }) {
       if (setupAction.type === 'save') setSetupSaved(true)
       setSetupAction(undefined)
     }} />}
+    {inRun && reviewSettings?.runId === run.id && <AssignmentModelSettings reviewOnly providers={data.providers} workers={data.workers} models={run.assignmentModels}
+      execution={run.execution && { ...run.execution, workers: assignmentWorkers(run, { role: 'worker' }) ?? [] }}
+      close={() => setReviewSettings(undefined)} save={async models => {
+        await command({ type: 'swarmReviewer', ...reviewSettings, reviewer: models?.reviewer })
+        setReviewSettings(undefined)
+        setError('')
+      }} />}
     {confirmStop && <Modal title="Cancel this run?" close={() => setConfirmStop(false)}><div className="inspector">Completed reports stay in the run history.</div>{error && <p className="callout warning" role="alert">{error}</p>}<footer className="modal-footer"><button className="quiet" onClick={() => setConfirmStop(false)}>Keep run</button><button disabled={controlling} className="primary" onClick={() => void control('cancel')}>Cancel run</button></footer></Modal>}
   </div></McpEvidenceContext.Provider>
 }

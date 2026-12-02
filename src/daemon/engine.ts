@@ -25,7 +25,7 @@ import { readDataset } from '../shared/dataset.js'
 import type { DatasetRun } from '../shared/dataset.js'
 import { datasetEvidence, datasetPlanPrompt, datasetPlanSchema, datasetTeam } from './dataset-swarm.js'
 import { groupedReviewContext, planGroupedSwarm } from './grouped-swarm.js'
-import { assignmentProvider, assignmentWorkers, modelLane } from '../shared/assignment-models.js'
+import { assignmentProvider, assignmentWorkers, canChangeReviewModel, modelLane } from '../shared/assignment-models.js'
 import type { AssignmentModels, LaneModel } from '../shared/assignment-models.js'
 import { deliverablePlanningInstruction, deliverableWordCount } from './swarm-deliverable.js'
 import { keepsDependentAttempts, verifiedDeliverable } from '../shared/deliverable.js'
@@ -949,6 +949,50 @@ export class Engine {
         this.store.saveRun(run)
         return { runId: run.id }
       }
+      case 'swarmReviewer': {
+        const run = this.requireRun(command.runId)
+        if (!canChangeReviewModel(run)) throw new Error('Pause a swarm with unfinished text reviews before changing its review model.')
+        if (run.revision !== command.revision) throw new Error('The swarm has changed. Reopen the review model settings.')
+        const reviewer = command.reviewer
+        const previous = run.assignmentModels?.reviewer
+        const reserved = previous?.kind === 'worker' ? previous.workerId : undefined
+        const nextReserved = reviewer?.kind === 'worker' ? reviewer.workerId : undefined
+        let execution = run.execution
+        if (execution && reserved && reserved !== nextReserved) {
+          // A former review-only executor should not begin receiving work assignments.
+          execution = { ...execution, workers: execution.workers.filter(id => id !== reserved) }
+        }
+        this.assertAssignmentModels({ reviewer }, execution)
+        if (nextReserved && (run.definition.tasks.some(task => task.role !== 'verifier' && task.workerId === nextReserved)
+          || run.laneModels?.some(lane => lane.route.kind === 'worker' && lane.route.workerId === nextReserved))) {
+          throw new Error('This executor is pinned to work in this swarm. Choose another review executor or model.')
+        }
+        let destination: string
+        if (reviewer?.kind === 'worker') {
+          const worker = this.workers.snapshot().find(item => item.id === reviewer.workerId)!
+          destination = worker.name + ' · ' + worker.model
+        } else if (reviewer?.kind === 'provider' || !execution) {
+          const provider = this.connectedProvider(reviewer?.providerId ?? run.providerId ?? '')
+          destination = provider.name + ' · ' + provider.model
+        } else {
+          if (!this.workers.hasOnline(execution.workers)) throw new Error('Reconnect an executor in the pool or choose another review model.')
+          destination = 'the execution pool'
+        }
+        const workerProviderId = run.assignmentModels?.workerProviderId
+        run.execution = execution
+        run.assignmentModels = workerProviderId || reviewer ? { workerProviderId, reviewer } : undefined
+        for (const task of run.definition.tasks) {
+          if (task.role !== 'verifier') continue
+          task.providerId = undefined
+          task.workerId = undefined
+          const state = run.tasks[task.id]
+          if (state.status === 'blocked' || state.status === 'interrupted') queueRetry(state, true)
+        }
+        run.revision += 1
+        write(run, 'you', 'coordinator', 'Set the model for future reviews to ' + destination + '.')
+        this.store.saveRun(run)
+        return { runId: run.id, message: 'Review model updated. Resume when ready.' }
+      }
       case 'agentControl': {
         const run = this.requireRun(command.runId)
         this.ensureSwarm(run)
@@ -1061,7 +1105,7 @@ export class Engine {
           if (run.research?.signedIn && !this.researchGrants.has(run.id)) {
             throw new Error('Start a new signed-in research swarm from Browser to reconnect the tab session.')
           }
-          this.assertProviders(run.definition, run.providerId ?? '')
+          if (run.repository) this.assertProviders(run.definition, run.providerId ?? '')
           for (const task of run.definition.tasks.filter(task => !finished(run.tasks[task.id]))) {
             const ids = assignmentWorkers(run, task)
             if (ids && !this.workers.hasOnline(ids)) throw new Error('Reconnect the executor for ' + task.title + ' before resuming.')

@@ -227,3 +227,85 @@ test('Role assignments keep review evidence on the selected model and preserve t
     store.db.close()
   }
 })
+
+test('A paused swarm can replace a reviewer while preserving completed work and the failed review receipt', { timeout: 15_000 }, async t => {
+  const calls: { model: string; phase: string; prompt: string }[] = []
+  const fixture = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { model, messages } = JSON.parse(Buffer.concat(chunks).toString())
+    const prompt: string = messages[0].content
+    const phase = prompt.startsWith('Determine whether the user explicitly specifies') ? 'sizing'
+      : prompt.startsWith('Recruit a small swarm') ? 'plan' : prompt.includes('You are a verifier') ? 'review' : 'work'
+    calls.push({ model, phase, prompt })
+    const answer = phase === 'sizing' ? { teamSize: null } : phase === 'plan' ? { name: 'Audit evidence', briefing: 'One worker and one review.', workers: [
+      { agent: 'Scout', title: 'Collect the catalog code', lane: 'Evidence', brief: 'Report the supplied catalog code.' },
+    ] } : phase === 'work' ? { action: 'report', report: 'The catalog code is ORCHID-713.' }
+      : model === 'first-review' ? { passed: false, report: 'Review could not confirm the source.' } : { passed: true, report: 'Confirmed ORCHID-713.' }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }))
+  })
+  await new Promise<void>(resolve => fixture.listen(0, '127.0.0.1', resolve))
+  const address = fixture.address()
+  assert.ok(address && typeof address !== 'string')
+  const provider = (model: string): Provider => ({ id: model, name: model, model, kind: 'compatible', baseUrl: `http://127.0.0.1:${address.port}/v1` })
+  const token = randomBytes(32).toString('base64url')
+  const store = new Store(':memory:')
+  const engine = new Engine(store)
+  const executors: Awaited<ReturnType<typeof serveA2aWorker>>[] = []
+  t.after(async () => {
+    await engine.close()
+    await Promise.all(executors.map(worker => worker.close()))
+    fixture.closeAllConnections()
+    await new Promise<void>(resolve => fixture.close(() => resolve()))
+    store.db.close()
+  })
+  store.saveProvider(provider('coordinator'))
+  store.saveProvider(provider('replacement-review'))
+  const workerIds = []
+  for (const model of ['work-executor', 'first-review']) {
+    const worker = await serveA2aWorker({ provider: provider(model), token, name: model, slots: 1 })
+    executors.push(worker)
+    const id = randomUUID()
+    workerIds.push(id)
+    await engine.workers.connect({ id, baseUrl: worker.url }, token)
+  }
+  const [work, firstReviewer] = workerIds
+  const { runId } = await engine.command({
+    type: 'launchSwarm', providerId: 'coordinator', objective: 'Audit the catalog code ORCHID-713.',
+    execution: { workers: workerIds, concurrency: 1 }, assignmentModels: { reviewer: { kind: 'worker', workerId: firstReviewer } },
+  })
+  assert.ok(runId)
+  await until(() => store.getRun(runId)?.status === 'paused', 'the failed review should pause the swarm')
+  const before = store.getRun(runId)!
+  assert.equal(before.tasks.verifier.status, 'blocked')
+  assert.equal(before.tasks.verifier.executor?.id, firstReviewer)
+  assert.ok(before.tasks.verifier.executor?.remoteTaskId)
+  engine.workers.disconnected(firstReviewer)
+  await engine.command({ type: 'removeProvider', id: 'coordinator' })
+  await assert.rejects(engine.command({ type: 'control', action: 'resume', runId }), /Reconnect the executor/)
+  const change = { type: 'swarmReviewer', runId, revision: before.revision, reviewer: { kind: 'provider', providerId: 'replacement-review' } } as const
+  await assert.rejects(engine.command({ ...change, reviewer: { kind: 'worker', workerId: work } }), /review executor is reserved/)
+  assert.deepEqual(store.getRun(runId), before)
+  const callCount = calls.length
+  await engine.command(change)
+  const updated = store.getRun(runId)!
+  assert.equal(updated.status, 'paused')
+  assert.deepEqual(updated.execution?.workers, [work])
+  assert.deepEqual(updated.tasks['agent-1'], before.tasks['agent-1'])
+  assert.equal(updated.tasks.verifier.status, 'queued')
+  assert.equal(updated.tasks.verifier.previousAttempts?.[0].output, before.tasks.verifier.output)
+  assert.deepEqual(updated.tasks.verifier.previousAttempts?.[0].executor, before.tasks.verifier.executor)
+  await assert.rejects(engine.command(change), /swarm has changed/)
+  await engine.command({ type: 'removeWorker', id: firstReviewer })
+  assert.equal(calls.length, callCount)
+
+  await engine.command({ type: 'control', action: 'resume', runId })
+  await until(() => store.getRun(runId)?.status === 'complete', 'the replacement should review the saved report')
+  const finished = store.getRun(runId)!
+  assert.deepEqual(finished.tasks['agent-1'], before.tasks['agent-1'])
+  assert.equal(finished.tasks.verifier.provider?.model, 'replacement-review')
+  assert.equal(finished.tasks.verifier.attempt, 2)
+  assert.deepEqual(finished.tasks.verifier.previousAttempts, updated.tasks.verifier.previousAttempts)
+  assert.equal(calls.length, callCount + 1)
+  assert.match(calls.at(-1)!.prompt, /The catalog code is ORCHID-713\./)
+})

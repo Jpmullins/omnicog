@@ -18,7 +18,7 @@ import type { ResearchRun } from './research.js'
 import type { ChatgptCommand, ChatgptResult } from './chatgpt-plan.js'
 import { csvInputSchema } from './dataset.js'
 import type { DatasetRun } from './dataset.js'
-import { assignmentModelsSchema, laneModelSchema, laneNameSchema } from './assignment-models.js'
+import { assignmentModelsSchema, laneModelSchema, laneNameSchema, modelRouteSchema } from './assignment-models.js'
 import type { AssignmentModels, LaneModel, ProviderReceipt } from './assignment-models.js'
 import { swarmLaneLayout, swarmSetupName } from './swarm-setup.js'
 import type { SwarmSetup } from './swarm-setup.js'
@@ -258,6 +258,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('swarmMessage'), runId: z.string(), recipient: z.string(), message: z.string().trim().min(1).max(8000), submissionId: z.uuid().optional() }),
   z.object({ type: z.literal('recruit'), runId: z.string(), name: z.string().trim().min(1).max(80), brief: z.string().trim().min(1).max(8000), lane: z.string().trim().min(1).max(80).optional(), codingIntent: codingIntentSchema.optional(), providerId: z.string().optional(), workerId: workerId.optional() }),
   z.object({ type: z.literal('swarmRouting'), runId: z.string(), routing: swarmRoutingSchema }),
+  z.strictObject({ type: z.literal('swarmReviewer'), runId: z.uuid(), revision: z.int().positive(), reviewer: modelRouteSchema.optional() }),
   z.object({ type: z.literal('agentControl'), runId: z.string(), taskId: z.string(), action: z.enum(['model', 'retire', 'worker']), providerId: z.string().optional(), workerId: workerId.optional() }),
   z.object({ type: z.literal('removeWorker'), id: workerId }),
   z.object({ type: z.literal('plan'), objective: z.string().trim().min(1).max(12000), providerId: z.string() }),
