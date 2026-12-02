@@ -1,24 +1,26 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
-import { join, resolve } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
-assert.equal(process.platform, 'darwin')
-const [bundle, evidence] = process.argv.slice(2)
-assert.ok(bundle && evidence, 'Pass the extracted app bundle and an evidence directory.')
-const executable = resolve(bundle, 'Contents/MacOS/Omnicog')
-const mcpEntry = resolve(bundle, 'Contents/Resources/app.asar/build/src/daemon/cli.js')
+const mac = process.platform === 'darwin'
+assert.ok(mac || process.platform === 'linux')
+const [entry, evidence] = process.argv.slice(2)
+assert.ok(entry && evidence, 'Pass the packaged executable and an evidence directory.')
+const executable = await realpath(entry)
+const resources = mac ? join(dirname(executable), '../Resources') : join(dirname(executable), 'resources')
+const mcpEntry = join(resources, 'app.asar/build/src/daemon/cli.js')
 await mkdir(evidence, { recursive: true })
 // Keep the Unix socket path short even when the runner's default temp path is long.
 const root = await mkdtemp('/tmp/omnicog-ci-')
 const profile = join(root, 'profile')
 const directory = join(root, 'data')
-const fixturePath = '/macos-browser-check'
+const fixturePath = '/packaged-browser-check'
 const fixtureTitle = 'Omnicog browser check'
 let requests = 0
 const fixture = createServer((request, response) => {
@@ -47,7 +49,7 @@ async function waitFor(description, check, duration = 40_000) {
 }
 
 let messageId = 0
-async function cdp(method, params = {}) {
+async function cdp(method, params = {}, connection = socket) {
   const id = ++messageId
   const pending = Promise.withResolvers()
   function receive(event) {
@@ -57,13 +59,13 @@ async function cdp(method, params = {}) {
     else pending.resolve(message.result)
   }
   const timeout = setTimeout(() => pending.reject(new Error(`${method} timed out.`)), 15_000)
-  socket.addEventListener('message', receive)
+  connection.addEventListener('message', receive)
   try {
-    socket.send(JSON.stringify({ id, method, params }))
+    connection.send(JSON.stringify({ id, method, params }))
     return await pending.promise
   } finally {
     clearTimeout(timeout)
-    socket.removeEventListener('message', receive)
+    connection.removeEventListener('message', receive)
   }
 }
 
@@ -73,6 +75,34 @@ async function evaluate(expression) {
   return response.result.value
 }
 
+async function linuxRendererSandbox(debugOrigin) {
+  const response = await fetch(`${debugOrigin}/json/version`, { signal: AbortSignal.timeout(1_500) })
+  const { webSocketDebuggerUrl } = await response.json()
+  const connection = new WebSocket(webSocketDebuggerUrl)
+  try {
+    await once(connection, 'open', { signal: AbortSignal.timeout(10_000) })
+    const { processInfo } = await cdp('SystemInfo.getProcessInfo', {}, connection)
+    const renderers = processInfo.filter(process => process.type === 'renderer')
+    assert.ok(renderers.length, 'The desktop did not report a Chromium renderer.')
+    const filterCount = status => Number(/^Seccomp_filters:\s+(\d+)$/m.exec(status)?.[1] ?? 0)
+    const browserFilters = filterCount(await readFile(`/proc/${child.pid}/status`, 'utf8'))
+    const appArmorEnabled = (await readFile('/sys/module/apparmor/parameters/enabled', 'utf8').catch(() => '')).trim() === 'Y'
+    const appArmorProfile = appArmorEnabled ? (await readFile(`/proc/${child.pid}/attr/current`, 'utf8')).trim() : undefined
+    if (appArmorEnabled) assert.match(appArmorProfile, /^omnicog(?:\s|$)/)
+    const checks = await Promise.all(renderers.map(async ({ id: pid }) => {
+      const status = await readFile(`/proc/${pid}/status`, 'utf8')
+      assert.match(status, /^NoNewPrivs:\s+1$/m)
+      assert.match(status, /^Seccomp:\s+2$/m)
+      const filters = filterCount(status)
+      assert.ok(filters > browserFilters, 'The renderer did not install an additional seccomp filter.')
+      return { pid, noNewPrivileges: true, seccompFilters: filters }
+    }))
+    return { appArmorEnabled, appArmorProfile, browserFilters, renderers: checks }
+  } finally {
+    connection.close()
+  }
+}
+
 try {
   child = spawn(executable, ['--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${profile}`], {
     detached: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '', OMNICOG_DATA_DIR: directory },
@@ -80,12 +110,14 @@ try {
   })
   child.on('error', error => { startError = error })
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { log = (log + chunk).slice(-100_000) })
-  const target = await waitFor('the packaged workbench', async () => {
+  const { target, debugOrigin } = await waitFor('the packaged workbench', async () => {
     const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(log)?.[1] ??
       (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]
     assert.match(port, /^\d+$/)
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(1_500) })
-    return (await response.json()).find(page => page.type === 'page' && page.url.includes('app.asar/dist/index.html'))
+    const debugOrigin = `http://127.0.0.1:${port}`
+    const response = await fetch(`${debugOrigin}/json/list`, { signal: AbortSignal.timeout(1_500) })
+    const target = (await response.json()).find(page => page.type === 'page' && page.url.includes('app.asar/dist/index.html'))
+    return target && { target, debugOrigin }
   }, 75_000)
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await once(socket, 'open', { signal: AbortSignal.timeout(10_000) })
@@ -101,6 +133,7 @@ try {
   assert.equal(desktop.status, 'complete')
   assert.equal(desktop.nodeIntegration, false)
   assert.ok(['2D', '3D'].includes(desktop.renderer))
+  if (!mac) desktop.sandbox = await linuxRendererSandbox(debugOrigin)
 
   const latest = await evaluate(`(() => {
     const slider = document.querySelector('input[aria-label="Swarm replay time"]')
@@ -137,7 +170,7 @@ try {
   const { data: screenshot } = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(evidence, 'workbench.png'), Buffer.from(screenshot, 'base64'))
 
-  client = new Client({ name: 'omnicog-macos-package-check', version: '1.0.0' })
+  client = new Client({ name: 'omnicog-package-check', version: '1.0.0' })
   const transport = new StdioClientTransport({ command: executable, args: [mcpEntry, 'mcp'],
     env: { ELECTRON_RUN_AS_NODE: '1', OMNICOG_DATA_DIR: directory } })
   await client.connect(transport, { timeout: 20_000 })
@@ -145,7 +178,7 @@ try {
   assert.equal(shared.structuredContent?.id, 'sample')
   const view = await client.readResource({ uri: 'ui://omnicog/swarm.html' })
   assert.ok(view.contents[0]?.text?.includes('<html'))
-  const result = { architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
+  const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
     mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text) } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')
   console.log(result)
