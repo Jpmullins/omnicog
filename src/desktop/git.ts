@@ -14,6 +14,7 @@ import { readGitHubIssue, readGitHubIssueComments } from './github-issue.js'
 import { authorizeManagedGitHub, githubDevicePage, githubToken } from './github-cli.js'
 import { commitIdentityEnvironment, resolveGitCommitIdentity } from './git-identity.js'
 import type { GitHubAccount } from './git-identity.js'
+import { pushCurrentBranch } from './git-push.js'
 import { inspectSwarmBranch, stageSwarmBranch } from './swarm-branch.js'
 import { draftDefaultBase, draftReceipt, draftRevisions, githubRepositoryPath, previewGitHubDraft } from './github-draft.js'
 
@@ -205,7 +206,7 @@ export class GitWorkspace {
       settings.GIT_CONFIG_COUNT = '2'
       settings.GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
       settings.GIT_CONFIG_VALUE_0 = 'Authorization: Basic ' + Buffer.from('x-access-token:' + this.token).toString('base64')
-      settings.GIT_CONFIG_KEY_1 = 'credential.helper'
+      settings.GIT_CONFIG_KEY_1 = 'credential.https://github.com.helper'
       settings.GIT_CONFIG_VALUE_1 = ''
     }
     try {
@@ -540,14 +541,21 @@ export class GitWorkspace {
       await this.confirm('Commit the staged changes?', details.join('\n') + '\n\n' + input.message)
       await this.git(directory, ['commit', '-m', input.message], { identity: commitIdentityEnvironment(identity) })
     }
-    if (input.type === 'fetch' || input.type === 'pull' || input.type === 'push') {
-      const status = await this.status()
+    if (input.type === 'push') {
+      await pushCurrentBranch(
+        (args, options) => this.git(directory, args, options && { github: options.github, timeout: 120_000 }),
+        detail => this.confirm('Push this branch?', detail),
+        () => this.directory === directory,
+      )
+    }
+    if (input.type === 'fetch' || input.type === 'pull') {
+      const status = await this.status(directory)
       if (!status?.origin) throw new Error('Set an origin remote before using remote Git actions.')
-      if (input.type !== 'fetch') await this.confirm(input.type === 'push' ? 'Push this branch?' : 'Pull changes into this branch?', status.origin + '\n' + status.branch)
-      const args = input.type === 'fetch' ? ['fetch', 'origin']
-        : input.type === 'pull' ? ['pull', '--ff-only', 'origin', status.branch]
-        : ['push', 'origin', 'HEAD:refs/heads/' + status.branch]
-      if (input.type !== 'fetch' && status.branch === 'Detached HEAD') throw new Error('Check out a branch before using this action.')
+      if (input.type === 'pull') {
+        if (status.branch === 'Detached HEAD') throw new Error('Check out a branch before using this action.')
+        await this.confirm('Pull changes into this branch?', status.origin + '\n' + status.branch)
+      }
+      const args = input.type === 'fetch' ? ['fetch', 'origin'] : ['pull', '--ff-only', 'origin', status.branch]
       await this.git(directory, args, { github: status.origin.startsWith(publicOrigin + '/'), timeout: 120_000 })
     }
     return { status: await this.status(), github: this.login }
