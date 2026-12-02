@@ -7,6 +7,8 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Crosshair, Focus } from 'lucide-react'
 import type { ObservedAgent, ObservedMessage, ObservedState } from '../shared/observation.js'
+import { fitSwarmCamera, laneFootprintScale, layoutSwarmMap, sameRosterLayout } from './swarm-map-layout.js'
+import type { Lane } from './swarm-map-layout.js'
 
 export const stateLabel: Record<ObservedState, string> = {
   running: 'Working', waiting: 'Standing by', queued: 'Queued', blocked: 'Needs attention', interrupted: 'Interrupted',
@@ -16,9 +18,6 @@ const stateColors: Record<ObservedState, string> = {
   running: '#6debba', waiting: '#79b5eb', queued: '#9fa6ff', blocked: '#ffb774', interrupted: '#efb78d',
   complete: '#d5f1cf', retired: '#687a88', offline: '#e88285', unknown: '#818ca1',
 }
-const laneColors = ['#70e0c0', '#88b8ff', '#c7a4f2', '#f9ac81', '#e3df98', '#f39fa8', '#82d9f1', '#a9dcc0']
-const immersiveColors = ['#69e8bd', '#f5ad70', '#9e9af8', '#78bdff', ...laneColors]
-
 type Input = {
   roster: ObservedAgent[]
   visible: ObservedAgent[]
@@ -28,49 +27,7 @@ type Input = {
   immersive?: boolean
   onSelect: (id: string) => void
 }
-type Lane = { name: string; color: string; position: Vector3; radius: number }
-type Layout = { points: Map<string, Vector3>; lanes: Lane[]; extent: number; dense: boolean }
 type View = { update: (input: Input) => void; reset: () => void; focus: () => void; dispose: () => void }
-
-function hash(value: string) {
-  let result = 2166136261
-  for (let i = 0; i < value.length; i += 1) result = Math.imul(result ^ value.charCodeAt(i), 16777619)
-  return (result >>> 0) / 4294967296
-}
-
-function layout(roster: ObservedAgent[], groups: string[], immersive = false): Layout {
-  const points = new Map<string, Vector3>()
-  const lanes: Lane[] = []
-  const counts = new Map<string, number>()
-  for (const agent of roster) counts.set(agent.group, (counts.get(agent.group) ?? 0) + 1)
-  const largest = Math.max(...counts.values(), 1)
-  const radius = 12 + Math.min(19, Math.sqrt(largest) * 0.52)
-  const dense = groups.length > 18
-  const outer = dense ? Math.sqrt(groups.length - 1) * radius : groups.length > 1 ? Math.max(radius, groups.length * radius / 4.1) : 0
-  const ordered = dense && groups.includes('Coordination') ? ['Coordination', ...groups.filter(name => name !== 'Coordination')] : groups
-  ordered.forEach((name, index) => {
-    const angle = (dense ? index * Math.PI * (3 - Math.sqrt(5)) : index * Math.PI * 2 / groups.length) - Math.PI / 2
-    const distance = dense ? Math.sqrt(index) * radius : outer
-    const position = new Vector3(Math.cos(angle) * distance, 0, Math.sin(angle) * distance)
-    const count = counts.get(name) ?? 1
-    const size = immersive ? 4.2 + Math.min(14, Math.sqrt(count) * 1.14) : 3.8 + Math.min(8.8, Math.sqrt(count) * .36)
-    const palette = immersive ? immersiveColors : laneColors
-    lanes.push({ name, position, radius: size, color: palette[index % palette.length] })
-  })
-  const byLane = new Map(lanes.map(lane => [lane.name, lane]))
-  for (const agent of roster) {
-    const lane = byLane.get(agent.group)
-    if (!lane) continue
-    const r = Math.sqrt(hash(agent.id + '/radius')) * lane.radius * (immersive ? 1 : .8)
-    const a = hash(agent.id + '/angle') * Math.PI * 2 + (immersive ? r * .18 : 0)
-    points.set(agent.id, new Vector3(
-      lane.position.x + Math.cos(a) * r,
-      2.2 + hash(agent.id + '/height') * (lane.radius * .53 + 1.8),
-      lane.position.z + Math.sin(a) * r,
-    ))
-  }
-  return { points, lanes, extent: outer + radius + 4, dense }
-}
 
 function labelTexture(text: string, color: string): CanvasTexture {
   const canvas = document.createElement('canvas')
@@ -158,7 +115,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
   const markers = new Group()
   scene.add(markers)
   let data = start
-  let map = layout([], [])
+  let map = layoutSwarmMap([])
   let laneLabel: Sprite | undefined
   let selectedName: string | undefined
   let visible: ObservedAgent[] = []
@@ -171,6 +128,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
   let movingFrom = performance.now()
   let lastEvent = ''
   let first = true
+  let automaticFrame = true
   const ray = new Raycaster()
   ray.params.Points = { threshold: 1.35 }
 
@@ -195,25 +153,30 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
   function reset() {
     const lane = map.lanes.find(item => item.name === data.lane)
     const direction = new Vector3(.88, immersive ? 1.44 : 1.18, 1.5)
+    const length = direction.length()
+    direction.divideScalar(length)
     camera.aspect = viewportAspect()
-    const fittedDistance = lane || map.dense ? (lane ? lane.radius + 3 : map.extent) * 1.08 / Math.tan(camera.fov * Math.PI / 360)
-      : map.extent * (immersive ? .75 : data.roster.length <= 18 ? .77 : .96) * direction.length()
-    const distance = fittedDistance / Math.min(1, camera.aspect)
+    controls.target.set(lane?.position.x ?? 0, 2, lane?.position.z ?? 0)
+    const verticalFov = camera.fov * Math.PI / 180
+    const preferredDistance = lane || map.dense ? (lane ? lane.radius + 3 : map.extent) * 1.08 / Math.tan(verticalFov / 2)
+      : map.extent * (immersive ? .75 : data.roster.length <= 18 ? .77 : .96) * length
+    const distance = Math.max(preferredDistance / Math.min(1, camera.aspect),
+      fitSwarmCamera(lane ? [lane] : map.lanes, controls.target, direction, verticalFov, camera.aspect))
     controls.maxDistance = Math.max(700, distance * 4)
     camera.far = Math.max(1600, distance * 7)
     camera.updateProjectionMatrix()
-    controls.target.set(lane?.position.x ?? 0, 2, lane?.position.z ?? 0)
-    camera.position.copy(controls.target).addScaledVector(direction.normalize(), distance)
+    camera.position.copy(controls.target).addScaledVector(direction, distance)
     controls.update()
+    automaticFrame = true
   }
 
   function layoutRoster(roster: ObservedAgent[]) {
-    map = layout(roster, [...new Set(roster.map(agent => agent.group))].sort(), immersive)
+    map = layoutSwarmMap(roster, immersive)
     clearMarkers()
     for (const lane of map.lanes) {
       if (!map.dense) addLaneLabel(lane)
       if (immersive) continue
-      const disk = new Mesh(new CircleGeometry(lane.radius * 1.05, 48), new MeshBasicMaterial({
+      const disk = new Mesh(new CircleGeometry(lane.radius * laneFootprintScale, 48), new MeshBasicMaterial({
         color: lane.color, transparent: true, opacity: .085, depthWrite: false,
       }))
       disk.rotation.x = -Math.PI / 2
@@ -328,12 +291,11 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
     const previous = data
     data = input
     const wasDense = map.dense
-    const changedRoster = first || (previous.roster !== input.roster && (input.roster.length !== previous.roster.length ||
-      input.roster.some((agent, index) => agent.id !== previous.roster[index].id || agent.group !== previous.roster[index].group)))
+    const changedRoster = first || !sameRosterLayout(previous.roster, input.roster)
     const changedLane = previous.lane !== input.lane
     if (changedRoster) layoutRoster(input.roster)
     if (changedRoster || changedLane) updateLaneLabels(input.lane)
-    if (first || changedLane || wasDense !== map.dense) reset()
+    if (first || changedLane || wasDense !== map.dense || (changedRoster && automaticFrame)) reset()
     first = false
 
     const changedMembers = changedRoster || (previous.visible !== input.visible && (input.visible.length !== previous.visible.length ||
@@ -390,16 +352,19 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
     onScreen = Boolean(clientWidth && clientHeight)
     if (!onScreen) { stopFrames(); return }
     if (contextLost) return
-    const aspect = clientWidth / clientHeight
-    const fitChange = Math.min(1, camera.aspect) / Math.min(1, aspect)
-    if (fitChange !== 1) {
-      const distance = camera.position.distanceTo(controls.target) * fitChange
-      camera.position.sub(controls.target).setLength(Math.max(controls.minDistance, distance)).add(controls.target)
-      controls.maxDistance = Math.max(controls.maxDistance, distance * 4)
-      camera.far = Math.max(camera.far, distance * 7)
+    if (automaticFrame) reset()
+    else {
+      const aspect = clientWidth / clientHeight
+      const fitChange = Math.min(1, camera.aspect) / Math.min(1, aspect)
+      if (fitChange !== 1) {
+        const distance = camera.position.distanceTo(controls.target) * fitChange
+        camera.position.sub(controls.target).setLength(Math.max(controls.minDistance, distance)).add(controls.target)
+        controls.maxDistance = Math.max(controls.maxDistance, distance * 4)
+        camera.far = Math.max(camera.far, distance * 7)
+      }
+      camera.aspect = aspect
+      camera.updateProjectionMatrix()
     }
-    camera.aspect = aspect
-    camera.updateProjectionMatrix()
     renderer.setSize(clientWidth, clientHeight, false)
     requestFrame()
   })
@@ -453,6 +418,8 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
     if (travelers.visible) requestFrame()
   }
   controls.addEventListener('change', requestFrame)
+  function takeCameraControl() { automaticFrame = false }
+  controls.addEventListener('start', takeCameraControl)
   motion.addEventListener('change', requestFrame)
   update(start)
   return {
@@ -460,6 +427,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
     focus: () => {
       const point = data.selected ? map.points.get(data.selected) : undefined
       if (!point) return
+      takeCameraControl()
       const direction = camera.position.clone().sub(controls.target).normalize().multiplyScalar(20)
       controls.target.copy(point)
       camera.position.copy(point).add(direction)
@@ -472,6 +440,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
       canvas.removeEventListener('pointerup', up)
       canvas.removeEventListener('webglcontextlost', loseContext)
       controls.removeEventListener('change', requestFrame)
+      controls.removeEventListener('start', takeCameraControl)
       motion.removeEventListener('change', requestFrame)
       controls.dispose()
       clearMarkers()
@@ -486,6 +455,39 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
   }
 }
 
+type FlatLane = { x: number; y: number; radius: number; name: string; color: string }
+type LabelBounds = { left: number; top: number; right: number; bottom: number }
+
+function drawLaneLabels(ctx: CanvasRenderingContext2D, lanes: FlatLane[], width: number, height: number) {
+  ctx.font = '11px system-ui'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  const labels: LabelBounds[] = []
+  for (const lane of lanes) {
+    const halfWidth = ctx.measureText(lane.name).width / 2 + 2
+    const halfHeight = 7
+    const vertical = lane.radius + halfHeight + 6
+    const horizontal = lane.radius + halfWidth + 6
+    const positions = [[lane.x, lane.y - vertical], [lane.x, lane.y + vertical],
+      [lane.x - horizontal, lane.y], [lane.x + horizontal, lane.y]]
+    for (const [x, y] of positions) {
+      const bounds = { left: x - halfWidth, top: y - halfHeight, right: x + halfWidth, bottom: y + halfHeight }
+      if (bounds.left < 2 || bounds.top < 2 || bounds.right > width - 2 || bounds.bottom > height - 2) continue
+      if (labels.some(label => label.left < bounds.right && label.right > bounds.left &&
+        label.top < bounds.bottom && label.bottom > bounds.top)) continue
+      if (lanes.some(other => {
+        const dx = Math.max(bounds.left - other.x, other.x - bounds.right, 0)
+        const dy = Math.max(bounds.top - other.y, other.y - bounds.bottom, 0)
+        return Math.hypot(dx, dy) <= other.radius + 2
+      })) continue
+      ctx.fillStyle = lane.color
+      ctx.fillText(lane.name, x, y)
+      labels.push(bounds)
+      break
+    }
+  }
+}
+
 function flatView(element: HTMLElement, start: Input): View {
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d')
@@ -493,6 +495,7 @@ function flatView(element: HTMLElement, start: Input): View {
   canvas.setAttribute('aria-hidden', 'true')
   element.appendChild(canvas)
   let data = start
+  let map = layoutSwarmMap(start.roster, start.immersive)
   let hit: { id: string; x: number; y: number }[] = []
   function draw() {
     const { clientWidth: w, clientHeight: h } = element
@@ -505,22 +508,18 @@ function flatView(element: HTMLElement, start: Input): View {
     ctx!.scale(ratio, ratio)
     ctx!.fillStyle = data.immersive ? '#0c1517' : '#0b141a'
     ctx!.fillRect(0, 0, w, h)
-    const map = layout(data.roster, [...new Set(data.roster.map(agent => agent.group))].sort(), data.immersive)
     const chosen = map.lanes.find(lane => lane.name === data.lane)
     const scale = Math.min(w, h) * .46 / (chosen ? chosen.radius + 3 : map.extent)
     const project = (point: Vector3) => ({ x: w * .5 + (point.x - (chosen?.position.x ?? 0)) * scale, y: h * .5 + (point.z - (chosen?.position.z ?? 0)) * scale })
-    ctx!.font = '11px system-ui'
-    ctx!.textAlign = 'center'
-    for (const lane of map.lanes) {
-      if (chosen && lane !== chosen) continue
-      const p = project(lane.position)
+    const lanes = (chosen ? [chosen] : map.lanes).map(lane => ({ ...project(lane.position),
+      name: lane.name, color: lane.color, radius: lane.radius * scale }))
+    for (const lane of lanes) {
       ctx!.strokeStyle = lane.color + '75'
       ctx!.beginPath()
-      ctx!.arc(p.x, p.y, lane.radius * scale, 0, Math.PI * 2)
+      ctx!.arc(lane.x, lane.y, lane.radius, 0, Math.PI * 2)
       ctx!.stroke()
-      ctx!.fillStyle = lane.color
-      if (chosen || !map.dense) ctx!.fillText(lane.name, p.x, p.y - lane.radius * scale - 7)
     }
+    if (chosen || !map.dense) drawLaneLabels(ctx!, lanes, w, h)
     const visibleIds = new Set(data.visible.map(agent => agent.id))
     for (const message of data.messages.slice(-24)) {
       if (!message.to || !visibleIds.has(message.from) || !visibleIds.has(message.to)) continue
@@ -564,7 +563,13 @@ function flatView(element: HTMLElement, start: Input): View {
   canvas.addEventListener('click', click)
   draw()
   return {
-    update: input => { data = input; draw() },
+    update: input => {
+      if (!sameRosterLayout(data.roster, input.roster) || data.immersive !== input.immersive) {
+        map = layoutSwarmMap(input.roster, input.immersive)
+      }
+      data = input
+      draw()
+    },
     reset: draw, focus: draw,
     dispose: () => { observer.disconnect(); canvas.removeEventListener('click', click); canvas.remove() },
   }
