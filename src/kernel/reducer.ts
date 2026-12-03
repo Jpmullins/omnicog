@@ -102,6 +102,7 @@ export function createInitialOrgState(params: {
     reliabilityMatrix: [...(params.reliabilityMatrix ?? [])],
     consecutiveFaults: 0,
     chaosDrills: [],
+    reorganizationHistory: [],
   }
 }
 
@@ -575,7 +576,7 @@ export function reduceOrg(
   event: OrgEvent,
   signingSecret: string,
 ): ReduceOrgResult {
-  assertSigningSecret(signingSecret)
+  resolveEd25519PrivateKey(signingSecret)
   const baseState: OrgState = {
     ...state,
     sequence: state.sequence + 1,

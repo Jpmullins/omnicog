@@ -60,7 +60,7 @@ export function resolveEd25519PrivateKey(keyOrSeed: string): {
   keyId: string
 } {
   if (!keyOrSeed || keyOrSeed.trim().length === 0) {
-    throw new Error('Explicit non-empty signing key or seed is required for institutional certificate signing.')
+    throw new Error('Explicit non-empty signingSecret (Ed25519 key or seed) is required for institutional certificate signing.')
   }
   const trimmed = keyOrSeed.trim()
   const privateKey = trimmed.includes('-----BEGIN PRIVATE KEY-----')

@@ -41,6 +41,13 @@ export function defineOrg(raw: unknown): DefinedOrg {
   if (spec.adjudication.degradedQuorumPolicy === 'fail_closed' && distinctFamilies.size < spec.adjudication.minDistinctFamilies) {
     throw new Error('OrgSpec requires ' + spec.adjudication.minDistinctFamilies + ' distinct families, but roles only span ' + distinctFamilies.size + '.')
   }
+  if (spec.reorganizationPolicy) {
+    const triggerIdx = spec.phases.findIndex(p => p.id === spec.reorganizationPolicy!.triggerPhaseId)
+    const targetIdx = spec.phases.findIndex(p => p.id === spec.reorganizationPolicy!.targetPhaseId)
+    if (triggerIdx < 0) throw new Error('reorganizationPolicy references unknown triggerPhaseId: ' + spec.reorganizationPolicy.triggerPhaseId)
+    if (targetIdx < 0) throw new Error('reorganizationPolicy references unknown targetPhaseId: ' + spec.reorganizationPolicy.targetPhaseId)
+    if (targetIdx <= triggerIdx) throw new Error('reorganizationPolicy targetPhaseId must occur strictly after triggerPhaseId.')
+  }
   const orgSpecHash = sha256Hex(canonicalJson(spec))
   return { spec, orgSpecHash }
 }

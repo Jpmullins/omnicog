@@ -76,7 +76,7 @@ export function exportOrgTraceOtlp(
   }
   const chainCheck = verifyLedgerChain(entries)
   if (!chainCheck.valid) {
-    throw new Error('Cannot export OTLP trace from a tampered ledger: ' + (chainCheck.error ?? 'hash mismatch'))
+    throw new Error('Cannot export OTLP trace from a tampered ledger: ' + (chainCheck.reason ?? 'hash mismatch'))
   }
 
   const first = entries[0]
@@ -142,17 +142,17 @@ export function exportOrgTraceOtlp(
         traceId,
         spanId: sha256Hex('cie-otlp-shadow:' + entry.entryHash).slice(0, 16),
         parentSpanId: rootSpanId,
-        name: 'shadow.baseline ' + sc.model,
+        name: 'shadow.baseline ' + sc.modelSnapshot,
         kind: 3,
         startTimeUnixNano: toUnixNano(first.at),
         endTimeUnixNano: toUnixNano(Math.max(first.at, sc.completedAt)),
         attributes: toAttrs({
           'gen_ai.operation.name': 'chat',
-          'gen_ai.system': sc.family,
-          'gen_ai.request.model': sc.model,
+          'gen_ai.system': sc.modelFamily,
+          'gen_ai.request.model': sc.modelSnapshot,
           'omnicog.shadow.strategy': sc.strategy,
           'omnicog.shadow.verdict': sc.verdict,
-          'omnicog.shadow.cost_usd': Number(sc.usage.usd.toFixed(8)),
+          'omnicog.shadow.cost_usd': Number(sc.costUsd.toFixed(8)),
           'omnicog.shadow.delta_defects': sc.deltaDefects,
         }),
         status: { code: sc.verdict === 'error' ? 2 : 1 },
