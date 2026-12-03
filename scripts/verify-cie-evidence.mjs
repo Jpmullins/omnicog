@@ -3,6 +3,7 @@ import { createPublicKey } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { gunzipSync } from 'node:zlib'
 import { comparisonPlanSchema } from '../build/src/bench/comparison-runner.js'
+import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
 import { continuingExperimentSchema } from '../build/src/bench/continuing-runner.js'
 import {
   compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
@@ -243,8 +244,33 @@ for (const episode of memory.holdout) {
 }
 assert.deepEqual(memoryStudySummary(memory.holdout, memoryPlan), memory.summary)
 assert.deepEqual(memoryUsage, memory.used)
+
+const compilerManifest = await json('adaptive-compiler/manifest.json')
+const compilerPlan = compilerStudySchema.parse(await json('adaptive-compiler/plan.json'))
+const compilerSummary = await json('adaptive-compiler/summary.json')
+const compilerReport = await compressed('adaptive-compiler/run.json.gz')
+assert.equal(hashJson(compilerManifest), compilerSummary.manifestHash)
+assert.equal(hashJson(compilerPlan), compilerSummary.reports[0].inputHash)
+assert.equal(hashJson(compilerReport), compilerSummary.reports[0].reportHash)
+assert.deepEqual(runCompilerStudy(compilerPlan), compilerReport)
+assert.equal(compilerReport.eligible, true)
+assert.deepEqual(compilerReport.episodes.map(episode => episode.seed), compilerPlan.holdoutSeeds)
+for (const episode of compilerReport.episodes) {
+  const world = { kind: compilerPlan.holdout, seed: episode.seed, shockProbability: compilerPlan.shockProbability, feedbackDelay: compilerPlan.feedbackDelay }
+  const fixed = episode.static
+  for (const arm of [episode.learned, ...fixed]) {
+    let state = initialControlState()
+    for (const step of arm.trace) {
+      assert.ok(step.readings >= 1 && step.readings <= 3)
+      state = stepEnvironment(world, state, step.outcome.action)
+      assert.deepEqual(step.outcome, state.history.at(-1))
+    }
+    assert.equal(arm.cumulativeLoss, summarizeTrajectory(state.history).cumulativeLoss)
+    assert.equal(arm.totalReadings, arm.trace.reduce((total, step) => total + step.readings, 0))
+  }
+}
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
-  memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls }))
+  memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls, compilerEpisodes: compilerReport.episodes.length }))

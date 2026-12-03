@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "e585386269374a3d849be8052747b2afbcdf15ea2d8696e4ba5a3c0c16177a85",
+  "complete": true,
+  "reports": [
+    {
+      "id": "adaptive-compiler",
+      "kind": "compiler-study",
+      "inputHash": "39d692742c55f894a2a3f69b5b3f44524cf0c37288005732f0cc0dc5f77926f8",
+      "report": "run.json.gz",
+      "complete": true,
+      "reportHash": "884758a91f21c28fc498e9a2dfa42e3c6e8a13c7cf93d926c313771a6b4c4592"
+    }
+  ]
+}

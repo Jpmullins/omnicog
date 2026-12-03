@@ -14,6 +14,18 @@ The experiment asks whether a frozen contextual selector trained on service capa
 
 The hypothesis requires transfer across these two synthetic families. The simulated candidates share an observation model and state machinery. Transfer across model families and production charters requires separate trials. The compiler applies its workload calibration and risk gates before using the learned order to select a specification for a new run.
 
+## Results
+
+In the gate cohort, the one-reading baseline selected the preferred action on 64/128 first loops and 66/128 second loops. Both were below the 60% ceiling. The disjoint 96-episode holdout experienced 185 shared disturbances across 1,344 cycles. The learned policy changed the reading allowance 434 times. It chose one reading in `aligned` contexts and two in `cold` or `changed` contexts.
+
+| Held-out contrast | Paired change in episode loss (adjusted interval) | Paired change in reading allowance (adjusted interval) |
+| :--- | ---: | ---: |
+| Learned minus fixed one | −2.75 [−6.74, 1.03] | +8.18 [7.70, 8.65] |
+| Learned minus fixed two | −3.01 [−4.81, −1.21] | −5.82 [−6.30, −5.35] |
+| Learned minus fixed three | −2.79 [−5.35, −0.43] | −19.82 [−20.30, −19.35] |
+
+The paired intervals support lower loss and fewer readings against fixed two and three. The fixed one-reading policy remains on the observed frontier because it uses fewer readings. Its loss contrast includes zero. This study covers one direction of transfer, from service capacity to evidence continuity, under shared simulator mechanics. [Registered code and plan](https://github.com/Jpmullins/omnicog/commit/f92d306a1bde2a8e13caf4c37782303fdfd870e9) · [Archived trajectories](run.json.gz) · [Benchmark digests](summary.json)
+
 ## Reproduce
 
 From the repository root after `npm test`, copy the two input JSON files into a new report directory and run the built CLI.
@@ -24,4 +36,4 @@ cp research/experiments/adaptive-compiler/{plan,manifest}.json "$study_dir/"
 node build/src/daemon/cli.js bench --manifest "$study_dir/manifest.json" --report "$study_dir/summary.json"
 ```
 
-The report contains the fit data, policy, calibration outcomes, full paired trajectories, and contrasts. The summary pins the manifest, input, and result digests.
+The report contains the fit data, policy, calibration outcomes, full paired trajectories, and contrasts. The summary pins the manifest, input, and result digests. Run `node scripts/verify-cie-evidence.mjs` to regenerate the fit and trajectories from the archived plan and independently replay their recorded actions.
