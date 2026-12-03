@@ -16,6 +16,7 @@ import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '.
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
 import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
+import { adjustPValues } from '../build/src/bench/panel-statistics.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
 import { bootstrapMean, brierLoss, mean } from '../build/src/bench/statistics.js'
@@ -373,56 +374,122 @@ for (const item of npmPlan.cases) {
   assert.equal(receipt.finding, item.truth === 'clean' ? 'supports' : 'contradicts')
 }
 
-const reportComparisonArchive = 'paired-verification/report-smoke-run.json.gz'
-const reportComparison = await compressed(reportComparisonArchive)
-const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
-const reportComparisonProof = await json('paired-verification/report-smoke-summary.json')
-assert.equal(reportComparison.configHash, hashJson(reportComparisonPlan))
-assert.equal(reportComparisonProof.configHash, reportComparison.configHash)
-assert.equal(reportComparisonProof.reportHash, hashJson(reportComparison))
-assert.equal(reportComparisonProof.reportSha256, contentHash(await bytes(reportComparisonArchive)))
-assert.equal(reportComparison.complete, true)
-assert.equal(reportComparison.breached, false)
-const reportUsage = { ...zeroUsage }
-for (const scenario of reportComparison.reports) {
-  assert.deepEqual(regular(compareVerification(scenario.dataset, { ...reportComparisonPlan, maxFalseRejection: 0.05 })), scenario.report)
-  assert.equal(scenario.report.falseRejectionGate.met, false)
-  assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: true, checks: ['junit-tests/1', 'sarif-findings/1'] }))
-  assert.deepEqual(scenario.trials.map(trial => trial.id), reportComparisonPlan.cases.map(item => item.id))
-  for (const trial of scenario.trials) {
-    const fixture = reportComparisonPlan.cases.find(item => item.id === trial.id)
-    assert.ok(fixture && 'report' in fixture)
-    const { state } = replayJournal(trial.institution.records, trial.institution.head)
-    assert.equal(trial.artifactHash, contentHash(fixture.report))
-    const checked = state.evidence.get(fixture.check.id)
-    assert.equal(checked?.checked, true)
-    assert.deepEqual(checked.receipt, checkInput(state.artifact, fixture.report, [fixture.check])[0])
-    const decision = checked.receipt.finding === 'supports' ? 'approved' : 'rejected'
-    assert.equal(state.decision.verdict, decision)
-    assert.equal(trial.institution.verdict, decision)
-    assert.deepEqual(state.spent, trial.institution.usage)
-    const institutionalCalls = trial.institution.records.filter(record => record.event.type === 'inference.completed')
-    assert.equal(institutionalCalls.length, 3)
-    assert.ok(institutionalCalls.every(record => record.event.accounting === 'measured'))
-    const { head, ...baseline } = trial.baseline
-    assert.equal(hashJson(baseline), head)
-    assert.equal(baseline.verdict, decision)
-    assert.equal(baseline.selection.judgment.verdict, decision)
-    assert.equal(baseline.candidates.length, 2)
-    const calls = [...baseline.candidates, baseline.selection]
-    const baselineUsage = { ...zeroUsage, toolCalls: 1 }
-    for (const call of calls) {
-      assert.equal(call.measured, true)
-      assert.match(call.responseHash, /^[0-9a-f]{64}$/)
-      for (const unit of usageKeys) baselineUsage[unit] += call.usage[unit]
+async function verifyCheckedReportStudy(archive, plan, proof) {
+  const result = await compressed(archive)
+  assert.equal(result.configHash, hashJson(plan))
+  assert.equal(proof.configHash, result.configHash)
+  assert.equal(proof.reportHash, hashJson(result))
+  assert.equal(proof.reportSha256, contentHash(await bytes(archive)))
+  assert.equal(result.complete, true)
+  assert.equal(result.breached, false)
+  assert.equal(result.reports.length, plan.scenarios.length)
+  assert.ok(plan.cases.every(item => 'report' in item))
+  const checks = [...new Set(plan.cases.map(item => item.check.kind + '/1'))].sort()
+  const total = { ...zeroUsage }
+  const rawPValues = []
+  let measuredCalls = 0
+  let usableCalls = 0
+  for (const [index, scenario] of result.reports.entries()) {
+    const spec = plan.scenarios[index]
+    assert.equal(scenario.id, spec.id)
+    assert.equal(scenario.reviewers, spec.reviewers)
+    assert.equal(scenario.sharedVerification, true)
+    assert.equal(spec.sharedVerification, true)
+    assert.equal(scenario.complete, true)
+    assert.deepEqual(scenario.partial, [])
+    assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: true, checks }))
+    assert.equal(scenario.trials.length, plan.cases.length)
+    assert.equal(scenario.dataset.rows.length, plan.cases.length)
+    for (const [caseIndex, trial] of scenario.trials.entries()) {
+      const fixture = plan.cases[caseIndex]
+      const artifact = { ref: fixture.id + (fixture.check.kind === 'junit-tests' ? '.xml' : '.sarif.json'), sha256: contentHash(fixture.report) }
+      const { state, head: journalHead } = replayJournal(trial.institution.records, trial.institution.head)
+      assert.equal(journalHead.run, `comparison-${index}-${caseIndex}`)
+      assert.deepEqual(state.artifact, artifact)
+      assert.equal(state.spec.id, spec.id)
+      assert.deepEqual(state.spec.budget, scenario.dataset.budget)
+      const checked = state.evidence.get(fixture.check.id)
+      assert.equal(state.evidence.size, 1)
+      assert.equal(checked?.checked, true)
+      assert.deepEqual(checked.receipt, checkInput(artifact, fixture.report, [fixture.check])[0])
+      assert.equal(checked.receipt.finding, fixture.truth === 'clean' ? 'supports' : 'contradicts')
+      assert.equal(trial.institution.status, state.status)
+      assert.equal(trial.institution.verdict, state.decision?.verdict ?? 'inconclusive')
+      assert.deepEqual(state.spent, trial.institution.usage)
+      const institutionalCalls = trial.institution.records.flatMap(({ event }) => event.type === 'inference.completed' ? [event] : [])
+      assert.equal(institutionalCalls.length, state.spent.inferenceCalls)
+      for (const call of institutionalCalls) {
+        assert.equal(call.receipt.model, plan.model)
+        assert.equal(call.receipt.provider, plan.route.id)
+        assert.equal(call.usage.inferenceCalls, 1)
+        assert.equal(call.usage.toolCalls, 0)
+        if (call.accounting === 'measured') {
+          assert.match(call.receipt.responseHash, /^[0-9a-f]{64}$/)
+          measuredCalls++
+        }
+        if (call.result.kind === 'report') {
+          assert.equal(call.accounting, 'measured')
+          usableCalls++
+        }
+      }
+      const { head, ...baseline } = trial.baseline
+      assert.equal(hashJson(baseline), head)
+      assert.equal(baseline.breached, false)
+      assert.equal(baseline.verdict, baseline.selection?.judgment?.verdict ?? 'inconclusive')
+      assert.equal(baseline.candidates.length, spec.bestOf)
+      assert.equal(Boolean(baseline.selection), baseline.candidates.some(call => call.judgment !== undefined))
+      const calls = [...baseline.candidates, ...(baseline.selection ? [baseline.selection] : [])]
+      assert.equal(baseline.measured, calls.every(call => call.measured))
+      const baselineUsage = { ...zeroUsage, toolCalls: 1 }
+      for (const call of calls) {
+        assert.match(call.requestHash, /^[0-9a-f]{64}$/)
+        assert.equal(call.usage.inferenceCalls, 1)
+        assert.equal(call.usage.toolCalls, 0)
+        if (call.measured) {
+          assert.match(call.responseHash, /^[0-9a-f]{64}$/)
+          measuredCalls++
+        }
+        if (call.judgment) {
+          assert.equal(call.measured, true)
+          usableCalls++
+        }
+        for (const unit of usageKeys) baselineUsage[unit] += call.usage[unit]
+      }
+      assert.deepEqual(baselineUsage, baseline.usage)
+      assert.equal(trial.id, fixture.id)
+      assert.equal(trial.truth, fixture.truth)
+      assert.equal(trial.artifactHash, artifact.sha256)
+      assert.equal(trial.baselineFirst, (plan.seed + index + caseIndex) % 2 === 0)
+      assert.deepEqual(scenario.dataset.rows[caseIndex], {
+        id: fixture.id, truth: fixture.truth, artifactHash: artifact.sha256,
+        baseline: { head, verdict: baseline.verdict, usage: baselineUsage },
+        institution: { head: journalHead.hash, verdict: trial.institution.verdict, usage: state.spent },
+      })
+      for (const unit of usageKeys) total[unit] += baselineUsage[unit] + state.spent[unit]
     }
-    assert.deepEqual(baselineUsage, baseline.usage)
-    for (const unit of usageKeys) reportUsage[unit] += baseline.usage[unit] + state.spent[unit]
+    const score = regular(compareVerification(scenario.dataset, { ...plan, maxFalseRejection: 0.05 }))
+    assert.deepEqual(score, scenario.report)
+    rawPValues.push(score.falseApprovals.exactPairedP, score.falseRejections.exactPairedP)
   }
+  assert.deepEqual(result.multiplicity, { rawPValues,
+    holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') })
+  assert.deepEqual(total, result.used)
+  for (const unit of usageKeys) assert.ok(total[unit] <= plan.totalBudget[unit])
+  assert.equal(total.inferenceCalls, proof.inferenceCalls)
+  return { result, measuredCalls, usableCalls }
 }
-assert.deepEqual(reportUsage, reportComparison.used)
-assert.equal(reportComparisonProof.inferenceCalls, 24)
-assert.equal(reportUsage.inferenceCalls, reportComparisonProof.inferenceCalls)
+
+const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
+const reportSmoke = await verifyCheckedReportStudy('paired-verification/report-smoke-run.json.gz', reportComparisonPlan,
+  await json('paired-verification/report-smoke-summary.json'))
+assert.equal(reportSmoke.result.used.inferenceCalls, 24)
+assert.equal(reportSmoke.measuredCalls, 24)
+assert.equal(reportSmoke.usableCalls, 24)
+const reportSmokeScore = reportSmoke.result.reports[0].report
+assert.equal(reportSmokeScore.falseRejectionGate.met, false)
+assert.equal(reportSmokeScore.falseApprovals.institutional + reportSmokeScore.falseApprovals.baseline, 0)
+assert.equal(reportSmokeScore.falseRejections.institutional + reportSmokeScore.falseRejections.baseline, 0)
+assert.deepEqual(reportSmokeScore.abstentions, { baseline: 0, institution: 0 })
 
 const certificate = await json('verified-memory/decision.sample.json')
 const publicKey = createPublicKey(await bytes('verified-memory/public.pem'))
@@ -1098,7 +1165,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
-  verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportUsage.inferenceCalls,
+  verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
   npmCohortCases: npmPlan.cases.length,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
