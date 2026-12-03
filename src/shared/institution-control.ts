@@ -26,7 +26,7 @@ export const institutionRunPageSchema = z.object({
   operator: identifier.optional(), permissions: z.array(institutionPermissionSchema).max(5).optional(),
 })
 export const institutionControlCommand = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('connect'), port: z.number().int().min(1).max(65535), token: z.string().regex(/^[\x21-\x7e]{32,1024}$/) }),
+  z.strictObject({ type: z.literal('connect'), port: z.number().int().min(1).max(65535).optional(), token: z.string().regex(/^[\x21-\x7e]{32,1024}$/) }),
   z.strictObject({ type: z.literal('disconnect') }),
   z.strictObject({ type: z.literal('list'), before: z.string().regex(/^[1-9][0-9]{0,14}$/).optional() }),
   z.strictObject({ type: z.literal('read'), id: identifier, knownHead: digest.optional() }),

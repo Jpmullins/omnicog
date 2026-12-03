@@ -1,13 +1,11 @@
-import { parseRecord, readJournalLines } from '../kernel/journal.js'
-import { projectOrganization } from '../runtime/org-observation.js'
-import { institutionControlCommand, institutionRunPageSchema, institutionRunSchema } from '../shared/institution-control.js'
-import type { InstitutionControlReply } from '../shared/institution-control.js'
+import { institutionControlCommand, institutionRunPageSchema, institutionRunSchema } from './institution-control.js'
+import type { InstitutionControlReply } from './institution-control.js'
 
 class ControlError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
 
-type Connection = { port: number; token: string; abort: AbortController }
+type Connection = { origin: string; token: string; abort: AbortController }
 async function bodyText(response: Response, limit: number) {
   const reader = response.body?.getReader()
   if (!reader) throw new Error('The institution returned an empty response.')
@@ -19,7 +17,7 @@ async function bodyText(response: Response, limit: number) {
       const part = await reader.read()
       if (part.done) return text + decoder.decode()
       size += part.value.byteLength
-      if (size > limit) throw new Error('The institution response exceeds the desktop size limit.')
+      if (size > limit) throw new Error('The institution response exceeds the size limit.')
       text += decoder.decode(part.value, { stream: true })
     }
   } finally { await reader.cancel().catch(() => undefined) }
@@ -28,6 +26,8 @@ async function bodyText(response: Response, limit: number) {
 export class InstitutionControl {
   private connection?: Connection
   private pending?: Connection
+
+  constructor(private readonly browserOrigin?: string) {}
 
   disconnect() {
     this.pending?.abort.abort()
@@ -43,8 +43,8 @@ export class InstitutionControl {
     if (options?.key) headers['Idempotency-Key'] = options.key
     let response: Response
     try {
-      response = await fetch('http://127.0.0.1:' + connection.port + path, {
-        method: options?.method, headers, body: options?.json, redirect: 'error',
+      response = await fetch(connection.origin + path, {
+        method: options?.method, headers, body: options?.json, redirect: 'error', credentials: 'omit',
         signal: AbortSignal.any([connection.abort.signal, AbortSignal.timeout(8000)]),
       })
     } catch { throw new Error('The local institution service did not respond.') }
@@ -65,8 +65,10 @@ export class InstitutionControl {
     }
     if (command.type === 'connect') {
       const { port, token } = command
+      const origin = this.browserOrigin ?? (port === undefined ? undefined : 'http://127.0.0.1:' + port)
+      if (!origin) throw new Error('Enter the local institution service port.')
       this.pending?.abort.abort()
-      const next = { port, token, abort: new AbortController() }
+      const next = { origin, token, abort: new AbortController() }
       this.pending = next
       try {
         const page = institutionRunPageSchema.parse(await this.request(next, '/v1/runs?limit=25'))
@@ -83,7 +85,7 @@ export class InstitutionControl {
         + (command.before ? '&before=' + command.before : ''))) }
     }
     if (command.type === 'launch') {
-      if (Buffer.byteLength(command.configuration) > 1_000_000) throw new Error('The run configuration exceeds the desktop size limit.')
+      if (new TextEncoder().encode(command.configuration).byteLength > 1_000_000) throw new Error('The run configuration exceeds the size limit.')
       return { run: institutionRunSchema.parse(await this.request(connection, '/v1/runs', {
         method: 'POST', key: command.key, json: command.configuration,
       })) }
@@ -96,8 +98,8 @@ export class InstitutionControl {
         if (!run.head || run.head === command.knownHead) return { run }
         try {
           const archive = await this.request(connection, path + '/events?head=' + run.head, undefined, true)
-          const records = [...readJournalLines(archive as string)].map(parseRecord)
-          const observation = projectOrganization(records, run.head)
+          const { projectOrganizationJournal } = await import('../runtime/org-observation.js')
+          const observation = projectOrganizationJournal(archive as string, run.head)
           if (observation.id !== run.id) throw new Error('The journal belongs to a different run.')
           return { run, observation: { ...observation, live: run.status === 'running' } }
         } catch (error) { if (!(error instanceof ControlError) || error.status !== 409 || attempt > 0) throw error }

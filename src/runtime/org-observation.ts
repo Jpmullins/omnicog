@@ -1,4 +1,4 @@
-import { applyRecord, replayJournal } from '../kernel/journal.js'
+import { applyRecord, parseRecord, readJournalLines, replayJournal } from '../kernel/journal.js'
 import type { JournalRecord, JournalSnapshot } from '../kernel/journal.js'
 import { usageKeys } from '../kernel/spec.js'
 import type { OrgRole, OrgSpec } from '../kernel/spec.js'
@@ -17,6 +17,10 @@ const observeRole = (role: OrgRole, at: number): ObservedAgent => ({
   id: role.id, name: role.name, group: role.kind, state: 'queued', model: role.model,
   role: role.kind, kind: role.kind === 'author' ? 'worker' : 'verifier', joinedAt: at,
 })
+
+export function projectOrganizationJournal(text: string, expectedHead?: string): Observation {
+  return projectOrganization(Array.from(readJournalLines(text), parseRecord), expectedHead)
+}
 
 export function projectOrganization(records: JournalRecord[], expectedHead?: string): Observation {
   const { head, state } = replayJournal(records, expectedHead)

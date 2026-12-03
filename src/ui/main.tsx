@@ -39,6 +39,7 @@ import { AssignmentModelSettings } from './AssignmentModelSettings.js'
 import { SwarmSetupDialog, SwarmSetups } from './SwarmSetups.js'
 import type { SetupAction } from './SwarmSetups.js'
 import { observationAt, observeRun } from '../shared/observation.js'
+import { InstitutionControl } from '../shared/institution-client.js'
 import { readSwarmRecording, recordingBytes, swarmRecording } from '../shared/recording.js'
 import type { SwarmRecording } from '../shared/recording.js'
 import type { RecordingTab, WorkbenchLocation } from '../shared/workbench-session.js'
@@ -50,6 +51,10 @@ import './workbench.css'
 declare global { interface Window { omnicog?: DesktopBridge } }
 
 const initial: Snapshot = { runs: [sample], providers: [], templates: starterTemplates, workspaces: [], workers: [] }
+const browserInstitution = document.querySelector('meta[name="omnicog-institution-service"][content="same-origin"]')
+  ? new InstitutionControl(location.origin) : undefined
+const sendBrowserInstitution: DesktopBridge['institutionControl'] | undefined = browserInstitution
+  ? command => browserInstitution.command(command) : undefined
 const mainNav = [
   { id: 'swarms', title: 'Swarms', icon: Network },
   { id: 'live', title: 'Live swarms', icon: Radio },
@@ -289,30 +294,49 @@ function App({ startup }: { startup: WorkbenchStartup }) {
     recordingInput.current?.click()
   }
 
+  function showRecording(entry: RecordingTab, file: SwarmRecording) {
+    setRecordings(current => [{ ...entry, file }, ...current.filter(item => item.id !== entry.id)])
+    selectRun(entry.id)
+    if (file.observation.institution) setTab('institution')
+    setBoardOpen(true)
+  }
+
+  async function openInstitutionExample() {
+    setReading(true)
+    try {
+      const [{ default: journal }, { projectOrganizationJournal }] = await Promise.all([
+        import('../../research/experiments/csv-reproduction/clean.jsonl?raw'), import('../runtime/org-observation.js'),
+      ])
+      const observation = projectOrganizationJournal(journal)
+      showRecording({ id: 'recording-institution-example', title: observation.title }, swarmRecording(observation))
+    } catch (cause) { setRecordingProblem((cause as Error).message) }
+    finally { setReading(false) }
+  }
+
   async function importRecording(file: File) {
     setReading(true)
     try {
       if (file.size > recordingBytes) throw new Error('Recording files can be at most 32 MiB.')
-      const text = await file.text()
+      const journal = file.name.toLowerCase().endsWith('.jsonl')
+      const text = journal ? new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) : await file.text()
       let value: SwarmRecording
       let entry: RecordingTab | undefined
-      if (file.name.toLowerCase().endsWith('.jsonl')) {
-        if (!desktop?.workbench) throw new Error('Open the journal in Omnicog desktop or convert it to a recording with org project.')
+      if (journal && desktop?.workbench) {
         const imported = await desktop.workbench({ type: 'importJournal', text })
         if (!imported.text) throw new Error('The journal could not be converted.')
         value = readSwarmRecording(imported.text)
         entry = imported.recording
       } else {
-        value = readSwarmRecording(text)
+        if (journal) {
+          const { projectOrganizationJournal } = await import('../runtime/org-observation.js')
+          value = swarmRecording(projectOrganizationJournal(text))
+        } else value = readSwarmRecording(text)
         const title = value.observation.title.slice(0, 512)
         entry = desktop?.workbench ? (await desktop.workbench({ type: 'import', text, title })).recording
           : { id: 'recording-' + ++recordingSequence.current, title }
       }
       if (!entry) throw new Error('The recording could not be opened.')
-      setRecordings(current => [{ ...entry, file: value }, ...current])
-      selectRun(entry.id)
-      if (value.observation.institution) setTab('institution')
-      setBoardOpen(true)
+      showRecording(entry, value)
     } catch (cause) { setRecordingProblem((cause as Error).message) }
     finally { setReading(false) }
   }
@@ -730,7 +754,8 @@ function App({ startup }: { startup: WorkbenchStartup }) {
           'Review the attached GitHub pull request changes for correctness, regressions, and test coverage. Cite files and changed lines in the supplied patches. State the scope of the review, report supported findings, and identify any questions the patch leaves open.', { sources: [source] },
         )} />}
         {page === 'apps' && <McpAppsPage connector={mcpConnector} />}
-        <div hidden={page !== 'institutions'}><Institutions send={desktop?.institutionControl} active={page === 'institutions'} /></div>
+        <div hidden={page !== 'institutions'}><Institutions send={desktop ? desktop.institutionControl : sendBrowserInstitution} active={page === 'institutions'}
+          browser={desktop ? undefined : { openRecording, openExample: openInstitutionExample, reading }} /></div>
         <LiveSources live={live} visible={page === 'live'} desktop={desktop} providers={data.providers} saved={data.workspaces} command={command} connect={() => navigate('connections')} />
       </div>
       </main>

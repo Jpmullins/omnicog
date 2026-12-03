@@ -191,7 +191,7 @@ When a coding swarm has an independent verification command, open **Code changes
 
 For Docker coding assistants, enter a **Verification command** to have Omnicog run it independently against a fresh copy of the combined patch. A nonzero exit blocks the swarm. The verifier receives the result and reviews the changes against the objective.
 
-The site preview runs locally with the sample and editor. The native desktop app provides live inference, the browser, and Git.
+The site preview runs locally with recorded swarms and the workflow editor. Open **Tools → Institutions** to replay the example or open an institution journal. To connect to live institution runs in a browser, build the app and run the [institution control service](research/operations.md) with `--web`. The desktop app also provides live swarm inference, an embedded browser, and Git integration.
 
 ```sh
 npm run preview

@@ -12,7 +12,7 @@ import type { BrowserCommand, Provider, ProviderModel, ProviderRoute, Result, Sa
 import { call, dataDirectory } from '../daemon/transport.js'
 import { EmbeddedBrowser } from './browser.js'
 import { WorkbenchSession } from './workbench-session.js'
-import { InstitutionControl } from './institution-control.js'
+import { InstitutionControl } from '../shared/institution-client.js'
 import { ResearchBrowser } from './research-browser.js'
 import { Vault } from './vault.js'
 import { GitWorkspace } from './git.js'

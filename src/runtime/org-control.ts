@@ -1,7 +1,9 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import express from 'express'
 import type { NextFunction, Request, Response } from 'express'
@@ -85,11 +87,22 @@ export async function startOrganizationControl(options: {
   registry?: z.infer<typeof reorganizationRegistrySchema>
   grants?: z.infer<typeof controlGrantsSchema>
   calibration?: CalibrationRegistry
+  webDirectory?: string
 }) {
   if (options.token.length < 32 || options.token.length > 1024) throw new Error('Use a control-plane token with at least 32 characters.')
   if (!Number.isInteger(options.workers) || options.workers < 1 || options.workers > 8) throw new Error('Choose 1 to 8 concurrent runs.')
   if (options.signer && (options.signer.type !== 'private' || options.signer.asymmetricKeyType !== 'ed25519')) {
     throw new Error('Use a private Ed25519 certificate key.')
+  }
+  let web: { index: string; assets: string } | undefined
+  if (options.webDirectory) {
+    const index = await readFile(join(options.webDirectory, 'index.html'), 'utf8').catch(() => {
+      throw new Error('Build the Omnicog web app before starting the service with --web.')
+    })
+    web = {
+      index: index.replace('</head>', '<meta name="omnicog-institution-service" content="same-origin" /></head>'),
+      assets: join(options.webDirectory, 'assets'),
+    }
   }
   const routeIds = new Set(options.routes.map(route => route.id))
   const rootToken = keyDigest(options.token)
@@ -316,12 +329,24 @@ export async function startOrganizationControl(options: {
   }
 
   app.use((request, response, next) => {
-    const authorization = request.headers.authorization ?? ''
+    const { host, origin } = request.headers
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('X-Content-Type-Options', 'nosniff')
-    if (request.headers.origin || !/^127\.0\.0\.1(?::\d+)?$|^localhost(?::\d+)?$/.test(request.headers.host ?? '')) {
+    if (!/^(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(host ?? '') || (origin !== undefined && (!web || origin !== 'http://' + host))) {
       return next(new RequestError(403, 'Use a loopback API client.'))
     }
+    next()
+  })
+  if (web) {
+    const { index, assets } = web
+    app.get('/', (_request, response) => {
+      response.setHeader('Content-Security-Policy', "frame-ancestors 'none'")
+      response.type('html').send(index)
+    })
+    app.use('/assets', express.static(assets, { index: false, redirect: false }))
+  }
+  app.use((request, _response, next) => {
+    const authorization = request.headers.authorization ?? ''
     if (!authorization.startsWith('Bearer ') || authorization.length > 1050) return next(new RequestError(401, 'Authentication required.'))
     const received = keyDigest(authorization.slice(7))
     const operator = operators.find(({ hash }) => timingSafeEqual(received, hash))

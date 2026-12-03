@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') {
@@ -15,7 +16,7 @@ export function canonicalJson(value: unknown): string {
 }
 
 export function contentHash(value: Uint8Array | string): string {
-  return createHash('sha256').update(value).digest('hex')
+  return bytesToHex(sha256(value))
 }
 
 export function hashJson(value: unknown): string {

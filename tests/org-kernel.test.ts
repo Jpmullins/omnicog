@@ -342,9 +342,10 @@ test('A stored record altered outside the ledger fails verification on reopening
 
 test('The coordination kernel has no dependencies on execution, storage, or UI modules', () => {
   const directory = new URL('../../src/kernel/', import.meta.url)
+  const allowed = new Set(['node:crypto', 'zod', '@noble/hashes/sha256', '@noble/hashes/utils'])
   for (const name of readdirSync(directory).filter(name => name.endsWith('.ts'))) {
     const source = readFileSync(new URL(name, directory), 'utf8')
     const imports = [...source.matchAll(/from ['"]([^'"]+)['"]/g)].map(match => match[1])
-    assert.ok(imports.every(path => path.startsWith('./') || path === 'node:crypto' || path === 'zod'), name)
+    assert.ok(imports.every(path => path.startsWith('./') || allowed.has(path)), name)
   }
 })

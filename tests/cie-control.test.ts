@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
-import { copyFile, cp, lstat, mkdtemp, open, rm } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
-import { InstitutionControl } from '../src/desktop/institution-control.js'
+import { InstitutionControl } from '../src/shared/institution-client.js'
 import { contentHash, hashJson } from '../src/kernel/canonical.js'
 import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { peerView } from '../src/kernel/reducer.js'
@@ -40,6 +40,40 @@ const plan = {
     adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
   },
 }
+
+test('The institution web app enables same-origin control without exposing the API or other files', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'omnicog-control-web-'))
+  const webDirectory = join(directory, 'dist')
+  await mkdir(join(webDirectory, 'assets'), { recursive: true })
+  await writeFile(join(webDirectory, 'index.html'), '<html><head></head><body>Omnicog</body></html>')
+  await writeFile(join(webDirectory, 'assets', 'index.js'), 'export {};')
+  await writeFile(join(webDirectory, 'other.txt'), 'Private file')
+  const routes = controlRoutesSchema.parse([{ id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:1/v1',
+    inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }])
+  const settings = { path: ':memory:', token, port: 0, workers: 1, credentials: {}, routes }
+  const api = await startOrganizationControl(settings)
+  const web = await startOrganizationControl({ ...settings, webDirectory })
+  t.after(async () => {
+    await Promise.all([api.close(), web.close()])
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  const home = await fetch(web.url)
+  assert.equal(home.status, 200)
+  assert.match(await home.text(), /name="omnicog-institution-service" content="same-origin"/)
+  assert.equal((await fetch(web.url + '/assets/index.js')).status, 200)
+  assert.equal((await fetch(web.url + '/other.txt')).status, 401)
+  assert.equal((await fetch(web.url + '/v1/runs')).status, 401)
+  const authorization = 'Bearer ' + token
+  const request = (url: string, origin: string) => fetch(url + '/v1/runs', { headers: { authorization, origin } })
+  assert.equal((await request(web.url, 'https://example.test')).status, 403)
+  assert.equal((await request(api.url, api.url)).status, 403)
+  assert.equal((await request(web.url, web.url)).status, 200)
+  const browser = new InstitutionControl(web.url)
+  assert.deepEqual((await browser.command({ type: 'connect', token })).page, { runs: [], next: null })
+  await browser.command({ type: 'disconnect' })
+  await assert.rejects(browser.command({ type: 'list' }), /Connect to the institution service first/)
+})
 
 test('A replacement control plane fences a late inference from its former owner', { timeout: 12_000 }, async t => {
   let releaseOld!: () => void

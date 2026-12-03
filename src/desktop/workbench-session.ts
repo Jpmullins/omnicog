@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { parseRecord, readJournalLines } from '../kernel/journal.js'
-import { projectOrganization } from '../runtime/org-observation.js'
+import { projectOrganizationJournal } from '../runtime/org-observation.js'
 import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { workbenchCommandSchema, workbenchLocation } from '../shared/workbench-session.js'
 import type { WorkbenchLocation, WorkbenchReply } from '../shared/workbench-session.js'
@@ -65,8 +64,7 @@ export class WorkbenchSession {
       }
       case 'importJournal': {
         if (Buffer.byteLength(request.text, 'utf8') > recordingBytes) throw new Error('Journals can be at most 32 MiB.')
-        const records = [...readJournalLines(request.text)].map(parseRecord)
-        const observation = projectOrganization(records)
+        const observation = projectOrganizationJournal(request.text)
         const text = JSON.stringify(swarmRecording(observation))
         return { recording: this.import(observation.title, text), text }
       }

@@ -1,6 +1,7 @@
 import { createPrivateKey, randomUUID } from 'node:crypto'
 import { link, open, realpath, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { contentHash, hashJson } from '../kernel/canonical.js'
@@ -160,7 +161,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
-      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json] [--operators grants.json] [--calibration-registry calibration.json]',
+      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json] [--operators grants.json] [--calibration-registry calibration.json] [--web]',
       'omnicog org calibration-binding --input spec.json --routes routes.json [--reorganization-registry registry.json --plan plan-id]',
       'omnicog org sign-calibration-audit --input audit.json --private-key auditor.pem --report signed-audit.json',
       'omnicog org mcp --manifest granted-runs.json',
@@ -240,7 +241,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
       workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' }, 'reorganization-registry': { type: 'string' },
-      operators: { type: 'string' }, 'calibration-registry': { type: 'string' },
+      operators: { type: 'string' }, 'calibration-registry': { type: 'string' }, web: { type: 'boolean' },
     } })
     const path = resolve(required(values.ledger, 'ledger'))
     const routesPath = resolve(required(values.routes, 'routes'))
@@ -260,7 +261,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const registry = registryPath ? reorganizationRegistrySchema.parse(JSON.parse(await readText(registryPath, configLimit))) : undefined
     const grants = grantsPath ? controlGrantsSchema.parse(JSON.parse(await readText(grantsPath, configLimit))) : undefined
     const calibration = calibrationPath ? calibrationRegistrySchema.parse(JSON.parse(await readText(calibrationPath, configLimit))) : undefined
-    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry, grants, calibration,
+    const webDirectory = values.web ? fileURLToPath(new URL('../../../dist/', import.meta.url)) : undefined
+    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry, grants, calibration, webDirectory,
       token: process.env.OMNICOG_CIE_CONTROL_TOKEN ?? '', credentials: process.env })
     const stop = () => { void service.close().catch(() => undefined) }
     process.on('SIGINT', stop)

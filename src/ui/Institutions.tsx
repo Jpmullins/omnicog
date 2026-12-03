@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Radio, ShieldCheck } from 'lucide-react'
+import { FolderOpen, Play, Plus, Radio, ShieldCheck } from 'lucide-react'
 import type { InstitutionControlCommand, InstitutionPermission, InstitutionRun, InstitutionRunPage } from '../shared/institution-control.js'
 import { observationAt } from '../shared/observation.js'
 import type { Observation } from '../shared/observation.js'
@@ -8,6 +8,7 @@ import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { download } from './Editor.js'
 import { Institution } from './Institution.js'
 import { Modal } from './Modal.js'
+import { Observe } from './Observe.js'
 
 type Send = DesktopBridge['institutionControl']
 type View = { run: InstitutionRun; observation?: Observation }
@@ -17,13 +18,17 @@ const statuses: Record<InstitutionRun['status'], string> = {
   complete: 'Complete', canceled: 'Canceled', 'budget-breached': 'Budget breached', failed: 'Failed',
 }
 
-export function Institutions({ send, active }: { send?: Send; active: boolean }) {
+export function Institutions({ send, active, browser }: {
+  send?: Send; active: boolean; browser?: { openRecording: () => void; openExample: () => void; reading: boolean }
+}) {
   const [port, setPort] = useState('7450')
   const [token, setToken] = useState('')
   const [page, setPage] = useState<InstitutionRunPage>()
   const [selected, setSelected] = useState('')
   const [view, setView] = useState<View>()
   const [cursor, setCursor] = useState<number | null>(null)
+  const [observing, setObserving] = useState(false)
+  const [agent, setAgent] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [pollProblem, setPollProblem] = useState('')
@@ -33,6 +38,8 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
     setSelected(id)
     setView(undefined)
     setCursor(null)
+    setObserving(false)
+    setAgent(undefined)
     setPollProblem('')
   }
 
@@ -113,13 +120,17 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
     } catch (error) { setProblem((error as Error).message) }
   }
 
-  if (!send) return <p className="callout">Open Omnicog Desktop to connect to an institution.</p>
   return <div className="page-stack institution-view">
-    {!page ? <form className="panel institution-connect" onSubmit={event => {
+    {browser && <div className="panel institution-connect">
+      <button className="quiet" disabled={browser.reading} onClick={browser.openRecording}><FolderOpen size={16} /> Open journal or recording</button>
+      <button className="quiet" disabled={browser.reading} onClick={browser.openExample}><Play size={16} /> Replay example</button>
+    </div>}
+    {!send ? <p className="callout">Start the institution service with <code>org serve --web</code> and open the URL it prints to connect to live runs.</p>
+      : !page ? <form className="panel institution-connect" onSubmit={event => {
       event.preventDefault()
-      void submit({ type: 'connect', port: Number(port), token })
+      void submit({ type: 'connect', port: browser ? undefined : Number(port), token })
     }}>
-      <label>Control port<input required type="number" min={1} max={65535} value={port} onChange={event => setPort(event.target.value)} /></label>
+      {!browser && <label>Control port<input required type="number" min={1} max={65535} value={port} onChange={event => setPort(event.target.value)} /></label>}
       <label>Control token<input required type="password" minLength={32} maxLength={1024} value={token} onChange={event => setToken(event.target.value)} /></label>
       <button className="primary" disabled={busy}><Radio size={16} /> Connect</button>
     </form> : <>
@@ -149,11 +160,16 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
           {['queued', 'running', 'paused', 'failed', 'awaiting-adjudication'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => open('cancel', run)}>Cancel run</button>}
         </>}
         {allowed('rule') && run.status === 'awaiting-adjudication' && verified && run.docket && <button className="quiet" disabled={!actionable} onClick={() => open('rule', run)}>Rule</button>}
-        {current && <button className="quiet" onClick={() => saveRecording(current)}>Save recording</button>}
+        {current && <>
+          <button className="quiet" onClick={() => setObserving(value => !value)}>{observing ? 'Decision and evidence' : 'Observe agents'}</button>
+          <button className="quiet" onClick={() => saveRecording(current)}>Save recording</button>
+        </>}
       </section>}
       {run?.error && <p className="callout warning" role="alert">{run.error}</p>}
       {run?.calibration && cursor === null && <CalibrationStatus calibration={run.calibration} />}
-      {current && <Institution history={current} displayed={cursor === null ? current : observationAt(current, cursor)} position={{ cursor, seek: setCursor }} />}
+      {current && (observing
+        ? <Observe key={current.id} data={current} active={active} stale={Boolean(pollProblem)} position={{ cursor, seek: setCursor, agent, select: setAgent }} />
+        : <Institution history={current} displayed={cursor === null ? current : observationAt(current, cursor)} position={{ cursor, seek: setCursor }} />)}
     </>}
     {problem && !pending && <p className="callout warning" role="alert">{problem}</p>}
     {pending && <InstitutionAction pending={pending} identity={page?.operator} busy={busy} problem={problem} close={() => { if (!busy) setPending(undefined) }}
