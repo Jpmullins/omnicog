@@ -1,10 +1,10 @@
 # Collective Intelligence Engineering — Research & Venture Program (v2)
 
-Single-source-of-truth workspace on branch `cie-research` for the scientific foundations, formal framework, experimental roadmap, **Capability-First Collective Intelligence Suite** architecture, and venture execution plan.
+This research directory contains the scientific foundations, experimental roadmap, implementation decisions, and evidence for the **Capability-First Collective Intelligence Suite**. The original Antigravity research history comes from `cie-research`. The implementation and experimental records are on `codex/cie-suite`.
 
 ---
 
-## Core Deliverables (A–G — All v2 Post-Audit Verified)
+## Core deliverables
 1. **Deliverable A — Scientific Landscape & Literature Review (Chicago Author–Date + BibTeX):** [A-scientific-landscape-and-literature-review.md](./deliverables/A-scientific-landscape-and-literature-review.md) · [references.bib](./deliverables/references.bib)
 2. **Deliverable B — Formal Research Framework (Non-Mentalistic / NAE-Aligned):** [B-formal-research-framework.md](./deliverables/B-formal-research-framework.md)
 3. **Deliverable C — 18–36 Month Research Roadmap (Power-Calibrated, `Exp 0–5`):** [C-research-roadmap.md](./deliverables/C-research-roadmap.md)
@@ -19,7 +19,10 @@ Single-source-of-truth workspace on branch `cie-research` for the scientific fou
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
+- [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
+- [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.
+- [Control service operations](./operations.md) covers local deployment, run lifecycle, paired routes, and backup and restore.
 - [brief.md](./brief.md) — Founding brief (§§1–12 verbatim; §§13–36 structured summary of full prompt).
 - [experiments/omnicog-testbed-gap-analysis.md](./experiments/omnicog-testbed-gap-analysis.md) — Line-verified audit of `src/` vs. $S = (A, G, P, E, B, M)$ and complete 18-item §19 infrastructure checklist.
 - [reviews/adversarial-review-synthesis.md](./reviews/adversarial-review-synthesis.md) — **Swarm Audit v1** (5-agent red-team of v1 deliverables).

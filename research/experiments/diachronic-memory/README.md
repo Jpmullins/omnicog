@@ -21,3 +21,16 @@ node build/src/daemon/cli.js org compare-memory \
   --input research/experiments/diachronic-memory/plan.json \
   --report /tmp/omnicog-memory-study.json
 ```
+
+## Local model results
+
+The extended single agent deferred on both early decisions in all four calibration episodes. Preferred-action accuracy was 0% in both loops and mean regret was two units in each. All 440 calls were metered. The study used 88,035 input and 16,793 output tokens. All 144 final institutional decisions were valid.
+
+| Twelve-cycle holdout | Verified memory | Ordinary retrieval | Memory disabled |
+| :--- | ---: | ---: | ---: |
+| Mean cumulative regret per episode | 8 | 20 | 25 |
+| Wrong commitments on 40 memo-window cycles | 0 | 6 | 7 |
+
+The verified policy had 12 fewer units of cumulative regret than ordinary retrieval, with a paired percentile interval of [−14, −10]. It had 17 fewer than disabled memory, with interval [−28, −6]. Verified memory had the lower regret in all four episodes for both comparisons. With four independent pairs, observing four effects in the same direction has a two-sided exact sign-test probability of 0.125 under equal signs. The preregistered adaptation intervals both included zero. The results support a follow-up study with more episodes and independent corpora. They leave the roadmap's long-run adaptation and below-2% error targets open.
+
+The [archived run](memory-run.json.gz) stores the shared contexts, judgments, action scores, usage, pinned source proofs, and memory audit trails. Use `node scripts/verify-cie-evidence.mjs` from the checkout to recover the report.
