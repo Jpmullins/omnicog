@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "npm-memory-history",
+      "kind": "compare-memory",
+      "input": "study-input.json",
+      "report": "memory-run.json"
+    }
+  ]
+}

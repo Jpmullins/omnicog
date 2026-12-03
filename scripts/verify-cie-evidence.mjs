@@ -24,7 +24,8 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
-import { verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
+import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
+import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../build/src/bench/npm-memory-environment.js'
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
@@ -393,6 +394,44 @@ for (const episode of npmEpisodes) {
   }
 }
 assert.equal(checkedNpmReleases, npmHistories.manifests)
+const npmMemoryRegistration = await json('npm-memory-history/registration.json')
+assert.equal(npmMemoryRegistration.corpusSha256, contentHash(await bytes('npm-memory-history/corpus.json.gz')))
+const npmMemoryInput = makeNpmMemoryPlan(npmHistoryCorpus, await bytes('npm-report-cohort/corpus.json'), npmMemoryRegistration.configuration)
+assert.equal(npmMemoryRegistration.planSha256, contentHash(JSON.stringify(npmMemoryInput, null, 2) + '\n'))
+const npmMemoryPlan = memoryExperimentSchema.parse(npmMemoryInput)
+assert.equal(npmMemoryPlan.cycles, 100)
+assert.equal(npmMemoryPlan.totalBudget.inferenceCalls, 7212)
+assert.deepEqual(memorySchedule(npmMemoryPlan).map(stage => [stage.cycle, stage.through]), [[1, 33], [34, 69], [70, 100]])
+const npmMemoryColdStarts = [[], []]
+let npmStaleOpportunities = 0
+for (const history of npmMemoryPlan.npmHistories) {
+  const environment = createNpmMemoryEpisode(prepareNpmHistory(history))
+  try {
+    for (let cycle = 1; cycle <= npmMemoryPlan.cycles; cycle++) {
+      const { world, contexts, observation } = environment.next(cycle)
+      if (cycle <= 2) npmMemoryColdStarts[cycle - 1].push({ observation, expected: world.preferred })
+      assert.deepEqual(contexts.disabled, [])
+      if (world.age < 2) assert.deepEqual(contexts.verified, [])
+      else assert.deepEqual(contexts.verified, [{ revision: world.revision, nodeRange: world.nodeRange, source: 'checked manifest' }])
+      assert.ok(contexts.retrieval.every(entry => entry.revision <= world.revision - Number(world.age < 2)))
+      if (npmMemoryPlan.holdoutSeeds.includes(history.seed) && contexts.retrieval.some(entry => npmReleaseAction(world.runtime, entry.nodeRange) !== world.preferred)) {
+        npmStaleOpportunities++
+      }
+    }
+    const { audit, proofs } = environment.records()
+    assert.equal(proofs.length, 17)
+    assert.equal(audit.filter(event => event.event === 'source.revised').length, 16)
+    assert.equal(audit.filter(event => event.event === 'claim.remembered').length, 17)
+  } finally { environment.close() }
+}
+for (const round of npmMemoryColdStarts) {
+  assert.equal(new Set(round.map(item => hashJson(item.observation))).size, 1)
+  const calibration = round.slice(0, npmMemoryPlan.calibrationSeeds.length)
+  const holdout = round.slice(calibration.length)
+  assert.equal(calibration.filter(item => item.expected === 'release').length, 3)
+  assert.equal(holdout.filter(item => item.expected === 'release').length, 4)
+}
+assert.ok(npmStaleOpportunities > 0)
 
 async function verifyCheckedReportStudy(archive, plan, proof) {
   const result = await compressed(archive)
@@ -1220,7 +1259,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
-  npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases,
+  npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases, npmStaleOpportunities,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,

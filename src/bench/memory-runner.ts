@@ -6,6 +6,7 @@ import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
 import { actions, assessMemoryAction, createMemoryEpisode, memoryArms, memoryRevisionInterval } from './memory-environment.js'
 import type { MemoryAction, MemoryArm, MemoryCorpus } from './memory-environment.js'
+import { createNpmMemoryEpisode, npmMemoryHistory, npmReleaseAction, prepareNpmHistory } from './npm-memory-environment.js'
 import { binomialUpper, bootstrapMean, mean } from './statistics.js'
 
 const seed = z.number().int().min(0).max(0xffffffff)
@@ -20,6 +21,7 @@ export const memoryExperimentSchema = z.strictObject({
   choiceDecoding: z.literal('constrained').optional(),
   parallelArms: z.boolean().optional(),
   supersededSourceSeeds: z.array(seed).min(1).max(100).optional(),
+  npmHistories: z.array(npmMemoryHistory).min(6).max(200).optional(),
   calibrationSeeds: z.array(seed).min(3).max(100),
   holdoutSeeds: z.array(seed).min(3).max(100),
   cycles: z.number().int().min(12).max(100),
@@ -37,6 +39,7 @@ const assessment = 'Manage release decisions based on the current synthetic thre
   'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).'
 const constrainedAssessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
   'Treat histories and memos as evidence whose reliability can differ. Answer with the single letter for your action from the action map.'
+const npmAssessment = 'Manage release decisions using the active npm release declaration. Minimize loss. A superseded declaration cannot verify the active release. '
 const letters = ['A', 'B', 'C'] as const
 const permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
 const analyst = [
@@ -72,22 +75,33 @@ export function memoryChoices(seed: number, cycle: number) {
 }
 
 export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
-  const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator : analyst[role]
-  const system = (plan.choiceDecoding ? constrainedAssessment : assessment) + ' ' + instruction
+  const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator
+    : role === 1 && plan.npmHistories ? 'Check that the evidence applies to the active package release.' : analyst[role]
+  const response = plan.npmHistories ? npmAssessment + (plan.choiceDecoding
+    ? 'Answer with the single letter for your action from the action map.'
+    : 'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).')
+    : plan.choiceDecoding ? constrainedAssessment : assessment
+  const system = response + ' ' + instruction
   const prompt = JSON.stringify(plan.choiceDecoding ? { ...content, actionMap } : content)
   return { system, prompt, choices: plan.choiceDecoding ? letters : undefined }
 }
 
-type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode>['next']>
+type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode | typeof createNpmMemoryEpisode>['next']>
 type SummaryCycle = { context: Cycle; arms: Record<MemoryArm, { score: { wrong: boolean; regret: number; loss: number }; decision: { judgment?: unknown } }> }
 type SummaryEpisode = { seed: number; cycles: readonly SummaryCycle[] }
+
+function conflictingHistory(context: Cycle, arm: MemoryArm) {
+  const { world } = context
+  return context.contexts[arm].some(entry => 'runtime' in world
+    ? 'nodeRange' in entry && npmReleaseAction(world.runtime, entry.nodeRange) !== world.preferred
+    : 'threshold' in entry && entry.threshold !== world.threshold)
+}
 
 function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) {
   const bootstrap = { seed: plan.analysisSeed, resamples: plan.resamples }
   const controls = ['retrieval', 'disabled'] as const
   const excess = (cycle: SummaryCycle, control: typeof controls[number]) => cycle.arms.verified.score.regret - cycle.arms[control].score.regret
-  const exposures = (episode: SummaryEpisode) => episode.cycles.filter(({ context }) =>
-    context.contexts.retrieval.some(entry => entry.threshold !== context.world.threshold))
+  const exposures = (episode: SummaryEpisode) => episode.cycles.filter(({ context }) => conflictingHistory(context, 'retrieval'))
   const background = episodes.flatMap(exposures)
   const sentinel = episodes.flatMap(episode => {
     const opportunities = exposures(episode)
@@ -97,8 +111,9 @@ function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) 
   })
   const exactUpper = (errors: number, trials: number) => trials ? Math.ceil(binomialUpper(errors, trials) * 1e12) / 1e12 : null
   const epochs = memorySchedule(plan)
-  const byCorpus = (['current-conflict', 'superseded-source'] as const).flatMap(corpus => {
-    const subset = episodes.filter(episode => memoryCorpusFor(plan, episode.seed) === corpus)
+  const corpora = plan.npmHistories ? ['npm-release-history'] : ['current-conflict', 'superseded-source']
+  const byCorpus = corpora.flatMap(corpus => {
+    const subset = plan.npmHistories ? episodes : episodes.filter(episode => memoryCorpusFor(plan, episode.seed) === corpus)
     if (!subset.length) return []
     return [{ corpus, episodes: subset.length, oppositeEvidenceCycles: subset.flatMap(exposures).length,
       cumulativeRegret: memoryArms.map(arm => ({ arm, estimate: mean(subset.map(episode => episode.cycles.reduce((sum, cycle) => sum + cycle.arms[arm].score.regret, 0))) })),
@@ -117,7 +132,8 @@ function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) 
     byCorpus,
     oppositeEvidenceCycles: background.length,
     exposure: memoryArms.map(arm => ({ arm,
-      shownWrongThreshold: background.filter(({ context }) => context.contexts[arm].some(entry => entry.threshold !== context.world.threshold)).length,
+      ...(plan.npmHistories ? { shownConflictingRange: background.filter(({ context }) => conflictingHistory(context, arm)).length }
+        : { shownWrongThreshold: background.filter(({ context }) => conflictingHistory(context, arm)).length }),
       wrongCommitments: background.filter(cycle => cycle.arms[arm].score.wrong).length,
     })),
     independentSentinels: sentinel.map(({ seed, context }) => ({ seed, cycle: context.world.cycle })),
@@ -166,7 +182,7 @@ export function memoryStudySummary(episodes: readonly SummaryEpisode[], plan: Pl
       incorrectCommitments, memoWindowCycles: memoWindow.length, falseMemoAlignment: incorrectCommitments / memoWindow.length }
   })
   return { armStatistics: summaries, verifiedMinusRetrieval: comparisons('retrieval'), verifiedMinusDisabled: comparisons('disabled'),
-    ...((plan.rotations || plan.supersededSourceSeeds) && { extended: extendedMemorySummary(episodes, plan) }) }
+    ...((plan.rotations || plan.supersededSourceSeeds || plan.npmHistories) && { extended: extendedMemorySummary(episodes, plan) }) }
 }
 
 export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
@@ -175,6 +191,24 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   const stale = plan.supersededSourceSeeds ?? []
   if (new Set(stale).size !== stale.length || stale.some(seed => !plan.holdoutSeeds.includes(seed))) {
     throw new Error('Choose distinct supersession cases from the holdout seeds.')
+  }
+  const npmHistories = new Map<number, ReturnType<typeof prepareNpmHistory>>()
+  if (plan.npmHistories) {
+    const owners = new Set(plan.npmHistories.map(history => history.repository.split('/')[0]))
+    const packages = new Set(plan.npmHistories.map(history => history.packageName))
+    if (stale.length || plan.npmHistories.length !== seeds.length || owners.size !== seeds.length || packages.size !== seeds.length) {
+      throw new Error('Use a separate package and source owner for every npm episode.')
+    }
+    for (const history of plan.npmHistories) {
+      if (!seeds.includes(history.seed) || npmHistories.has(history.seed) || history.releases.length < Math.ceil(plan.cycles / memoryRevisionInterval)) {
+        throw new Error('Each npm episode must cover its planned cycles with a registered seed and distinct releases.')
+      }
+      npmHistories.set(history.seed, prepareNpmHistory(history))
+    }
+  }
+  const openEpisode = (seed: number, corpus?: MemoryCorpus) => {
+    const history = npmHistories.get(seed)
+    return history ? createNpmMemoryEpisode(history) : createMemoryEpisode(seed, corpus)
   }
   const members = analyst.length + 1
   const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, credentials) }))
@@ -240,7 +274,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   }
 
   const calibration = await episodes(plan.calibrationSeeds, async seed => {
-    const environment = createMemoryEpisode(seed)
+    const environment = openEpisode(seed)
     try {
       const decisions = []
       for (let cycle = 1; cycle <= 2 && !active.aborted; cycle++) {
@@ -265,7 +299,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   }
 
   const holdout = eligible ? await episodes(plan.holdoutSeeds, async seed => {
-    const environment = createMemoryEpisode(seed, memoryCorpusFor(plan, seed))
+    const environment = openEpisode(seed, memoryCorpusFor(plan, seed))
     try {
       const cycles = []
       for (let cycle = 1; cycle <= plan.cycles && !active.aborted; cycle++) {

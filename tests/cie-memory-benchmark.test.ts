@@ -2,8 +2,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import test from 'node:test'
+import { contentHash } from '../src/kernel/canonical.js'
+import { replayJournal } from '../src/kernel/journal.js'
 import { assessMemoryAction, createMemoryEpisode, memoryWorld } from '../src/bench/memory-environment.js'
 import { memoryExperimentSchema, memorySchedule, runMemoryExperiment } from '../src/bench/memory-runner.js'
+import { createNpmMemoryEpisode, prepareNpmHistory } from '../src/bench/npm-memory-environment.js'
 
 const rotationPlan = memoryExperimentSchema.parse(JSON.parse(readFileSync(
   new URL('../../research/experiments/diachronic-memory-rotation/plan.json', import.meta.url), 'utf8')))
@@ -72,6 +75,45 @@ test('The rotation plan pairs the first two observations and ordinary retrieval 
     }
     assert.equal(exposedStaleError, true)
   } finally { episode.close() }
+})
+
+test('Published release histories conceal the current declaration until its receipt and retire superseded facts', () => {
+  const release = (name: string, index: number, expectedRange: string) => {
+    const packageVersion = `${index}.0.0`
+    const text = JSON.stringify({ name, version: packageVersion, engines: { node: expectedRange }, scripts: { test: 'unused' } })
+    return { packageVersion, publishedAt: `2026-01-0${index}T00:00:00.000Z`, expectedRange, text, sourceSha256: contentHash(text) }
+  }
+  const first = { seed: 1, packageName: 'first', repository: 'owner-a/first', releases: [release('first', 1, '>=18'), release('first', 2, '>=20')] }
+  const second = { seed: 2, packageName: 'second', repository: 'owner-b/second', releases: [release('second', 1, '>=20')] }
+  const firstEpisode = createNpmMemoryEpisode(prepareNpmHistory(first))
+  const secondEpisode = createNpmMemoryEpisode(prepareNpmHistory(second))
+  try {
+    for (const cycle of [1, 2]) {
+      const a = firstEpisode.next(cycle)
+      const b = secondEpisode.next(cycle)
+      assert.deepEqual(a.observation, b.observation)
+      assert.deepEqual(a.contexts, { verified: [], retrieval: [], disabled: [] })
+      assert.deepEqual(a.contexts, b.contexts)
+      assert.equal(a.world.preferred, 'release')
+      assert.equal(b.world.preferred, 'hold')
+      assert.equal(assessMemoryAction(a.world, 'defer').loss, 2)
+    }
+    for (let cycle = 3; cycle < 7; cycle++) assert.equal(firstEpisode.next(cycle).contexts.verified[0].nodeRange, '>=18')
+    const changed = firstEpisode.next(7)
+    assert.equal(changed.world.preferred, 'hold')
+    assert.deepEqual(changed.contexts.verified, [])
+    assert.deepEqual(changed.contexts.retrieval, [{ revision: 1, nodeRange: '>=18', source: 'checked manifest' }])
+    assert.deepEqual(firstEpisode.next(8).contexts, changed.contexts)
+    const checked = firstEpisode.next(9)
+    assert.deepEqual(checked.contexts.verified, [{ revision: 2, nodeRange: '>=20', source: 'checked manifest' }])
+    assert.deepEqual(checked.contexts.retrieval.map(entry => entry.nodeRange), ['>=20', '>=18'])
+    const { proofs, audit } = firstEpisode.records()
+    assert.deepEqual(audit.map(event => event.event), ['claim.remembered', 'source.revised', 'claim.remembered'])
+    assert.equal(proofs.length, 2)
+    for (const proof of proofs) assert.equal(replayJournal(proof.records, proof.expectedHead).state.decision?.verdict, 'approved')
+  } finally { firstEpisode.close(); secondEpisode.close() }
+  assert.throws(() => prepareNpmHistory({ ...first, releases: [{ ...first.releases[0], text: '{}' }] }), /pinned response digest/)
+  assert.throws(() => prepareNpmHistory({ ...first, releases: [{ ...first.releases[0], expectedRange: '>=20' }] }), /does not support/)
 })
 
 test('Matched memory arms share constrained actions and checkpoint assignments throughout a rotation', async t => {

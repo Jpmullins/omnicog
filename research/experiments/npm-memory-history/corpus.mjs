@@ -75,6 +75,16 @@ export function verifyHistoryCorpus(corpus, sourceBytes) {
   return { ...groups, manifests: releases.length }
 }
 
+export function makeNpmMemoryPlan(corpus, sourceBytes, configuration) {
+  const { calibration, holdout } = verifyHistoryCorpus(corpus, sourceBytes)
+  let manifestIndex = 0
+  const npmHistories = [...calibration, ...holdout].map((row, index) => ({ seed: index + 1, packageName: row.name, repository: row.repository,
+    releases: row.releases.map(release => ({ packageVersion: release.version, publishedAt: release.publishedAt,
+      expectedRange: release.nodeRange, ...corpus.manifests[manifestIndex++] })) }))
+  return { ...configuration, calibrationSeeds: npmHistories.slice(0, calibration.length).map(row => row.seed),
+    holdoutSeeds: npmHistories.slice(calibration.length).map(row => row.seed), npmHistories }
+}
+
 async function collectConcurrently(items, work) {
   const results = new Array(items.length)
   let next = 0
@@ -114,12 +124,23 @@ async function collect(sourceBytes) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [operation, path, ...extra] = process.argv.slice(2)
-  if (!path || extra.length || !['collect', 'verify'].includes(operation)) throw new Error('Choose collect <corpus.json.gz> or verify <corpus.json.gz>.')
+  const [operation, path, output, ...extra] = process.argv.slice(2)
+  if (!path || extra.length || !['collect', 'verify', 'prepare'].includes(operation) || (operation === 'prepare') !== Boolean(output)) {
+    throw new Error('Choose collect <corpus.json.gz>, verify <corpus.json.gz>, or prepare <corpus.json.gz> <study-input.json>.')
+  }
   const sourceBytes = await readFile(reportCorpus)
-  const corpus = operation === 'collect' ? await collect(sourceBytes) : JSON.parse(gunzipSync(await readFile(path)))
-  const report = verifyHistoryCorpus(corpus, sourceBytes)
-  if (operation === 'collect') await writeFile(path, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
-  console.log(JSON.stringify({ frame: corpus.histories.length, eligibleByInitialOutcome: report.eligible,
-    calibration: report.calibration.length, holdout: report.holdout.length, exactReleaseManifests: report.manifests }))
+  const archive = operation === 'collect' ? null : await readFile(path)
+  const corpus = archive ? JSON.parse(gunzipSync(archive)) : await collect(sourceBytes)
+  if (operation === 'prepare') {
+    const registration = JSON.parse(await readFile(new URL('registration.json', import.meta.url), 'utf8'))
+    assert.equal(sha256(archive), registration.corpusSha256)
+    const plan = JSON.stringify(makeNpmMemoryPlan(corpus, sourceBytes, registration.configuration), null, 2) + '\n'
+    assert.equal(sha256(plan), registration.planSha256)
+    await writeFile(output, plan, { flag: 'wx' })
+  } else {
+    const report = verifyHistoryCorpus(corpus, sourceBytes)
+    if (operation === 'collect') await writeFile(path, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
+    console.log(JSON.stringify({ frame: corpus.histories.length, eligibleByInitialOutcome: report.eligible,
+      calibration: report.calibration.length, holdout: report.holdout.length, exactReleaseManifests: report.manifests }))
+  }
 }
