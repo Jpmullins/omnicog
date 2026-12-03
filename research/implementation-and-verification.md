@@ -33,6 +33,7 @@ Antigravity's five implementation commits continue the original research foundat
 | Statistical metrology, calibration, and scaling | The headless analyzer calibrates a regularized panel on independent partitions, verifies its frozen error bound on holdout, corrects paired comparison families for multiplicity, and measures Pareto expansion over the single-agent and shadow envelope. Tests use known answers. |
 | Provider and sandbox telemetry | Metered direct and A2A inference paths are exercised end to end. Docker coding relays now carry token counts, actual stream digests, and assignment totals. Additional sandbox evidence adapters need separate integration checks. |
 | Charter library and benchmark entry point | Three charter templates build into the production specification with explicit model and route bindings. The benchmark manifest uses the implemented experiment and analysis paths with pinned inputs and reports. |
+| Controlled perturbations | Seeded reviewer report faults run in a matched continuing environment. Original model receipts and interventions are recorded separately. |
 
 ## Review log
 
@@ -59,3 +60,4 @@ Antigravity's five implementation commits continue the original research foundat
 | Matched shadow baseline | [`c0dd73a`](https://github.com/Jpmullins/omnicog/commit/c0dd73a528366f9bf81139455cf270df8b30d6ac) | Fetched the preregistration before inference and reran all three verification and continuing benchmark tests. The best-of-two selector obeys the candidate and budget boundaries. |
 | Calibrated panel and scaling math | [`40f17e7`](https://github.com/Jpmullins/omnicog/commit/40f17e708197fafe8aadd2f187653acc42b79e8a) | Reran the fetched tests for partition separation, insufficient clean samples, frozen thresholds, multiplicity, and the union of dominance regions. The full suite passed 137 tests. |
 | Coding relay metering | [`2e27e55`](https://github.com/Jpmullins/omnicog/commit/2e27e55a754303faf9933094324118f55fe72669) | Fetched the stage and reran the seven relay checks, including byte-identical streaming beyond 4 MiB, split usage events, and normalization of contained provider paths. The full suite passed 138 tests. |
+| Charter library and benchmark CLI | [`0dbfcd8`](https://github.com/Jpmullins/omnicog/commit/0dbfcd80d00b7944e2b844cfb663a0691141fb8b) | Reran the user-facing charter and bench commands on the fetched revision. Verified explicit role bindings, digest-pinned reports, and checks for preexisting output. The full suite passed 139 tests. |

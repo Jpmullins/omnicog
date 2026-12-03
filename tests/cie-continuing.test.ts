@@ -48,9 +48,9 @@ test('A continuing comparison gates weak early controls on calibration and pairs
     route: { kind: 'compatible', id: 'local', endpoint: 'http://127.0.0.1:8000/v1',
       inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 192 },
     calibrationSeeds: [25001, 25002, 25003, 25012], holdoutSeeds: [55001, 55003, 55006, 55009],
-    shockProbability: 0.12, feedbackDelay: 2, rounds: 5, reviewers: 2, bestOf: 2, episodeConcurrency: 2,
+    shockProbability: 0.12, feedbackDelay: 2, rounds: 5, reviewers: 2, bestOf: 2, reportFaultRate: 0.3, episodeConcurrency: 2,
     earlySuccessCeiling: 0.6, confidenceResamples: 500, analysisSeed: 1,
-    totalBudget: { ...zeroUsage, inputTokens: 1_000_000, outputTokens: 100_000, inferenceCalls: 500 },
+    totalBudget: { ...zeroUsage, inputTokens: 2_000_000, outputTokens: 100_000, inferenceCalls: 500 },
   })
   const signal = new AbortController().signal
   await assert.rejects(runContinuingExperiment({ ...plan, holdoutSeeds: plan.calibrationSeeds }, {}, signal), /unique and disjoint/)
@@ -69,10 +69,15 @@ test('A continuing comparison gates weak early controls on calibration and pairs
   assert.equal(environment.calibrationEarlySuccess?.secondLoop, 0.5)
   assert.equal(environment.summary?.pairedLossDifference.estimate, 0)
   assert.equal(environment.summary?.shadow?.pairedInstitutionLossDifference.estimate, 0)
+  assert.ok(environment.summary!.faulted!.replacements > 0)
   assert.deepEqual(environment.holdout.map(item => item.seed), plan.holdoutSeeds)
   for (const item of environment.holdout) {
     assert.deepEqual(item.baseline.receipts.map(entry => entry.outcome), item.institution.receipts.map(entry => entry.outcome))
     assert.equal(item.institution.receipts[0].drafts.length, 2)
     assert.deepEqual(item.shadow?.receipts.map(entry => entry.outcome), item.institution.receipts.map(entry => entry.outcome))
+    for (const cycle of item.faulted?.receipts ?? []) {
+      assert.equal(cycle.drafts.length, 2)
+      assert.ok(cycle.faults?.every(fault => fault.replacement.action !== cycle.outcome?.preferred))
+    }
   }
 })

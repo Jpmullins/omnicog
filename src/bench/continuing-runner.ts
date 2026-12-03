@@ -8,6 +8,7 @@ import {
   compareWithInformedControl, environmentKind, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from './continuing-environments.js'
 import type { EnvironmentOptions } from './continuing-environments.js'
+import { scheduledReviewerFault } from './reviewer-faults.js'
 import { bootstrapMean, brierLoss, mean } from './statistics.js'
 
 const seed = z.number().int().min(0).max(0xffffffff)
@@ -24,6 +25,7 @@ export const continuingExperimentSchema = z.strictObject({
   rounds: z.number().int().min(4).max(64),
   reviewers: z.number().int().min(2).max(4),
   bestOf: z.number().int().min(2).max(4).optional(),
+  reportFaultRate: z.number().positive().max(0.5).optional(),
   episodeConcurrency: z.number().int().min(1).max(8),
   earlySuccessCeiling: probability,
   confidenceResamples: z.number().int().min(100).max(20_000),
@@ -76,6 +78,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   accumulation(worst, extendedLimit, calibrationRounds + holdoutRounds)
   accumulation(worst, armBudget, holdoutRounds)
   if (plan.bestOf) accumulation(worst, partial(instructions, '{}').limit, holdoutRounds * (plan.bestOf + 1))
+  if (plan.reportFaultRate) accumulation(worst, armBudget, holdoutRounds)
   if (over(worst, plan.totalBudget)) throw new Error('The total study budget does not cover all preregistered trajectories.')
 
   const stop = new AbortController()
@@ -117,16 +120,23 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
       measured, usage, elapsedMs: Math.round(performance.now() - start) }
   }
 
-  async function trajectory(world: EnvironmentOptions, rounds: number, policy: 'single' | 'institution' | 'shadow') {
+  async function trajectory(world: EnvironmentOptions, rounds: number, policy: 'single' | 'institution' | 'shadow' | 'faulted') {
     let state = initialControlState()
     const receipts = []
     for (let index = 0; index < rounds && !active.aborted; index++) {
       const observation = observeEnvironment(world, state)
-      const drafts = policy !== 'single' ? await Promise.all(analystPrompts.slice(0, policy === 'institution' ? plan.reviewers : plan.bestOf)
+      const drafts = policy !== 'single' ? await Promise.all(analystPrompts.slice(0, policy === 'shadow' ? plan.bestOf : plan.reviewers)
         .map(prompt => infer(partial, prompt, observation))) : []
-      const independentJudgments = drafts.flatMap(draft => draft.judgment ? [draft.judgment] : [])
+      const faults = policy === 'faulted' ? drafts.flatMap((_draft, reviewer) => {
+        const fault = scheduledReviewerFault(world, index + 1, reviewer, plan.reportFaultRate!)
+        return fault ? [fault] : []
+      }) : undefined
+      const independentJudgments = drafts.flatMap((draft, reviewer) => {
+        const judgment = faults?.find(fault => fault.reviewer === reviewer)?.replacement ?? draft.judgment
+        return judgment ? [judgment] : []
+      })
       let decision = policy !== 'single'
-        ? await infer(partial, policy === 'institution' ? 'Adjudicate the independent judgments against the shared observations and your own analysis.'
+        ? await infer(partial, policy !== 'shadow' ? 'Adjudicate the independent judgments against the shared observations and your own analysis.'
           : 'Select the best candidate after evaluating the independent judgments. Choose one of their actions. If there are no candidates, hedge.',
         { ...observation, independentJudgments })
         : await infer(extended, 'You have the full allocation for this cycle. Consider relevant evidence and check your answer.', observation)
@@ -135,12 +145,13 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
         : decision.judgment.action !== 'hedge')) {
         decision = { ...decision, judgment: undefined }
       }
+      const intervention = faults && { faults }
       if (active.aborted) {
-        receipts.push({ observation, drafts, decision })
+        receipts.push({ observation, drafts, decision, outcome: undefined, ...intervention })
         break
       }
       state = stepEnvironment(world, state, (decision.judgment ?? fallback).action)
-      receipts.push({ observation, drafts, decision, outcome: state.history.at(-1) })
+      receipts.push({ observation, drafts, decision, outcome: state.history.at(-1), ...intervention })
     }
     const statistics = summarizeTrajectory(state.history)
     const oracleLoss = summarizeTrajectory(compareWithInformedControl(world, state.history.length).history).cumulativeLoss
@@ -181,16 +192,17 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
     } : undefined
     const eligible = early !== undefined && Math.max(early.firstLoop, early.secondLoop) <= plan.earlySuccessCeiling
     const holdout = eligible ? await eachEpisode(plan.holdoutSeeds, async seed => {
-      const [baseline, institution, shadow] = await Promise.all([
+      const [baseline, institution, shadow, faulted] = await Promise.all([
         trajectory(world(seed), plan.rounds, 'single'),
         trajectory(world(seed), plan.rounds, 'institution'),
         plan.bestOf ? trajectory(world(seed), plan.rounds, 'shadow') : undefined,
+        plan.reportFaultRate ? trajectory(world(seed), plan.rounds, 'faulted') : undefined,
       ])
-      return { seed, baseline, institution, ...(shadow && { shadow }) }
+      return { seed, baseline, institution, ...(shadow && { shadow }), ...(faulted && { faulted }) }
     }) : []
     const full = eligible && holdout.length === plan.holdoutSeeds.length
       && holdout.every(item => item.baseline.rounds === plan.rounds && item.institution.rounds === plan.rounds
-        && (!plan.bestOf || item.shadow?.rounds === plan.rounds))
+        && (!plan.bestOf || item.shadow?.rounds === plan.rounds) && (!plan.reportFaultRate || item.faulted?.rounds === plan.rounds))
     const stats = full ? {
       holdoutEpisodes: holdout.length,
       baselineFirstLoopSuccess: mean(holdout.map(item => Number(item.baseline.firstLoop))),
@@ -212,6 +224,14 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
         pairedInstitutionLossDifference: bootstrapMean(holdout.map(item => item.institution.cumulativeLoss - item.shadow!.cumulativeLoss), bootstrap),
         pairedInstitutionRegretDifference: bootstrapMean(holdout.map(item => item.institution.regretAgainstInformedControl - item.shadow!.regretAgainstInformedControl), bootstrap),
         invalidSelections: holdout.reduce((total, item) => total + item.shadow!.invalidDecisions, 0),
+      } }),
+      ...(plan.reportFaultRate && { faulted: {
+        meanLoss: mean(holdout.map(item => item.faulted!.cumulativeLoss)),
+        pairedExcessLoss: bootstrapMean(holdout.map(item => item.faulted!.cumulativeLoss - item.institution.cumulativeLoss), bootstrap),
+        pairedExcessViolations: bootstrapMean(holdout.map(item => item.faulted!.controlViolations - item.institution.controlViolations), bootstrap),
+        replacements: holdout.reduce((sum, item) => sum + item.faulted!.receipts.reduce(
+          (count, receipt) => count + (receipt.faults?.length ?? 0), 0), 0),
+        availableReports: holdout.length * plan.rounds * plan.reviewers,
       } }),
     } : undefined
     reports.push({ kind, eligible, calibrationEarlySuccess: early, calibration, holdout, summary: stats })
