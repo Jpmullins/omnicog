@@ -252,8 +252,30 @@ try {
   assert.equal(copied.manifest.memory.auditHeads, restored.manifest.memory.auditHeads)
   institution.backup = { manifestVerified: true, restoredEvents: copied.manifest.ledger.events, savedJournalHeads: copied.manifest.ledger.journalHeads }
 
+  const dependencies = JSON.parse((await exec(executable, ['-e', `
+    const assert = require('node:assert/strict')
+    const { existsSync } = require('node:fs')
+    const { createRequire } = require('node:module')
+    const { join } = require('node:path')
+    const archive = process.argv[1]
+    const inside = createRequire(join(archive, 'package.json'))
+    const zodManifest = inside.resolve('zod/package.json')
+    for (const renderer of ['@a2ui/react', '@a2ui/web_core']) {
+      assert.equal(existsSync(join(archive, 'node_modules', renderer, 'node_modules/zod')), false)
+      assert.equal(createRequire(inside.resolve(renderer)).resolve('zod/package.json'), zodManifest)
+    }
+    const { z } = inside('zod/v3')
+    let visited = 0
+    const bounded = z.array(z.string().transform(value => { visited++; return value })).max(1)
+    assert.equal(bounded.safeParse(['a', 'b']).success, false)
+    assert.equal(visited, 0)
+    assert.deepEqual(bounded.parse(['a']), ['a'])
+    assert.equal(inside('@a2ui/web_core/v1_0').CommonSchemas.ComponentId.parse('component-1'), 'component-1')
+    console.log(JSON.stringify({ zod: inside('zod/package.json').version, sharedRendererPackage: true, boundedCompatibilityParser: true }))
+  `, join(resources, 'app.asar')], { timeout: 20_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } })).stdout)
+  assert.match(dependencies.zod, /^4\./)
   const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
-    institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text), institutionalRun: runId } }
+    institution, dependencies, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text), institutionalRun: runId } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')
   console.log(result)
 } finally {

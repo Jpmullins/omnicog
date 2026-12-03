@@ -1,15 +1,13 @@
-import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const renderers = ['@a2ui/react', '@a2ui/web_core']
-const roots = new Set([
-  require.resolve('zod/package.json'),
-  ...renderers.map(renderer => createRequire(require.resolve(renderer)).resolve('zod/package.json')),
-])
 const dependencies = fileURLToPath(new URL('../node_modules/', import.meta.url))
+const manifest = require.resolve('zod/package.json')
+if (manifest !== join(dependencies, 'zod', 'package.json')) throw new Error('Install Omnicog’s dependencies in this checkout first.')
+if (JSON.parse(readFileSync(manifest, 'utf8')).version !== '4.6.7') throw new Error('Review the bounds backport for the installed Zod version.')
 
 function replaceOnce(source, before, after) {
   const first = source.indexOf(before)
@@ -40,78 +38,39 @@ function patchV3(source, invalid) {
   })
 }
 
-// The 3.25.76 distribution also contains an older v4 core. Like the upstream
-// v4 fix, preflight leading built-in size checks before parsing any element.
-const preflight = `// Omnicog: backport Zod's collection bounds preflight.
-function leadingCollectionCaps(def) {
-    const array = def.type === "array";
-    if (!array && def.type !== "map" && def.type !== "set")
-        return [];
-    const minimum = array ? "min_length" : "min_size";
-    const maximum = array ? "max_length" : "max_size";
-    const exact = array ? "length_equals" : "size_equals";
-    const caps = [];
-    for (const check of def.checks ?? []) {
-        const rule = check._zod.def;
-        if (rule.check === minimum)
-            continue;
-        if (rule.check !== maximum && rule.check !== exact)
-            break;
-        const bound = rule.maximum ?? rule.length ?? rule.size;
-        if (bound >= 0)
-            caps.push([bound, check]);
-    }
-    return caps;
-}
-function checkCollectionBounds(type, caps, payload, ctx) {
-    if (!caps.length || ctx?.skipChecks || ctx?.direction === "backward")
-        return false;
-    const input = payload.value;
-    const size = type === "array" && Array.isArray(input) ? input.length :
-        type === "map" && input instanceof Map ? input.size :
-        type === "set" && input instanceof Set ? input.size : -1;
-    for (const [bound, check] of caps) {
-        if (size <= bound || check._zod.def.when?.(payload) === false)
-            continue;
-        const start = payload.issues.length;
-        check._zod.check(payload);
-        if (payload.issues.length === start)
-            continue;
-        // The input is still raw, so later checks cannot safely inspect it.
-        payload.issues[start].continue = false;
-        return true;
-    }
-    return false;
-}
-`
-
-function patchBundledV4(source) {
-  const declaration = '    const checks = [...(inst._zod.def.checks ?? [])];'
-  const checks = declaration + '\n    const caps = leadingCollectionCaps(def);'
-  const parse = '        inst._zod.run = (payload, ctx) => {\n            const result = inst._zod.parse(payload, ctx);'
-  const guarded = '        inst._zod.run = (payload, ctx) => {\n' +
-    '            if (checkCollectionBounds(def.type, caps, payload, ctx))\n' +
-    '                return payload;\n            const result = inst._zod.parse(payload, ctx);'
-  const helper = 'function handleArrayResult(result, final, index) {'
-  return replaceOnce(replaceOnce(replaceOnce(source, declaration, checks), parse, guarded), helper, preflight + helper)
-}
-
 const changes = []
-function prepare(path, patch, marker) {
+for (const suffix of ['js', 'cjs']) {
+  const path = join(dirname(manifest), 'v3', 'types.' + suffix)
   const source = readFileSync(path, 'utf8')
-  if (!source.includes(marker)) changes.push([path, patch(source)])
+  const invalid = suffix === 'cjs' ? 'parseUtil_js_1.INVALID' : 'INVALID'
+  if (!source.includes('Omnicog: reject the exact upper bound.')) changes.push([path, patchV3(source, invalid)])
 }
 
-for (const manifest of roots) {
-  if (!manifest.startsWith(dependencies)) throw new Error('Install Omnicog’s dependencies in this checkout before applying the Zod backport.')
-  const { version } = JSON.parse(readFileSync(manifest, 'utf8'))
-  if (!['3.25.76', '4.6.7'].includes(version)) throw new Error('Review the Zod bounds backport for ' + version + '.')
-  const root = dirname(manifest)
-  for (const suffix of ['js', 'cjs']) {
-    const invalid = suffix === 'cjs' ? 'parseUtil_js_1.INVALID' : 'INVALID'
-    prepare(join(root, 'v3', 'types.' + suffix), source => patchV3(source, invalid), 'Omnicog: reject the exact upper bound.')
-    if (version === '3.25.76') prepare(join(root, 'v4', 'core', 'schemas.' + suffix), patchBundledV4, 'Omnicog: backport Zod')
+// A2UI 0.16.1 uses the v3 API. Its runtime imports and declarations both use
+// the compatibility entry point of the single installed Zod distribution.
+for (const renderer of ['@a2ui/react', '@a2ui/web_core']) {
+  const directory = join(dependencies, renderer)
+  if (JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).version !== '0.16.1') {
+    throw new Error('Review the Zod compatibility imports for ' + renderer + '.')
   }
+  const entry = require.resolve(renderer)
+  if (!entry.startsWith(directory + sep) || createRequire(entry).resolve('zod/package.json') !== manifest) {
+    throw new Error('Run npm ci to install the pinned renderer dependencies.')
+  }
+  let imports = 0
+  for (const item of readdirSync(directory, { recursive: true, withFileTypes: true })) {
+    if (!item.isFile() || !/\.(?:[cm]?[jt]s)$/.test(item.name)) continue
+    const path = join(item.parentPath, item.name)
+    if (path.slice(directory.length + 1).split(sep).includes('node_modules')) continue
+    const source = readFileSync(path, 'utf8')
+    const updated = source.replace(/(\b(?:from|import)\s*|\b(?:require|import)\(\s*)(['"])(zod(?:\/v3)?)\2/g,
+      (_match, keyword, quote, specifier) => {
+        imports++
+        return keyword + quote + (specifier === 'zod' ? 'zod/v3' : specifier) + quote
+      })
+    if (updated !== source) changes.push([path, updated])
+  }
+  if (!imports) throw new Error('Could not locate Zod imports in ' + renderer + '.')
 }
 
 // Validate all patch anchors before changing any of the installations.
@@ -122,4 +81,4 @@ for (const [path, source] of changes) {
     renameSync(temporary, path)
   } finally { rmSync(temporary, { force: true }) }
 }
-if (changes.length) console.log('Applied the collection bounds backport to ' + changes.length + ' Zod runtime files.')
+if (changes.length) console.log('Prepared the Zod compatibility layer in ' + changes.length + ' dependency files.')

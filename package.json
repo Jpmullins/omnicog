@@ -17,7 +17,7 @@
     "dev": "npm run build && electron .",
     "postinstall": "node scripts/backport-zod-bounds.mjs",
     "preview": "node scripts/backport-zod-bounds.mjs && vite --host 127.0.0.1",
-    "check": "tsc --noEmit",
+    "check": "node scripts/backport-zod-bounds.mjs && tsc --noEmit",
     "build": "node scripts/backport-zod-bounds.mjs && tsc && vite build && vite build --config vite.mcp.config.mjs && node scripts/package-worker.mjs --desktop",
     "test": "node scripts/backport-zod-bounds.mjs && tsc && node --test build/tests/*.test.js",
     "package": "npm run build && electron-builder",
@@ -25,8 +25,8 @@
   },
   "dependencies": {
     "@a2a-js/sdk": "1.3.0",
-    "@a2ui/react": "^0.16.1",
-    "@a2ui/web_core": "^0.16.1",
+    "@a2ui/react": "0.16.1",
+    "@a2ui/web_core": "0.16.1",
     "@ag-ui/core": "1.0.5",
     "@ag-ui/encoder": "1.0.5",
     "@fontsource-variable/jetbrains-mono": "^5.3.0",
@@ -110,6 +110,14 @@
         "zip"
       ],
       "category": "public.app-category.developer-tools"
+    }
+  },
+  "overrides": {
+    "@a2ui/react": {
+      "zod": "$zod"
+    },
+    "@a2ui/web_core": {
+      "zod": "$zod"
     }
   }
 }
