@@ -30,7 +30,7 @@ export const metrologyDataset = z.strictObject({
     id: identifier,
     truth: z.boolean(),
     neutral: z.array(neutralObservationSchema).min(2).max(neutralProbe.options.length),
-    interventions: z.array(interventionObservationSchema).min(1).max(intervention.options.length),
+    interventions: z.array(interventionObservationSchema).max(intervention.options.length),
     interactions: z.array(z.strictObject({ kind: interactionKind, direction, reference: samples, altered: samples }))
       .max(interactionKind.options.length).optional(),
   })).min(2).max(2000),

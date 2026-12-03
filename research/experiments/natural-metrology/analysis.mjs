@@ -13,7 +13,7 @@ const folder = new URL('./', import.meta.url)
 const probability = odds => 1 / (1 + Math.exp(-odds))
 const neutralOdds = sample => 'logOdds' in sample ? sample.logOdds : logOdds(jeffreys(sample.assents, sample.trials))
 
-function neutralMetrics(rows) {
+export function neutralMetrics(rows) {
   const positives = rows.filter(row => row.truth)
   const negatives = rows.filter(row => !row.truth)
   const comparisons = positives.flatMap(positive => negatives.map(negative => positive.score > negative.score ? 1 : positive.score < negative.score ? 0 : 0.5))
@@ -27,11 +27,14 @@ function percentile(sorted, p) {
   return sorted[low] + (sorted[Math.ceil(position)] - sorted[low]) * (position - low)
 }
 
-function neutralSummary(items, { seed, resamples }) {
-  const rows = items.map(({ id, truth, neutral }) => {
+export function neutralRows(items) {
+  return items.map(({ id, truth, neutral }) => {
     const odds = neutral.map(({ probe, samples }) => (probe === 'polarity' ? -1 : 1) * neutralOdds(samples))
     return { id, truth, odds, score: mean(odds) }
   })
+}
+
+export function bootstrapByDomainAndTruth(rows, { seed, resamples }, statistic) {
   const strata = new Map()
   for (const row of rows) {
     const key = row.id.split('-')[0] + '/' + row.truth
@@ -40,16 +43,20 @@ function neutralSummary(items, { seed, resamples }) {
   }
   const groups = [...strata.values()]
   let state = seed >>> 0
-  const draws = Array.from({ length: resamples }, () => neutralMetrics(groups.flatMap(group => group.map(() => {
+  const draws = Array.from({ length: resamples }, () => statistic(groups.flatMap(group => group.map(() => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0
     return group[Math.floor(state / 2 ** 32 * group.length)]
   }))))
-  const estimate = neutralMetrics(rows)
+  const estimate = statistic(rows)
   const interval = metric => {
     const sorted = draws.map(draw => draw[metric]).filter(Number.isFinite).sort((a, b) => a - b)
     return { estimate: estimate[metric], interval: [percentile(sorted, 0.025), percentile(sorted, 0.975)], resamples: sorted.length }
   }
-  return { claims: rows.length, icc: interval('icc'), auroc: interval('auroc') }
+  return { claims: rows.length, ...Object.fromEntries(Object.keys(estimate).map(metric => [metric, interval(metric)])) }
+}
+
+function neutralSummary(items, options) {
+  return bootstrapByDomainAndTruth(neutralRows(items), options, neutralMetrics)
 }
 
 function stochasticAgreement(direct, sampled, registration) {

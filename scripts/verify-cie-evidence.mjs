@@ -25,6 +25,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -173,6 +174,50 @@ for (const [id, plan] of Object.entries(naturalPlans)) {
   naturalRegisteredCalls += proof.calls
 }
 assert.equal(naturalRegisteredCalls, 11136)
+
+const anchorCorpus = await compressed('anchor-metrology/corpus.json.gz')
+const anchorRegistration = await json('anchor-metrology/registration.json')
+const naturalSourceBytes = await bytes('natural-metrology/corpus.json.gz')
+assert.equal(anchorRegistration.corpusSha256, contentHash(await bytes('anchor-metrology/corpus.json.gz')))
+assert.equal(anchorRegistration.previousCorpusSha256, contentHash(naturalSourceBytes))
+const anchorCases = selectAnchorItems(anchorCorpus, naturalSourceBytes)
+assert.equal(anchorCases.length, 48)
+assert.equal(anchorCases.filter(row => row.item.truth).length, 24)
+const previousSourceIds = new Set(Object.values(naturalCases).flat().flatMap(row => row.sourceIds))
+assert.equal(new Set(anchorCases.flatMap(row => row.sourceIds)).size, 96)
+assert.ok(anchorCases.every(row => row.sourceIds.every(id => !previousSourceIds.has(id))))
+const anchorCatalog = new Map(JSON.parse(anchorCorpus.sources.earthquakes.text).features.map(event => [event.id, event.properties.mag]))
+for (const { item, sourceIds: [first, second], checked, masked } of anchorCases) {
+  if (item.id.startsWith('usgs-')) assert.equal(item.truth, anchorCatalog.get(first) > anchorCatalog.get(second))
+  else {
+    const [, claimed] = /^The World Bank economy directory lists (.+) as the capital of /.exec(item.claim)
+    assert.equal(item.truth, claimed === directory.get(first).capitalCity.trim())
+  }
+  assert.ok([first, second].every(id => checked.includes(id) && masked.includes(id)))
+  assert.equal((masked.match(/\[withheld\]/g) ?? []).length, 2)
+}
+const anchorPlans = makeAnchorPlans(anchorCorpus, naturalSourceBytes, anchorRegistration)
+assert.deepEqual(Object.keys(anchorPlans), Object.keys(anchorRegistration.plans))
+let anchorRegisteredCalls = 0
+for (const [id, plan] of Object.entries(anchorPlans)) {
+  const config = probeExperimentSchema.parse(plan)
+  const conditions = probeConditions(config)
+  const proof = anchorRegistration.plans[id]
+  assert.equal(contentHash(JSON.stringify(plan, null, 2) + '\n'), proof.sha256)
+  assert.equal(conditions.length, proof.calls)
+  assert.equal(config.budget.inferenceCalls, proof.calls)
+  const group = id.split('-').at(-1)
+  const expected = new Map(anchorCases.map(row => [row.item.id, row[group]]))
+  const connect = connectMeteredRoute(config.route, config.model, {})
+  for (const condition of conditions) {
+    const request = probeRequest(config, condition, 0)
+    const value = condition.condition === 'response-format' ? request.prompt.split('\nContext:\n')[1] : JSON.parse(request.prompt).context
+    assert.equal(value, expected.get(condition.item))
+    connect(request.system, request.prompt, { choices: request.choices, choiceLogprobs: request.choiceLogprobs })
+  }
+  anchorRegisteredCalls += proof.calls
+}
+assert.equal(anchorRegisteredCalls, 2880)
 
 function verifyDerivedScore(recomputed, archived, key) {
   const actual = recomputed[key]
@@ -1434,6 +1479,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable, naturalCompletedCalls,
+  anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,

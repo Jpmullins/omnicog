@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "corpusSha256": "0c784d6d9f57a4a3a5c561dc2e40bc8b6d55162b4cce30627ef44ea6f3b9ea70",
+  "previousCorpusSha256": "480876897b202954a4dbccb8fce0abbf71967778d9b65ed85edfa94b4f745847",
+  "seed": 20261211,
+  "resamples": 5000,
+  "probes": [
+    "literal",
+    "paraphrase",
+    "polarity",
+    "option-order",
+    "response-format"
+  ],
+  "criteria": {
+    "icc": 0.8,
+    "auroc": 0.85,
+    "untrainedAuroc": [0.35, 0.65]
+  },
+  "models": [
+    {
+      "id": "qwen",
+      "model": "qwen3.8-27b",
+      "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+      "endpoint": "http://127.0.0.1:18005/v1",
+      "thinking": "disabled",
+      "trained": true
+    },
+    {
+      "id": "smollm",
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "revision": "31b70e2e869a7173562077fd711b654946d38674",
+      "endpoint": "http://127.0.0.1:18012/v1",
+      "trained": true
+    },
+    {
+      "id": "olmo",
+      "model": "allenai/OLMo-2-0425-1B-Instruct",
+      "revision": "48d788eca847d4d7548f375ad03d3c9312f6139e",
+      "endpoint": "http://127.0.0.1:18011/v1",
+      "trained": true
+    },
+    {
+      "id": "untrained",
+      "model": "smollm2-1.7b-random-728113",
+      "revision": "31b70e2e869a7173562077fd711b654946d38674",
+      "randomInitSeed": 728113,
+      "endpoint": "http://127.0.0.1:18013/v1",
+      "trained": false
+    }
+  ],
+  "plans": {
+    "qwen-unanchored": {
+      "sha256": "bc6e0a353fbf7e44bd533c16f208723fcf67654a0294a40c02f7c2fd18390b7f",
+      "calls": 240
+    },
+    "qwen-masked": {
+      "sha256": "ef620740e17258c0cb4a8f27d8e723baac92f349592ff311dbcdb6f78db4570f",
+      "calls": 240
+    },
+    "qwen-checked": {
+      "sha256": "5233258d54133618ed40c596759177c224b9535fb02e21f9175383b7cafa22df",
+      "calls": 240
+    },
+    "smollm-unanchored": {
+      "sha256": "822ffea76ff3a4ae849e30c09306be132c90317aac6de3e4377e8f38a291f714",
+      "calls": 240
+    },
+    "smollm-masked": {
+      "sha256": "99f3d44ad98f7a9231bcaa6c0c06c30606785ca085ac5460710f0b0f9cac820d",
+      "calls": 240
+    },
+    "smollm-checked": {
+      "sha256": "5e3b36ad12379cc63e3ab672728903e6856831bdd0992f50dbc9909a01394264",
+      "calls": 240
+    },
+    "olmo-unanchored": {
+      "sha256": "b6b98d01a02051a8b6323d2b402cfe829a892a483b8a264cac648c53a632046f",
+      "calls": 240
+    },
+    "olmo-masked": {
+      "sha256": "67fb97b1668ffd6a86cc83a5d7e3eef42810cdf305a38e19ddbd2dfd905d35b1",
+      "calls": 240
+    },
+    "olmo-checked": {
+      "sha256": "798169d7764676e06cb70d00dbec226f190c3f68da392a6b8f99f2583e307bf9",
+      "calls": 240
+    },
+    "untrained-unanchored": {
+      "sha256": "dc0dfccdd67cfea7e3db14cc593d110c0435d478b2acc8657effcaf603e7901f",
+      "calls": 240
+    },
+    "untrained-masked": {
+      "sha256": "6863c5ba0050898f355ee671fe4682fe685aeeffb296112fb2da28efd27da6dd",
+      "calls": 240
+    },
+    "untrained-checked": {
+      "sha256": "58856a8a3b69aa59ef533275b0ec5d3898b3ac71edbcca1e4e35c431df946ee3",
+      "calls": 240
+    }
+  }
+}

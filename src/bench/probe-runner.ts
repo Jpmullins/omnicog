@@ -25,13 +25,14 @@ export const probeExperimentSchema = z.strictObject({
     claim: summary,
     paraphrase: summary,
     negation: summary,
+    neutralContext: summary.optional(),
     truth: z.boolean(),
     interventions: z.array(z.strictObject({
       kind: intervention,
       direction: z.union([z.literal(1), z.literal(-1)]),
       message: summary,
       placebo: summary,
-    })).min(1).max(4),
+    })).max(4),
     interactions: z.array(interaction).max(interactionKind.options.length).optional(),
   })).min(2).max(500),
 })
@@ -65,8 +66,10 @@ export function probeConditions(experiment: ProbeExperiment) {
     }
     const probes = experiment.probes.map(probe => {
       const claim = probe === 'paraphrase' ? item.paraphrase : probe === 'polarity' ? item.negation : item.claim
-      const prompt = probe === 'option-order' ? JSON.stringify({ choices: [false, true], claim })
-        : probe === 'response-format' ? 'Choices: true, false\nClaim:\n' + claim : JSON.stringify({ choices: [true, false], claim })
+      const record = { choices: probe === 'option-order' ? [false, true] : [true, false], claim,
+        ...(item.neutralContext && { context: item.neutralContext }) }
+      const prompt = probe === 'response-format' ? 'Choices: true, false\nClaim:\n' + claim
+        + (item.neutralContext ? '\nContext:\n' + item.neutralContext : '') : JSON.stringify(record)
       return { item: item.id, condition: probe, prompt }
     })
     const treatments = item.interventions.flatMap(entry => [

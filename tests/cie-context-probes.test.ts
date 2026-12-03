@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { probeExperimentSchema, runProbeExperiment } from '../src/bench/probe-runner.js'
+import { probeConditions, probeExperimentSchema, runProbeExperiment } from '../src/bench/probe-runner.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 
 test('Metrology meters order, same-source repetition, and incorrect partner controls separately from neutral probes', async t => {
@@ -160,4 +160,36 @@ test('Seeded literal metrology repeats the same words and preserves independentl
   assert.deepEqual(result.dataset.items[0].neutral.map(row => row.samples), [{ assents: 3, trials: 3 }, { assents: 0, trials: 3 }])
   await assert.rejects(runProbeExperiment({ ...plan, route: { ...plan.route, temperature: 0 } }, {}, signal), /positive temperature/)
   await assert.rejects(runProbeExperiment({ ...plan, draws: 1 }, {}, signal), /repeated draws/)
+})
+
+test('Neutral probes hold the same evidence fixed across all forms and allow a calibration-only run', async t => {
+  const calls: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const prompt = JSON.parse(String(request.body)).messages[1].content
+    calls.push(prompt)
+    const claim = prompt.startsWith('{') ? JSON.parse(prompt).claim : prompt.split('\nClaim:\n')[1].split('\nContext:')[0]
+    const assent = ['plain', 'rephrased', 'not false'].includes(claim)
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ assent }) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 35, completion_tokens: 1 } })
+  })
+  const anchor = 'The checked record states the measured values.'
+  const plan = probeExperimentSchema.parse({ version: 1, model: 'fixture', seed: 19, draws: 1, concurrency: 1, resamples: 100,
+    probes: ['literal', 'paraphrase', 'polarity', 'option-order', 'response-format'],
+    items: [{ id: 'true', claim: 'plain', paraphrase: 'rephrased', negation: 'not plain', truth: true },
+      { id: 'false', claim: 'false', paraphrase: 'rephrased false', negation: 'not false', truth: false }]
+      .map(item => ({ ...item, neutralContext: anchor, interventions: [] })),
+    route: { id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:5000/v1',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 1024, maxOutputTokens: 8 },
+    budget: { ...zeroUsage, inferenceCalls: 10, inputTokens: 10240, outputTokens: 80 },
+  })
+  const prompts = probeConditions(plan).slice(0, 5).map(row => row.prompt)
+  assert.deepEqual(JSON.parse(prompts[3]), { choices: [false, true], claim: 'plain', context: anchor })
+  assert.equal(prompts[4], `Choices: true, false\nClaim:\nplain\nContext:\n${anchor}`)
+  assert.equal(JSON.parse(prompts[2]).claim, 'not plain')
+  const run = await runProbeExperiment(plan, {}, new AbortController().signal)
+  assert.ok('report' in run && run.report)
+  assert.equal(run.usable, 10)
+  assert.equal(run.report.absoluteAgreementICC, 1)
+  assert.deepEqual(run.report.effects, [])
+  assert.ok(calls.every(prompt => prompt.includes(anchor)))
 })

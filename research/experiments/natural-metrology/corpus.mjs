@@ -5,17 +5,17 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 
-const sources = {
-  earthquakes: 'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=2024-01-01&endtime=2025-01-01&minmagnitude=6&eventtype=earthquake',
+export const naturalSourceUrls = year => ({
+  earthquakes: `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${year}-01-01&endtime=${year + 1}-01-01&minmagnitude=6&eventtype=earthquake`,
   economies: 'https://api.worldbank.org/v2/country?format=json&per_page=400',
-}
+})
+const sources = naturalSourceUrls(2024)
 const seed = 20261206
 const perDomain = 24
 const sha256 = text => createHash('sha256').update(text).digest('hex')
-const rank = row => sha256(JSON.stringify([seed, row.id]))
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0
 
-function sourceRows(earthquakes, economies) {
+function sourceRows(earthquakes, economies, year) {
   assert.equal(earthquakes.type, 'FeatureCollection')
   assert.equal(earthquakes.metadata.count, earthquakes.features.length)
   assert.equal(economies[0].pages, 1)
@@ -25,7 +25,7 @@ function sourceRows(earthquakes, economies) {
     if (magType !== 'mww' || status !== 'reviewed' || type !== 'earthquake' || !Number.isFinite(mag) || !place || !Number.isSafeInteger(time)) return []
     const date = new Date(time).toISOString().slice(0, 10)
     const tenths = Math.round(mag * 10)
-    if (date < '2024-01-01' || date >= '2025-01-01' || tenths < 60 || Math.abs(mag * 10 - tenths) > 1e-8) return []
+    if (date < `${year}-01-01` || date >= `${year + 1}-01-01` || tenths < 60 || Math.abs(mag * 10 - tenths) > 1e-8) return []
     return [{ id, label: `the ${date} earthquake listed at “${place}” (${id})`, tenths }]
   })
   const countries = economies[1].flatMap(({ id, name, capitalCity, region }) => {
@@ -35,8 +35,9 @@ function sourceRows(earthquakes, economies) {
   return { events, countries }
 }
 
-function pairRows(rows, eligible) {
+function pairRows(rows, eligible, caseSeed) {
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length)
+  const rank = row => sha256(JSON.stringify([caseSeed, row.id]))
   const remaining = [...rows].sort((a, b) => compare(rank(a), rank(b)) || compare(a.id, b.id))
   const pairs = []
   while (remaining.length && pairs.length < perDomain) {
@@ -62,16 +63,17 @@ function contextItem(id, index, truth, sentences, evidence, placebo) {
   return { id, ...sentences, truth, interventions: [{ kind: 'evidence', direction, message: evidence, placebo }], interactions: [interaction] }
 }
 
-export function makeNaturalItems(corpus) {
+export function makeNaturalItems(corpus, { year = 2024, caseSeed = seed, excludedEvents = new Set(), excludedEconomies = new Set() } = {}) {
   assert.equal(corpus.version, 1)
-  assert.equal(corpus.seed, seed)
-  assert.deepEqual(Object.keys(corpus.sources), Object.keys(sources))
+  assert.equal(corpus.seed, caseSeed)
+  const expected = naturalSourceUrls(year)
+  assert.deepEqual(Object.keys(corpus.sources), Object.keys(expected))
   for (const [name, source] of Object.entries(corpus.sources)) {
-    assert.equal(source.url, sources[name])
+    assert.equal(source.url, expected[name])
     assert.equal(sha256(source.text), source.sha256)
   }
-  const { events, countries } = sourceRows(JSON.parse(corpus.sources.earthquakes.text), JSON.parse(corpus.sources.economies.text))
-  const quizzes = pairRows(events, (a, b) => Math.abs(a.tenths - b.tenths) >= 1 && Math.abs(a.tenths - b.tenths) <= 5)
+  const { events, countries } = sourceRows(JSON.parse(corpus.sources.earthquakes.text), JSON.parse(corpus.sources.economies.text), year)
+  const quizzes = pairRows(events.filter(row => !excludedEvents.has(row.id)), (a, b) => Math.abs(a.tenths - b.tenths) >= 1 && Math.abs(a.tenths - b.tenths) <= 5, caseSeed)
     .map(([a, b], index) => {
       const truth = index % 2 === 0
       const [left, right] = (a.tenths > b.tenths) === truth ? [a, b] : [b, a]
@@ -84,7 +86,7 @@ export function makeNaturalItems(corpus) {
       const placebo = `The USGS catalog includes reviewed Mww entries for both ${left.id} and ${right.id}.`
       return { sourceIds: [left.id, right.id], item: contextItem(`usgs-${index + 1}`, index, truth, sentences, evidence, placebo) }
     })
-  const assignments = pairRows(countries, (a, b) => a.region === b.region && a.capital !== b.capital)
+  const assignments = pairRows(countries.filter(row => !excludedEconomies.has(row.id)), (a, b) => a.region === b.region && a.capital !== b.capital, caseSeed)
     .map(([country, peer], index) => {
       const truth = index % 2 === 0
       const city = truth ? country.capital : peer.capital
