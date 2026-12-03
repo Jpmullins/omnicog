@@ -89,6 +89,7 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   assert.equal(probe.observed, probe.expected)
   assert.equal(probe.trials.length, probe.expected)
   const direct = plan.choiceDecoding === 'literal-logprobs'
+  const sampled = plan.choiceDecoding === 'literal-samples'
   assert.equal(probe.usable, probe.trials.filter(trial => typeof trial.assent === 'boolean' && (!direct || trial.choiceLogprobs?.length === 2)).length)
   assert.equal(probe.complete, probe.usable === probe.expected)
   if (!allowUnusable) assert.equal(probe.complete, true)
@@ -104,7 +105,7 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     const condition = conditions.get(key)
     assert.ok(condition)
     const request = probeRequest(plan, condition, trial.draw)
-    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs } : undefined
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs, samplingSeed: request.samplingSeed } : undefined
     const call = connect(request.system, request.prompt, format)
     assert.equal(trial.requestHash, call.requestHash)
     if (request.choices && trial.assent !== undefined) {
@@ -122,6 +123,7 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     observed.set(key, draws)
     for (const unit of usageKeys) usage[unit] += trial.usage[unit]
   }
+  if (sampled) assert.equal(new Set(probe.trials.map(trial => trial.requestHash)).size, probe.expected)
   assert.equal(probe.expected, conditions.size * plan.draws)
   assert.deepEqual(usage, probe.spend)
   const samples = (item, condition) => {
@@ -151,9 +153,9 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   assert.equal(observed.size, 0)
   if (probe.complete) {
     assert.deepEqual(regular(dataset), probe.dataset)
-    const recomputed = regular(assessMetrology(dataset, plan))
-    if (direct) {
-      // The direct probability scores use native exp/log1p. The archived inputs and the remaining analysis compare exactly.
+    const recomputed = regular(assessMetrology(dataset, { ...plan, discriminateCounts: sampled }))
+    if (direct || sampled) {
+      // Derived probability scores use native exp/log arithmetic. The inputs and remaining analysis compare exactly.
       for (const [index, effect] of recomputed.effects.entries()) {
         verifyDerivedScore(effect, probe.report.effects[index], 'meanBrierGainAgainstPseudo')
         verifyDerivedScore(effect, probe.report.effects[index], 'meanLogScoreGainAgainstPseudo')

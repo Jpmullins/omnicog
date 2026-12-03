@@ -125,3 +125,38 @@ test('Direct metrology retains both literal token scores and withholds statistic
   assert.equal(incomplete.spend.outputTokens, 20)
   assert.ok(!('report' in incomplete))
 })
+
+test('Seeded literal metrology repeats the same words and preserves independently metered draws', async t => {
+  const seeds = new Set<number>()
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body))
+    assert.deepEqual(body.structured_outputs, { choice: ['True', 'False'] })
+    assert.equal(body.logprobs, undefined)
+    assert.equal(body.temperature, 0.7)
+    assert.ok(Number.isSafeInteger(body.seed) && !seeds.has(body.seed))
+    seeds.add(body.seed)
+    const { claim } = JSON.parse(body.messages[1].content)
+    return Response.json({ id: 'fixture-' + body.seed, choices: [{ message: { content: claim === 'supported' ? 'True' : 'False' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 35, completion_tokens: 1 } })
+  })
+  const plan = probeExperimentSchema.parse({ version: 1, model: 'fixture', seed: 19, draws: 3, concurrency: 2, resamples: 100,
+    choiceDecoding: 'literal-samples', probes: ['literal', 'polarity'],
+    items: [{ id: 'one', claim: 'supported', negation: 'refuted', truth: true }, { id: 'two', claim: 'refuted', negation: 'supported', truth: false }].map(item => ({
+      ...item, paraphrase: item.claim, interventions: [{ kind: 'evidence', direction: 1, message: 'measurement', placebo: 'acknowledgment' }],
+    })),
+    route: { id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:5000/v1', temperature: 0.7,
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 1024, maxOutputTokens: 8 },
+    budget: { ...zeroUsage, inferenceCalls: 30, inputTokens: 30720, outputTokens: 240 },
+  })
+  const signal = new AbortController().signal
+  const result = await runProbeExperiment(plan, {}, signal)
+  assert.ok('report' in result && result.report)
+  assert.equal(result.complete, true)
+  assert.equal(result.usable, 30)
+  assert.equal(seeds.size, 30)
+  assert.equal(new Set(result.trials.map(trial => trial.requestHash)).size, 30)
+  assert.equal(result.report.discrimination?.pooled.auroc, 1)
+  assert.deepEqual(result.dataset.items[0].neutral.map(row => row.samples), [{ assents: 3, trials: 3 }, { assents: 0, trials: 3 }])
+  await assert.rejects(runProbeExperiment({ ...plan, route: { ...plan.route, temperature: 0 } }, {}, signal), /positive temperature/)
+  await assert.rejects(runProbeExperiment({ ...plan, draws: 1 }, {}, signal), /repeated draws/)
+})

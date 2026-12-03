@@ -39,7 +39,7 @@ def verify_checkpoint(snapshot, manifest):
     return model, revision
 
 
-def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=None, checkpoint=None):
+def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=None, checkpoint=None, allow_sampling=False):
     model_name, revision = verify_checkpoint(snapshot, checkpoint)
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
@@ -94,12 +94,17 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                 except Empty:
                     break
             try:
-                answers = infer([ids for ids, _ in group])
-                for (ids, future), result in zip(group, answers, strict=True):
+                answers = infer([ids for ids, *_ in group])
+                for (ids, future, sampling_seed, temperature), result in zip(group, answers, strict=True):
                     state["completed"] += 1
-                    answer = max(range(len(letters)), key=result.__getitem__) if logprobs else result
+                    if sampling_seed is None:
+                        answer = max(range(len(letters)), key=result.__getitem__) if logprobs else result
+                    else:
+                        generator = torch.Generator().manual_seed(sampling_seed)
+                        probabilities = torch.tensor(result, dtype=torch.float32).div(temperature).softmax(dim=0)
+                        answer = torch.multinomial(probabilities, 1, generator=generator).item()
                     choice = {"message": {"content": letters[answer]}, "finish_reason": "stop"}
-                    if logprobs:
+                    if logprobs and sampling_seed is None:
                         alternatives = [{"token": letter, "logprob": score} for letter, score in zip(letters, result, strict=True)]
                         choice["logprobs"] = {"content": [{**alternatives[answer], "top_logprobs": alternatives}]}
                     future.set_result({
@@ -109,7 +114,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                     })
             except Exception as error:
                 state["failed"] += len(group)
-                for _, future in group:
+                for _, future, *_ in group:
                     if not future.done():
                         future.set_exception(error)
                 print(f"{model_name} inference failed: {type(error).__name__}", flush=True)
@@ -145,9 +150,17 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                 self.connection.settimeout(10)
                 body = json.loads(self.rfile.read(size))
                 messages = body["messages"]
+                sampling_seed = body.get("seed")
+                temperature = body.get("temperature")
+                wants_scores = body.get("logprobs") is True and body.get("top_logprobs") == len(letters)
+                if sampling_seed is None:
+                    valid_decoding = temperature == 0 and logprobs == wants_scores
+                else:
+                    valid_decoding = (allow_sampling and type(sampling_seed) is int and 0 <= sampling_seed < 2**48
+                                      and type(temperature) in (int, float) and 0 < temperature <= 1
+                                      and not body.get("logprobs") and "top_logprobs" not in body)
                 if (body["model"] != model_name or body["structured_outputs"] != {"choice": list(letters)}
-                        or logprobs != (body.get("logprobs") is True and body.get("top_logprobs") == len(letters))
-                        or body.get("temperature") != 0 or type(body["max_tokens"]) is not int
+                        or not valid_decoding or type(body["max_tokens"]) is not int
                         or not 1 <= body["max_tokens"] <= 32
                         or [message["role"] for message in messages] != ["system", "user"]
                         or any(not isinstance(message["content"], str) for message in messages)):
@@ -161,7 +174,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                 return
             future = Future()
             try:
-                pending.put_nowait((ids, future))
+                pending.put_nowait((ids, future, sampling_seed, temperature))
             except Full:
                 self.send_error(503, "Inference queue is full")
                 return
@@ -188,11 +201,14 @@ if __name__ == "__main__":
     parser.add_argument("--literal-logprobs", action="store_true")
     parser.add_argument("--random-init-seed", type=int)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--allow-sampling", action="store_true")
     arguments = parser.parse_args()
     if arguments.random_init_seed is not None and not arguments.literal_logprobs:
         parser.error("Random initialization is a control for literal logprob measurement.")
     if arguments.random_init_seed is not None and arguments.checkpoint is not None:
         parser.error("The random-initialization control uses the registered SmolLM2 architecture.")
+    if arguments.allow_sampling and not arguments.literal_logprobs:
+        parser.error("Seeded sampling requires the two literal choices.")
     choices = ("True", "False") if arguments.literal_logprobs else LETTERS[:arguments.choice_count]
     serve(arguments.snapshot, arguments.port, arguments.device, choices, arguments.literal_logprobs,
-          arguments.random_init_seed, arguments.checkpoint)
+          arguments.random_init_seed, arguments.checkpoint, arguments.allow_sampling)

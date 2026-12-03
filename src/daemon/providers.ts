@@ -177,7 +177,8 @@ export async function generate(provider: Provider, key: string | undefined, prom
 }
 
 type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number;
-  choices?: readonly string[]; choiceLogprobs?: true; jsonSchema?: object }
+  choices?: readonly string[]; choiceLogprobs?: true; jsonSchema?: object; samplingSeed?: number }
+export const meteredSamplingSeed = z.number().int().min(0).max(2 ** 48 - 1)
 export type MeteredCompletion = {
   text: string
   complete: boolean
@@ -235,6 +236,9 @@ export async function generateMetered(provider: Provider, key: string | undefine
   if ((input.choices || input.jsonSchema) && provider.kind !== 'compatible') throw new Error('Constrained output requires a compatible endpoint.')
   if (input.choices && input.jsonSchema) throw new Error('Choose one constrained response format.')
   if (input.choiceLogprobs && (!input.choices || input.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
+  if (input.samplingSeed !== undefined && (!input.choices || (input.temperature ?? 0) <= 0 || !meteredSamplingSeed.safeParse(input.samplingSeed).success)) {
+    throw new Error('Use a valid seed with non-greedy constrained sampling.')
+  }
   if (provider.kind !== 'compatible' && !key) throw new Error('Configure an API credential for this model route.')
   const baseUrl = providerUrl(provider)
   const headers = { 'content-type': 'application/json', ...modelHeaders(provider.kind, key) }
@@ -280,6 +284,7 @@ export async function generateMetered(provider: Provider, key: string | undefine
     ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     ...(structured && { structured_outputs: structured }),
     ...(input.choiceLogprobs && { logprobs: true, top_logprobs: input.choices!.length }),
+    ...(input.samplingSeed !== undefined && { seed: input.samplingSeed }),
     ...temperature,
   }))
   const choice = result.choices[0]

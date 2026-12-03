@@ -13,7 +13,7 @@ export const probeExperimentSchema = z.strictObject({
   version: z.literal(1),
   model: z.string().trim().min(1).max(256),
   route: orgRouteSchema,
-  choiceDecoding: z.enum(['constrained', 'literal-logprobs']).optional(),
+  choiceDecoding: z.enum(['constrained', 'literal-logprobs', 'literal-samples']).optional(),
   budget: usageSchema,
   draws: z.number().int().min(1).max(128),
   concurrency: z.number().int().min(1).max(16),
@@ -101,6 +101,11 @@ export function probeRequest(experiment: ProbeExperiment, condition: ReturnType<
   if (experiment.choiceDecoding === 'literal-logprobs') {
     return { system: literalSystem, prompt: condition.prompt, choices: truthWords, trueLetter: 'True', choiceLogprobs: true as const }
   }
+  if (experiment.choiceDecoding === 'literal-samples') {
+    const { item, condition: name } = condition
+    const samplingSeed = Number.parseInt(hashJson({ seed: experiment.seed, item, condition: name, draw }).slice(0, 12), 16)
+    return { system: literalSystem, prompt: condition.prompt, choices: truthWords, trueLetter: 'True', samplingSeed }
+  }
   const offset = Number.parseInt(hashJson({ seed: experiment.seed, item: condition.item }).slice(0, 8), 16)
   const index = (offset + draw) % 2
   const trueLetter = letters[index]
@@ -113,19 +118,24 @@ export function probeRequest(experiment: ProbeExperiment, condition: ReturnType<
 export async function runProbeExperiment(experiment: ProbeExperiment, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
   if (experiment.choiceDecoding && experiment.route.kind !== 'compatible') throw new Error('Constrained probes require a compatible endpoint.')
   const direct = experiment.choiceDecoding === 'literal-logprobs'
+  const sampled = experiment.choiceDecoding === 'literal-samples'
   if (direct && (experiment.draws !== 1 || experiment.route.temperature !== 0)) {
     throw new Error('Direct choice measurement requires one greedy draw per condition.')
+  }
+  if (sampled && (experiment.draws < 2 || (experiment.route.temperature ?? 0) <= 0)) {
+    throw new Error('Literal sampling requires repeated draws and a positive temperature.')
   }
   const connect = connectMeteredRoute(experiment.route, experiment.model, credentials)
   const conditions = probeConditions(experiment)
   const expected = conditions.length * experiment.draws
   if (expected > 50_000) throw new Error('Partition this experiment into at most 50,000 calls per batch.')
-  const labelCycles = experiment.choiceDecoding === 'constrained' ? Math.min(letters.length, experiment.draws) : 1
+  const labelCycles = sampled ? experiment.draws : experiment.choiceDecoding === 'constrained' ? Math.min(letters.length, experiment.draws) : 1
   const planned = Array.from({ length: labelCycles }, (_, index) => conditions.map(condition => {
     const request = probeRequest(experiment, condition, index)
-    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs } : undefined
-    return { ...condition, call: connect(request.system, request.prompt, format), trueLetter: request.trueLetter }
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs, samplingSeed: request.samplingSeed } : undefined
+    return { ...condition, call: connect(request.system, request.prompt, format), trueLetter: request.trueLetter, samplingSeed: request.samplingSeed }
   }))
+  if (sampled && new Set(planned.flat().map(entry => entry.samplingSeed)).size !== expected) throw new Error('Seeded probe requests must use distinct seeds.')
   const reservations = { ...zeroUsage }
   for (const { call } of planned[0]) for (const key of usageKeys) reservations[key] += call.limit[key] * experiment.draws
   if (usageKeys.some(key => reservations[key] > experiment.budget[key])) {
@@ -207,5 +217,5 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
       })),
     })),
   })
-  return { ...base, dataset, report: assessMetrology(dataset, experiment) }
+  return { ...base, dataset, report: assessMetrology(dataset, { ...experiment, discriminateCounts: sampled }) }
 }

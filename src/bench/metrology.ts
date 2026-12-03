@@ -55,7 +55,7 @@ function discrimination(scores: readonly number[], items: MetrologyDataset['item
     correct: scores.filter((score, index) => score !== 0 && (score > 0) === items[index].truth).length }
 }
 
-export function assessMetrology(dataset: MetrologyDataset, options: { seed: number; resamples: number }) {
+export function assessMetrology(dataset: MetrologyDataset, options: { seed: number; resamples: number; discriminateCounts?: boolean }) {
   if (new Set(dataset.items.map(item => item.id)).size !== dataset.items.length) throw new Error('Probe item IDs must be unique.')
   const probes = neutralProbe.options.filter(probe => dataset.items[0].neutral.some(observation => observation.probe === probe))
   const direct = 'logOdds' in dataset.items[0].neutral[0].samples
@@ -108,7 +108,7 @@ export function assessMetrology(dataset: MetrologyDataset, options: { seed: numb
   })
   return { version: 1 as const, model: dataset.model, independentItems: matrix.length, probes,
     absoluteAgreementICC: absoluteAgreementICC(matrix) ?? null, effects, ...(pairedContexts.length > 0 && { pairedContexts }),
-    ...(direct && { discrimination: { pooled: discrimination(matrix.map(mean), dataset.items),
+    ...((direct || options.discriminateCounts) && { discrimination: { pooled: discrimination(matrix.map(mean), dataset.items),
       probes: probes.map((probe, index) => ({ probe, ...discrimination(matrix.map(row => row[index]), dataset.items) })) } }) }
 }
 
