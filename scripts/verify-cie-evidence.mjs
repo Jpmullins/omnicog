@@ -511,6 +511,40 @@ assert.equal(reportSmokeScore.falseApprovals.institutional + reportSmokeScore.fa
 assert.equal(reportSmokeScore.falseRejections.institutional + reportSmokeScore.falseRejections.baseline, 0)
 assert.deepEqual(reportSmokeScore.abstentions, { baseline: 0, institution: 0 })
 
+const npmReportProof = await json('npm-report-cohort/summary.json')
+assert.equal(npmReportProof.sourceCommit, '2f8512dadb79551b50137fd641a1fd4db9ece8ab')
+assert.equal(npmReportProof.planSha256, contentHash(await bytes('npm-report-cohort/plan.json')))
+assert.equal(npmReportProof.corpusSha256, contentHash(await bytes('npm-report-cohort/corpus.json')))
+const npmReportRun = await verifyCheckedReportStudy('npm-report-cohort/run.json.gz', npmPlan, npmReportProof)
+assert.equal(npmReportRun.measuredCalls, 768)
+assert.equal(npmReportRun.usableCalls, 768)
+assert.equal(npmReportRun.result.used.toolCalls, 256)
+const npmReportScenario = npmReportRun.result.reports[0]
+assert.equal(npmReportScenario.report.falseRejectionGate.met, true)
+assert.deepEqual(npmReportScenario.report.abstentions, { baseline: 0, institution: 0 })
+for (const metric of [npmReportScenario.report.falseApprovals, npmReportScenario.report.falseRejections]) {
+  assert.equal(metric.count, 64)
+  assert.equal(metric.baseline + metric.institutional, 0)
+  assert.ok(metric.baselineUpper95 < 0.05 && metric.institutionalUpper95 < 0.05)
+}
+let differentResponses = 0
+for (const trial of npmReportScenario.trials) {
+  const [first, second] = trial.baseline.candidates
+  assert.equal(first.requestHash, second.requestHash)
+  assert.equal(first.judgment.verdict, trial.baseline.verdict)
+  assert.equal(second.judgment.verdict, trial.baseline.verdict)
+  if (first.responseHash !== second.responseHash) differentResponses++
+  const reviewers = trial.institution.records.flatMap(({ event }) => event.type === 'inference.completed'
+    && event.result.kind === 'report' && event.result.submission.kind === 'assessment' ? [event] : [])
+  assert.equal(reviewers.length, 2)
+  assert.equal(reviewers[0].receipt.requestHash, reviewers[1].receipt.requestHash)
+  assert.ok(reviewers.every(call => call.result.submission.verdict === (trial.truth === 'clean' ? 'approve' : 'reject')))
+}
+assert.equal(differentResponses, 69)
+assert.deepEqual(['baseline', 'institution'].map(arm => npmReportScenario.trials.reduce((sum, row) => ({
+  inputTokens: sum.inputTokens + row[arm].usage.inputTokens, outputTokens: sum.outputTokens + row[arm].usage.outputTokens,
+}), { inputTokens: 0, outputTokens: 0 })), [{ inputTokens: 169050, outputTokens: 36545 }, { inputTokens: 220655, outputTokens: 36612 }])
+
 const certificate = await json('verified-memory/decision.sample.json')
 const publicKey = createPublicKey(await bytes('verified-memory/public.pem'))
 assert.equal(verifyOrganizationCertificate(certificate, { key: publicKey, now: certificate.payload.issuedAt }).decision.verdict, 'approved')
@@ -1186,7 +1220,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
-  npmCohortCases: npmPlan.cases.length, checkedNpmReleases,
+  npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,

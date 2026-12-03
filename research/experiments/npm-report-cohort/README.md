@@ -17,3 +17,19 @@ node research/experiments/npm-report-cohort/corpus.mjs prepare \
 node build/src/daemon/cli.js org compare \
   --input /tmp/omnicog-npm-plan.json --report /tmp/omnicog-npm-report.json
 ```
+
+## Results
+
+The run used the preregistered source at [`2f8512d`](https://github.com/Jpmullins/omnicog/commit/2f8512dadb79551b50137fd641a1fd4db9ece8ab) and local server version `0.20.1+7124b12a.dev`. A separate retrieval reproduced all 128 selected registry response digests exactly. The archived comparison contains 768 measured, usable model responses and 256 accounted checks, with no budget breach. [Run archive](run.json.gz) · [Configuration and report digests](summary.json)
+
+| Measure | Best of two with verifier | Institution |
+| :--- | ---: | ---: |
+| False approvals | 0/64 | 0/64 |
+| False rejections | 0/64 | 0/64 |
+| Abstentions | 0/128 | 0/128 |
+| Input tokens | 169,050 | 220,655 |
+| Output tokens | 36,545 | 36,612 |
+
+The one-sided exact 95% upper bound for each zero-error count was 4.57% under the independent-case model. The registered institutional false-rejection gate passed on this cohort. The baseline reached the same bound. The institution used 25.1% more total tokens. Both baseline candidates also gave the correct verdict in all 128 cases. They used identical prompts within a case and produced different response bytes in 69 cases. The institution's two reviewer requests were also identical within a case, and their judgments agreed on every case.
+
+The two arms matched the deterministic result across this balanced sampling frame. Both saw a conclusive receipt, so this result measures preservation of an established check verdict. Comparative gains on ambiguous or incomplete evidence and generalization to reports from independent producers remain open. Projects with distinct repository owners may still have shared upstream dependencies. The nominal 4.57% bound assumes independent cases.
