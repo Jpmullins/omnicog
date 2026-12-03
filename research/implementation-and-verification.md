@@ -23,4 +23,4 @@ The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker
 
 | Stage | Published review | Evidence |
 | :--- | :--- | :--- |
-| Foundation | Pending | Research import and baseline tests |
+| Foundation | [`a915032`](https://github.com/Jpmullins/omnicog/commit/a91503269c95110e0e2309b9de5ae286d86d32d3) | Fetched the published revision and verified both parent commits and the research-only diff. Checked all 18 relative links. `npm test` passed all 100 tests. |

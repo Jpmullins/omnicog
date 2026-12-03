@@ -1,0 +1,214 @@
+import { hashJson } from './canonical.js'
+import type { EvidenceReceipt, OrgEvent, Submission } from './events.js'
+import { usageKeys, zeroUsage } from './spec.js'
+import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
+
+type Outcome = Submission | { kind: 'failure'; reason: string }
+type RoleOutcome = { phase: number; role: string; outcome: Outcome }
+type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt }
+type Reservation = { role: string; limit: Usage; settled: boolean }
+export type Decision = {
+  verdict: 'approved' | 'rejected' | 'inconclusive'
+  reason: 'quorum' | 'counterexample' | 'no-claim' | 'insufficient-quorum'
+  approvals: number
+  families: number
+  evidence: string[]
+}
+
+export type OrgState = {
+  status: 'running' | 'paused' | 'complete' | 'canceled' | 'budget-breached'
+  spec: OrgSpec
+  specHash: string
+  artifact: ArtifactPin
+  objective: string
+  phase: number
+  outcomes: readonly RoleOutcome[]
+  evidence: ReadonlyMap<string, RecordedEvidence>
+  reservations: ReadonlyMap<string, Reservation>
+  spent: Usage
+  reserved: Usage
+  decision?: Decision
+  reason?: string
+}
+
+const reservationLimit = 10_000
+const sum = (left: Usage, right: Usage): Usage => ({
+  inputTokens: left.inputTokens + right.inputTokens,
+  outputTokens: left.outputTokens + right.outputTokens,
+  costMicros: left.costMicros + right.costMicros,
+  inferenceCalls: left.inferenceCalls + right.inferenceCalls,
+  toolCalls: left.toolCalls + right.toolCalls,
+})
+const subtract = (left: Usage, right: Usage): Usage => ({
+  inputTokens: left.inputTokens - right.inputTokens,
+  outputTokens: left.outputTokens - right.outputTokens,
+  costMicros: left.costMicros - right.costMicros,
+  inferenceCalls: left.inferenceCalls - right.inferenceCalls,
+  toolCalls: left.toolCalls - right.toolCalls,
+})
+const fits = (usage: Usage, limit: Usage) => usageKeys.every(key => usage[key] <= limit[key])
+const sameUsage = (left: Usage, right: Usage) => usageKeys.every(key => left[key] === right[key])
+
+function currentRole(state: OrgState, id: string) {
+  const phase = state.spec.phases[state.phase]
+  const role = state.spec.roles.find(role => role.id === id)
+  if (!role || !phase.participants.includes(id)) throw new Error('The role does not participate in the current phase.')
+  return role
+}
+
+function requireOpenRole(state: OrgState, id: string) {
+  const role = currentRole(state, id)
+  if (state.outcomes.some(outcome => outcome.phase === state.phase && outcome.role === id)) {
+    throw new Error('The role has already completed the current phase.')
+  }
+  return role
+}
+
+function hasReservation(state: OrgState, role?: string) {
+  return [...state.reservations.values()].some(reservation => !reservation.settled && (role === undefined || reservation.role === role))
+}
+
+function evidenceVisible(state: OrgState, evidence: RecordedEvidence, role: string) {
+  return evidence.role === undefined || evidence.role === role
+    || (evidence.phase < state.phase && state.spec.phases[state.phase].visibility !== 'self-only')
+}
+
+export function peerView(state: OrgState, role: string) {
+  if (state.status !== 'running') throw new Error('The run is not accepting participant work.')
+  requireOpenRole(state, role)
+  const phase = state.spec.phases[state.phase]
+  const evidence = [...state.evidence.values()].filter(value => evidenceVisible(state, value, role)).map(value => value.receipt)
+  const claims = phase.visibility === 'anonymized-claims'
+    ? state.outcomes.flatMap(({ phase: index, outcome }) => index < state.phase && outcome.kind === 'claim'
+      ? [{ text: outcome.text, evidence: outcome.evidence, order: hashJson(outcome) }] : [])
+      .sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0)
+      .map(({ text, evidence }, index) => ({ slot: index + 1, text, evidence }))
+    : []
+  return structuredClone({ objective: state.objective, artifact: state.artifact, phase: phase.id, claims, evidence })
+}
+
+function recordOutcome(state: OrgState, roleId: string, outcome: Outcome): OrgState {
+  const role = requireOpenRole(state, roleId)
+  if (hasReservation(state, roleId)) throw new Error('Settle the role’s outstanding usage before recording its outcome.')
+  if (outcome.kind !== 'failure') {
+    if ((role.kind === 'author') !== (outcome.kind === 'claim')) throw new Error('The submission does not match the role.')
+    if (outcome.kind === 'assessment' && role.kind === 'falsifier' && outcome.verdict === 'approve') {
+      throw new Error('A falsifier cannot approve an artifact.')
+    }
+    const cited = outcome.evidence.map(id => {
+      const entry = state.evidence.get(id)
+      if (!entry || !evidenceVisible(state, entry, roleId)) throw new Error('The role cited unavailable evidence.')
+      return entry.receipt
+    })
+    if (outcome.kind === 'assessment' && outcome.verdict === 'approve'
+      && state.spec.adjudication.requireSupportingEvidence && !cited.some(receipt => receipt.finding === 'supports')) {
+      throw new Error('Approval requires a supporting evidence receipt.')
+    }
+  }
+  return { ...state, outcomes: [...state.outcomes, { phase: state.phase, role: roleId, outcome }] }
+}
+
+function adjudicate(state: OrgState): Decision {
+  if (!state.outcomes.some(({ outcome }) => outcome.kind === 'claim')) {
+    return { verdict: 'inconclusive', reason: 'no-claim', approvals: 0, families: 0, evidence: [] }
+  }
+  const latest = new Map(state.outcomes.map(({ role, outcome }) => [role, outcome]))
+  const approvers = state.spec.roles.filter(role => {
+    const outcome = latest.get(role.id)
+    return role.kind === 'reviewer' && outcome?.kind === 'assessment' && outcome.verdict === 'approve'
+  })
+  const families = new Set(approvers.map(role => role.family)).size
+  const counterexamples = new Set(state.outcomes.flatMap(({ outcome }) =>
+    outcome.kind === 'assessment' && outcome.verdict === 'reject'
+      ? outcome.evidence.filter(id => state.evidence.get(id)?.receipt.finding === 'contradicts')
+      : []))
+  if (counterexamples.size) {
+    return { verdict: 'rejected', reason: 'counterexample', approvals: approvers.length, families, evidence: [...counterexamples] }
+  }
+  const quorum = approvers.length >= state.spec.adjudication.minimumApprovals && families >= state.spec.adjudication.minimumFamilies
+  const evidence = new Set(approvers.flatMap(role => {
+    const outcome = latest.get(role.id)
+    return outcome?.kind === 'assessment' ? outcome.evidence : []
+  }))
+  return { verdict: quorum ? 'approved' : 'inconclusive', reason: quorum ? 'quorum' : 'insufficient-quorum',
+    approvals: approvers.length, families, evidence: [...evidence] }
+}
+
+export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgState {
+  if (event.type === 'run.opened') {
+    if (state) throw new Error('The run is already open.')
+    return {
+      status: 'running', spec: event.spec, specHash: hashJson(event.spec), artifact: event.artifact, objective: event.objective,
+      phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
+    }
+  }
+  if (!state) throw new Error('Open the run before recording another event.')
+  if (event.type === 'budget.settled') {
+    const reservation = state.reservations.get(event.id)
+    if (!reservation || reservation.settled) throw new Error('The reservation is absent or already settled.')
+    if ((event.accounting === 'conservative' && !sameUsage(event.usage, reservation.limit))
+      || (event.accounting === 'unstarted' && !sameUsage(event.usage, zeroUsage))) {
+      throw new Error('Settlement must account for the reserved or unstarted work.')
+    }
+    const spent = sum(state.spent, event.usage)
+    const reserved = subtract(state.reserved, reservation.limit)
+    const reservations = new Map(state.reservations).set(event.id, { ...reservation, settled: true })
+    const breach = !fits(event.usage, reservation.limit)
+    return { ...state, spent, reserved, reservations, ...(breach ? {
+      status: 'budget-breached', reason: 'Measured usage exceeded its reservation.',
+    } : {}) }
+  }
+  if (event.type === 'run.resumed') {
+    if (state.status !== 'paused') throw new Error('Only a paused run can resume.')
+    return { ...state, status: 'running', reason: undefined }
+  }
+  if (event.type === 'run.canceled' && (state.status === 'running' || state.status === 'paused')) {
+    return { ...state, status: 'canceled', reason: event.reason }
+  }
+  if (state.status !== 'running') throw new Error('The run is not accepting participant work.')
+
+  switch (event.type) {
+    case 'run.paused':
+      return { ...state, status: 'paused', reason: event.reason }
+    case 'evidence.recorded': {
+      if (event.role) requireOpenRole(state, event.role)
+      else if (state.phase !== 0 || state.outcomes.length || state.reservations.size) {
+        throw new Error('Record shared input evidence before the first assignment starts.')
+      }
+      if (event.receipt.artifactHash !== state.artifact.sha256) throw new Error('Evidence refers to a different artifact revision.')
+      if (state.evidence.has(event.receipt.id)) throw new Error('This evidence receipt has already been recorded.')
+      const evidence = new Map(state.evidence).set(event.receipt.id, {
+        role: event.role, phase: state.phase, receipt: event.receipt,
+      })
+      return { ...state, evidence }
+    }
+    case 'role.submitted':
+      return recordOutcome(state, event.role, event.submission)
+    case 'role.failed':
+      return recordOutcome(state, event.role, { kind: 'failure', reason: event.reason })
+    case 'budget.reserved': {
+      requireOpenRole(state, event.role)
+      if (state.reservations.has(event.id)) throw new Error('This reservation ID is already in use.')
+      if (state.reservations.size >= reservationLimit) throw new Error('The run reached its reservation limit.')
+      if (!event.limit.inferenceCalls && !event.limit.toolCalls) throw new Error('Reserve at least one metered operation.')
+      const reserved = sum(state.reserved, event.limit)
+      if (!fits(sum(state.spent, reserved), state.spec.budget)) throw new Error('The reservation would exceed the remaining run budget.')
+      const reservations = new Map(state.reservations).set(event.id, { role: event.role, limit: event.limit, settled: false })
+      return { ...state, reserved, reservations }
+    }
+    case 'phase.closed': {
+      const phase = state.spec.phases[state.phase]
+      if (event.phase !== phase.id) throw new Error('The event does not close the current phase.')
+      const recorded = state.outcomes.filter(outcome => outcome.phase === state.phase)
+      if (recorded.length !== phase.participants.length || hasReservation(state)) {
+        throw new Error('Wait for every role and outstanding reservation before closing a phase.')
+      }
+      if (state.phase + 1 === state.spec.phases.length || (phase.kind === 'draft' && recorded.every(({ outcome }) => outcome.kind === 'failure'))) {
+        return { ...state, status: 'complete', decision: adjudicate(state) }
+      }
+      return { ...state, phase: state.phase + 1 }
+    }
+    case 'run.canceled':
+      throw new Error('The run is already terminal.')
+  }
+}

@@ -1,0 +1,128 @@
+import { DatabaseSync } from 'node:sqlite'
+import { canonicalJson, hashJson } from '../kernel/canonical.js'
+import { orgEventSchema } from '../kernel/events.js'
+import { applyRecord, makeRecord, parseRecord, replayJournal } from '../kernel/journal.js'
+import type { JournalRecord, JournalSnapshot } from '../kernel/journal.js'
+import { identifier, timestamp } from '../kernel/spec.js'
+
+type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number }
+
+export class OrgLedger {
+  private readonly database: DatabaseSync
+  private readonly cache = new Map<string, JournalSnapshot>()
+
+  constructor(path: string) {
+    this.database = new DatabaseSync(path)
+    try {
+      this.database.exec(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = FULL;
+        PRAGMA busy_timeout = 5000;
+        CREATE TABLE IF NOT EXISTS org_events (
+          run_id TEXT NOT NULL,
+          sequence INTEGER NOT NULL,
+          command TEXT NOT NULL,
+          hash TEXT NOT NULL,
+          record TEXT NOT NULL,
+          PRIMARY KEY (run_id, sequence),
+          UNIQUE (run_id, command)
+        ) STRICT;
+      `)
+    } catch (error) {
+      this.database.close()
+      throw error
+    }
+  }
+
+  close(): void {
+    this.cache.clear()
+    this.database.close()
+  }
+
+  append(options: AppendOptions): JournalRecord {
+    const run = identifier.parse(options.run)
+    const id = identifier.parse(options.command)
+    const event = orgEventSchema.parse(options.event)
+    const at = timestamp.parse(options.at ?? Date.now())
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      const existing = this.database.prepare('SELECT record FROM org_events WHERE run_id = ? AND command = ?').get(run, id)
+      if (existing) {
+        const record = parseRecord(JSON.parse(String(existing.record)))
+        const { hash, ...payload } = record
+        if (hashJson(payload) !== hash || record.run !== run || record.id !== id) throw new Error('The stored command record is corrupt.')
+        if (hashJson(record.event) !== hashJson(event)) throw new Error('This command ID was used for a different event.')
+        this.database.exec('COMMIT')
+        return record
+      }
+      const snapshot = this.readState(run)
+      const head = snapshot?.head
+      if (options.expectedHead !== (head?.hash ?? null)) throw new Error('The journal head changed. Read the latest state and retry.')
+      const record = makeRecord({
+        version: 1, run, id, sequence: (head?.sequence ?? 0) + 1, at: Math.max(at, head?.at ?? 0), previous: head?.hash ?? null, event,
+      })
+      const next = applyRecord(snapshot, record)
+      this.database.prepare('INSERT INTO org_events (run_id, sequence, command, hash, record) VALUES (?, ?, ?, ?, ?)')
+        .run(run, record.sequence, id, record.hash, canonicalJson(record))
+      this.database.exec('COMMIT')
+      this.remember(run, next)
+      return structuredClone(record)
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  load(run: string): JournalSnapshot | undefined {
+    const snapshot = this.readState(identifier.parse(run))
+    return snapshot && structuredClone(snapshot)
+  }
+
+  records(run: string, expectedHead?: string): JournalRecord[] {
+    const records = this.readRecords(identifier.parse(run), 0, Number.MAX_SAFE_INTEGER)
+    replayJournal(records, expectedHead)
+    return records
+  }
+
+  export(run: string, expectedHead?: string): string {
+    return this.records(run, expectedHead).map(canonicalJson).join('\n') + '\n'
+  }
+
+  private remember(run: string, snapshot: JournalSnapshot) {
+    this.cache.delete(run)
+    if (this.cache.size >= 16) this.cache.delete(this.cache.keys().next().value!)
+    this.cache.set(run, snapshot)
+  }
+
+  private readState(run: string): JournalSnapshot | undefined {
+    const latest = this.database.prepare('SELECT sequence, hash FROM org_events WHERE run_id = ? ORDER BY sequence DESC LIMIT 1').get(run)
+    if (!latest) return undefined
+    const sequence = Number(latest.sequence)
+    let snapshot = this.cache.get(run)
+    if (snapshot?.head.sequence === sequence && snapshot.head.hash === latest.hash) return snapshot
+    if (snapshot && snapshot.head.sequence >= sequence) snapshot = undefined
+    if (snapshot) {
+      const cached = this.database.prepare('SELECT hash FROM org_events WHERE run_id = ? AND sequence = ?').get(run, snapshot.head.sequence)
+      if (cached?.hash !== snapshot.head.hash) snapshot = undefined
+    }
+    const records = this.readRecords(run, snapshot?.head.sequence ?? 0, sequence)
+    for (const record of records) snapshot = applyRecord(snapshot, record)
+    if (!snapshot || snapshot.head.sequence !== sequence || snapshot.head.hash !== latest.hash) {
+      throw new Error('The journal head failed verification.')
+    }
+    this.remember(run, snapshot)
+    return snapshot
+  }
+
+  private readRecords(run: string, after: number, through: number): JournalRecord[] {
+    return this.database.prepare(`
+      SELECT sequence, command, hash, record FROM org_events WHERE run_id = ? AND sequence > ? AND sequence <= ? ORDER BY sequence
+    `).all(run, after, through).map(row => {
+      const record = parseRecord(JSON.parse(String(row.record)))
+      if (record.run !== run || record.sequence !== row.sequence || record.id !== row.command || record.hash !== row.hash) {
+        throw new Error('The journal index does not match its record.')
+      }
+      return record
+    })
+  }
+}

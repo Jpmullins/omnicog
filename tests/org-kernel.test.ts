@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { hashJson } from '../src/kernel/canonical.js'
+import type { EvidenceReceipt, OrgEvent } from '../src/kernel/events.js'
+import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
+import { peerView, reduceOrg } from '../src/kernel/reducer.js'
+import type { OrgState } from '../src/kernel/reducer.js'
+import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
+import { OrgLedger } from '../src/runtime/org-ledger.js'
+
+const artifact = { ref: 'benchmark/item-01', sha256: 'a'.repeat(64) }
+const spec = defineOrg({
+  version: 1, id: 'technical-review', name: 'Technical review',
+  roles: [
+    { id: 'author-a', name: 'Author A', kind: 'author', family: 'a' },
+    { id: 'author-b', name: 'Author B', kind: 'author', family: 'b' },
+    { id: 'review-a', name: 'Reviewer A', kind: 'reviewer', family: 'a' },
+    { id: 'review-b', name: 'Reviewer B', kind: 'reviewer', family: 'b' },
+    { id: 'counter', name: 'Independent verifier', kind: 'falsifier', family: 'c' },
+  ].map(role => ({ ...role, model: 'fixture-' + role.family, route: role.family, instruction: 'Evaluate the supplied artifact.' })),
+  phases: [
+    { id: 'draft', kind: 'draft', participants: ['author-a', 'author-b'], visibility: 'self-only' },
+    { id: 'review', kind: 'review', participants: ['review-a', 'review-b'], visibility: 'anonymized-claims' },
+    { id: 'verify', kind: 'falsify', participants: ['counter'], visibility: 'evidence-only' },
+  ],
+  budget: { ...zeroUsage, inferenceCalls: 5, inputTokens: 100, outputTokens: 50, costMicros: 1200 },
+  adjudication: { minimumApprovals: 2, minimumFamilies: 2, requireSupportingEvidence: true },
+})
+const opened = { type: 'run.opened', spec, artifact, objective: 'Determine whether the result follows from the evidence.' } satisfies OrgEvent
+const receipt = (id: string, finding: EvidenceReceipt['finding']): EvidenceReceipt => ({
+  id, kind: 'computation', artifactHash: artifact.sha256, sourceHash: 'f'.repeat(64), finding, summary: 'Recomputed totals.',
+})
+const claim = (role: string, ...evidence: string[]): OrgEvent =>
+  ({ type: 'role.submitted', role, submission: { kind: 'claim', text: role + ' first finding', evidence } })
+const assess = (role: string, verdict: 'approve' | 'reject' | 'abstain', ...evidence: string[]): OrgEvent =>
+  ({ type: 'role.submitted', role, submission: { kind: 'assessment', text: 'Verification finished.', verdict, evidence } })
+const close = (phase: string): OrgEvent => ({ type: 'phase.closed', phase })
+const start = (...events: OrgEvent[]) => events.reduce<OrgState>(reduceOrg, reduceOrg(undefined, opened))
+
+test('The coordination specification rejects impossible and self-reviewing protocols', () => {
+  const draft = spec.phases[0]
+  assert.throws(() => defineOrg({ ...spec, phases: [{ ...draft, visibility: 'anonymized-claims' }, ...spec.phases.slice(1)] }), /blind draft/)
+  const review = spec.phases[1]
+  const phases = [draft, { ...review, participants: ['author-a', 'review-b'] }, spec.phases[2]]
+  assert.throws(() => defineOrg({ ...spec, phases }), /corresponding kind/)
+  assert.throws(() => defineOrg({
+    ...spec, roles: spec.roles.map(role => ({ ...role, family: 'a' })),
+  }), /eligible reviewer families/)
+  assert.throws(() => defineOrg({ ...spec, roles: [...spec.roles, spec.roles[0]] }), /unique/)
+})
+
+test('Blind phases isolate current submissions and private receipts, and the next phase sees anonymized claims', () => {
+  const draft = start(
+    { type: 'evidence.recorded', receipt: receipt('public', 'supports') },
+    { type: 'evidence.recorded', role: 'author-a', receipt: receipt('private-a', 'supports') },
+    claim('author-a', 'private-a'),
+  )
+  const view = peerView(draft, 'author-b')
+  assert.deepEqual(view.claims, [])
+  assert.deepEqual(view.evidence.map(entry => entry.id), ['public'])
+  assert.throws(() => peerView(draft, 'review-a'), /does not participate/)
+  assert.throws(() => reduceOrg(draft, claim('author-b', 'private-a')), /unavailable evidence/)
+  assert.throws(() => reduceOrg(draft, close('draft')), /Wait for every role/)
+  assert.throws(() => reduceOrg(draft, claim('author-a')), /already completed/)
+  const review = reduceOrg(reduceOrg(draft, claim('author-b', 'public')), close('draft'))
+  const later = peerView(review, 'review-a')
+  assert.deepEqual(later.evidence.map(entry => entry.id), ['public', 'private-a'])
+  assert.deepEqual(later.claims.map(entry => entry.slot), [1, 2])
+  assert.ok(later.claims.every(entry => Object.keys(entry).sort().join(' ') === 'evidence slot text'))
+  const firstAssessed = reduceOrg(review, assess('review-a', 'approve', 'public'))
+  assert.deepEqual(peerView(firstAssessed, 'review-b'), peerView(review, 'review-b'))
+})
+
+test('Adjudication requires a supported quorum and retains a grounded minority veto', () => {
+  const review = start(
+    { type: 'evidence.recorded', receipt: receipt('public', 'supports') },
+    claim('author-a'),
+    claim('author-b'),
+    close('draft'),
+  )
+  assert.throws(() => reduceOrg(review, assess('review-a', 'approve')), /requires a supporting/)
+  assert.throws(() => reduceOrg(review, { type: 'evidence.recorded', role: 'review-b', receipt: {
+    ...receipt('obsolete', 'supports'), artifactHash: 'b'.repeat(64),
+  } }), /different artifact revision/)
+  const veto = reduceOrg(reduceOrg(reduceOrg(review, assess('review-a', 'approve', 'public')),
+    assess('review-b', 'approve', 'public')), close('review'))
+  assert.deepEqual(peerView(veto, 'counter').claims, [])
+  const approved = reduceOrg(reduceOrg(veto, assess('counter', 'abstain')), close('verify'))
+  assert.deepEqual(approved.decision, { verdict: 'approved', reason: 'quorum', approvals: 2, families: 2, evidence: ['public'] })
+  const withCounterexample = reduceOrg(veto, { type: 'evidence.recorded', role: 'counter', receipt: receipt('recomputed', 'contradicts') })
+  const rejected = reduceOrg(reduceOrg(withCounterexample, assess('counter', 'reject', 'recomputed')), close('verify'))
+  assert.deepEqual(rejected.decision, { verdict: 'rejected', reason: 'counterexample', approvals: 2, families: 2, evidence: ['recomputed'] })
+  assert.throws(() => reduceOrg(veto, assess('counter', 'approve', 'public')), /falsifier cannot approve/)
+})
+
+test('A failed assignment completes its role and leaves the remaining reviewers able to vote', () => {
+  const partial = start({ type: 'role.failed', role: 'author-a', reason: 'Model unavailable.' }, claim('author-b'), close('draft'))
+  const review = reduceOrg(partial, { type: 'role.failed', role: 'review-a', reason: 'Model unavailable.' })
+  const withEvidence = reduceOrg(review, { type: 'evidence.recorded', role: 'review-b', receipt: receipt('local-check', 'supports') })
+  const reviewed = reduceOrg(reduceOrg(withEvidence, assess('review-b', 'approve', 'local-check')), close('review'))
+  const finished = reduceOrg(reduceOrg(reviewed, assess('counter', 'abstain')), close('verify'))
+  assert.equal(finished.decision?.reason, 'insufficient-quorum')
+  assert.equal(finished.decision?.approvals, 1)
+})
+
+test('Budget reservations bind completed and concurrent work and preserve measured overage', () => {
+  const requested = { ...zeroUsage, inferenceCalls: 1, inputTokens: 60, outputTokens: 25, costMicros: 600 }
+  const reserve = (id: string, role: string): OrgEvent => ({ type: 'budget.reserved', role, id, limit: requested })
+  const state = start(reserve('first', 'author-a'))
+  assert.throws(() => reduceOrg(state, reserve('second', 'author-b')), /exceed the remaining/)
+  assert.throws(() => reduceOrg(state, claim('author-a')), /outstanding usage/)
+  const measured = { ...requested, inputTokens: 30 }
+  const settled = reduceOrg(state, { type: 'budget.settled', id: 'first', accounting: 'measured', usage: measured })
+  const second = reduceOrg(settled, reserve('second', 'author-b'))
+  assert.equal(second.spent.inputTokens, 30)
+  assert.equal(second.reserved.inputTokens, 60)
+  assert.throws(() => reduceOrg(second, { type: 'budget.settled', id: 'second', accounting: 'unstarted', usage: measured }),
+    /reserved or unstarted/)
+  const breach = reduceOrg(second, { type: 'budget.settled', id: 'second', accounting: 'measured', usage: {
+    ...requested, inputTokens: 75,
+  } })
+  assert.equal(breach.status, 'budget-breached')
+  assert.equal(breach.spent.inputTokens, 105)
+  assert.deepEqual(breach.reserved, zeroUsage)
+  assert.throws(() => reduceOrg(breach, reserve('third', 'author-a')), /not accepting/)
+})
+
+test('The SQLite ledger handles concurrent heads, command retries, and restart replay', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'omnicog-org-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'ledger.sqlite')
+  const first = new OrgLedger(path)
+  const second = new OrgLedger(path)
+  const ready = first.append({ run: 'run', command: 'start', expectedHead: null, event: opened, at: 10 })
+  second.load('run')
+  const submitted = first.append({ run: 'run', command: 'report', expectedHead: ready.hash, event: claim('author-a'), at: 20 })
+  assert.throws(() => second.append({ run: 'run', command: 'report-b', expectedHead: ready.hash, event: claim('author-b') }), /head changed/)
+  assert.deepEqual(second.append({ run: 'run', command: 'report', expectedHead: ready.hash, event: claim('author-a') }), submitted)
+  assert.throws(() => second.append({ run: 'run', command: 'report', expectedHead: ready.hash, event: claim('author-b') }), /different event/)
+  assert.throws(() => second.append({ run: 'run', command: 'early-close', expectedHead: submitted.hash, event: close('draft') }), /Wait for every role/)
+  const next = second.append({ run: 'run', command: 'report-b', expectedHead: submitted.hash, event: claim('author-b'), at: 15 })
+  assert.equal(next.at, 20)
+  assert.equal(next.sequence, 3)
+  assert.equal(first.load('run')?.head.hash, next.hash)
+  first.close()
+  second.close()
+  const reopened = new OrgLedger(path)
+  try {
+    const archived = reopened.export('run', next.hash)
+    assert.equal(replayJournal(readJournalLines(archived)).head.hash, next.hash)
+    assert.deepEqual(replayJournal(readJournalLines(archived)).state, reopened.load('run')?.state)
+    assert.throws(() => replayJournal([...readJournalLines(archived)].slice(0, -1), next.hash), /expected record/)
+  } finally {
+    reopened.close()
+  }
+})
+
+test('Journal verification rejects altered records and uses canonical spec digests', t => {
+  const ledger = new OrgLedger(':memory:')
+  t.after(() => ledger.close())
+  const first = ledger.append({ run: 'run', command: 'start', expectedHead: null, event: opened, at: 1 })
+  const next = ledger.append({ run: 'run', command: 'report', expectedHead: first.hash, event: claim('author-a'), at: 2 })
+  assert.equal(ledger.load('run')?.state.specHash, hashJson(Object.fromEntries(Object.entries(spec).reverse())))
+  assert.throws(() => replayJournal([first, { ...next, event: claim('author-b') }]), /hash does not match/)
+  assert.throws(() => replayJournal([first, { ...next, id: first.id }]), /duplicate command/)
+  assert.throws(() => replayJournal([next, first]), /chain contains/)
+})
+
+test('A stored record altered outside the ledger fails verification on reopening', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'omnicog-org-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'ledger.sqlite')
+  const ledger = new OrgLedger(path)
+  const first = ledger.append({ run: 'run', command: 'start', expectedHead: null, event: opened, at: 1 })
+  ledger.close()
+  const raw = new DatabaseSync(path)
+  raw.prepare('UPDATE org_events SET record = ? WHERE run_id = ?').run(
+    JSON.stringify({ ...first, event: { ...opened, objective: 'A different artifact objective.' } }), 'run',
+  )
+  raw.close()
+  const reopened = new OrgLedger(path)
+  t.after(() => reopened.close())
+  assert.throws(() => reopened.load('run'), /hash does not match/)
+  assert.throws(() => reopened.export('run'), /hash does not match/)
+})
+
+test('The coordination kernel has no dependencies on execution, storage, or UI modules', () => {
+  const directory = new URL('../../src/kernel/', import.meta.url)
+  for (const name of readdirSync(directory).filter(name => name.endsWith('.ts'))) {
+    const source = readFileSync(new URL(name, directory), 'utf8')
+    const imports = [...source.matchAll(/from ['"]([^'"]+)['"]/g)].map(match => match[1])
+    assert.ok(imports.every(path => path.startsWith('./') || path === 'node:crypto' || path === 'zod'), name)
+  }
+})

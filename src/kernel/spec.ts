@@ -1,0 +1,99 @@
+import { z } from 'zod'
+
+export const identifier = z.string().min(1).max(96).regex(/^[a-z0-9][a-z0-9._-]*$/)
+export const digest = z.string().regex(/^[0-9a-f]{64}$/)
+export const summary = z.string().trim().min(1).max(16_384)
+export const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
+
+const counter = z.number().int().min(0).max(100_000_000_000)
+export const usageSchema = z.strictObject({
+  inputTokens: counter,
+  outputTokens: counter,
+  costMicros: counter,
+  inferenceCalls: counter,
+  toolCalls: counter,
+})
+export type Usage = z.infer<typeof usageSchema>
+
+export const usageKeys = ['inputTokens', 'outputTokens', 'costMicros', 'inferenceCalls', 'toolCalls'] as const
+export const zeroUsage: Readonly<Usage> = Object.freeze({
+  inputTokens: 0, outputTokens: 0, costMicros: 0, inferenceCalls: 0, toolCalls: 0,
+})
+
+export const artifactSchema = z.strictObject({
+  ref: z.string().trim().min(1).max(2048),
+  sha256: digest,
+})
+export type ArtifactPin = z.infer<typeof artifactSchema>
+
+const roleKindSchema = z.enum(['author', 'reviewer', 'falsifier'])
+const roleSchema = z.strictObject({
+  id: identifier,
+  name: z.string().trim().min(1).max(160),
+  kind: roleKindSchema,
+  family: identifier,
+  model: z.string().trim().min(1).max(256),
+  route: identifier,
+  instruction: summary,
+})
+export type OrgRole = z.infer<typeof roleSchema>
+
+const phaseSchema = z.strictObject({
+  id: identifier,
+  kind: z.enum(['draft', 'review', 'falsify']),
+  participants: z.array(identifier).min(1).max(1024),
+  visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
+})
+export type OrgPhase = z.infer<typeof phaseSchema>
+
+export const orgSpecSchema = z.strictObject({
+  version: z.literal(1),
+  id: identifier,
+  name: z.string().trim().min(1).max(160),
+  roles: z.array(roleSchema).min(2).max(1024),
+  phases: z.array(phaseSchema).min(2).max(32),
+  budget: usageSchema,
+  adjudication: z.strictObject({
+    minimumApprovals: z.number().int().min(1).max(1024),
+    minimumFamilies: z.number().int().min(1).max(1024),
+    requireSupportingEvidence: z.boolean(),
+  }),
+}).superRefine((spec, context) => {
+  const addIssue = (path: (number | string)[], message: string) => context.addIssue({ code: 'custom', path, message })
+  const roles = new Map(spec.roles.map(role => [role.id, role]))
+  if (roles.size !== spec.roles.length) addIssue(['roles'], 'Role IDs must be unique.')
+  if (new Set(spec.phases.map(phase => phase.id)).size !== spec.phases.length) addIssue(['phases'], 'Phase IDs must be unique.')
+  const signers = new Set<string>()
+  const scheduled = new Set<string>()
+  for (const [index, phase] of spec.phases.entries()) {
+    if (index === 0 ? phase.kind !== 'draft' || phase.visibility !== 'self-only' : phase.kind === 'draft') {
+      addIssue(['phases', index], 'The first phase must be a blind draft phase. Later phases must review or falsify.')
+    }
+    const expectedKind = { draft: 'author', review: 'reviewer', falsify: 'falsifier' } as const
+    if (new Set(phase.participants).size !== phase.participants.length) {
+      addIssue(['phases', index, 'participants'], 'A role may participate only once per phase.')
+    }
+    for (const id of phase.participants) {
+      if (roles.get(id)?.kind !== expectedKind[phase.kind]) {
+        addIssue(['phases', index, 'participants'], 'Each participant must be a defined role of the corresponding kind.')
+      } else if (phase.kind === 'review') {
+        signers.add(id)
+      }
+      scheduled.add(id)
+    }
+  }
+  if (spec.roles.some(role => !scheduled.has(role.id))) addIssue(['roles'], 'Every role must be scheduled in a phase.')
+  const families = new Set(spec.roles.filter(role => signers.has(role.id)).map(role => role.family))
+  if (spec.adjudication.minimumApprovals > signers.size) {
+    addIssue(['adjudication', 'minimumApprovals'], 'The approval threshold exceeds the number of distinct reviewers.')
+  }
+  if (spec.adjudication.minimumFamilies > families.size) {
+    addIssue(['adjudication', 'minimumFamilies'], 'The family threshold exceeds the number of eligible reviewer families.')
+  }
+})
+
+export type OrgSpec = z.infer<typeof orgSpecSchema>
+
+export function defineOrg(input: unknown): OrgSpec {
+  return orgSpecSchema.parse(input)
+}
