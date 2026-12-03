@@ -28,7 +28,7 @@ function repository(value) {
   return (match[1] + '/' + match[2].replace(/\.git$/i, '')).toLowerCase()
 }
 
-async function readRegistry(path, allowMissing = false) {
+export async function readRegistry(path, allowMissing = false) {
   for (let attempt = 1; attempt <= 4; attempt++) {
     let response
     try { response = await fetch(origin + path, { redirect: 'error', signal: AbortSignal.timeout(15_000) }) }

@@ -24,6 +24,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
@@ -373,6 +374,25 @@ for (const item of npmPlan.cases) {
   const [receipt] = checkInput(artifact, item.report, [item.check])
   assert.equal(receipt.finding, item.truth === 'clean' ? 'supports' : 'contradicts')
 }
+
+const npmHistoryCorpus = await compressed('npm-memory-history/corpus.json.gz')
+const npmHistories = verifyHistoryCorpus(npmHistoryCorpus, await bytes('npm-report-cohort/corpus.json'))
+assert.deepEqual(npmHistories.eligible, [15, 7])
+assert.equal(npmHistories.calibration.length, 6)
+assert.equal(npmHistories.holdout.length, 8)
+const npmEpisodes = [...npmHistories.calibration, ...npmHistories.holdout]
+assert.equal(new Set(npmEpisodes.map(item => item.repository.split('/')[0])).size, 14)
+let checkedNpmReleases = 0
+for (const episode of npmEpisodes) {
+  for (const release of episode.releases) {
+    const manifest = npmHistoryCorpus.manifests[checkedNpmReleases++]
+    const artifact = { ref: 'published-manifest', sha256: manifest.sourceSha256 }
+    const [receipt] = checkInput(artifact, manifest.text, [{ id: 'engine-range', kind: 'npm-node-engine-range',
+      packageName: episode.name, packageVersion: release.version, expectedRange: release.nodeRange }])
+    assert.equal(receipt.finding, 'supports')
+  }
+}
+assert.equal(checkedNpmReleases, npmHistories.manifests)
 
 async function verifyCheckedReportStudy(archive, plan, proof) {
   const result = await compressed(archive)
@@ -1166,7 +1186,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
-  npmCohortCases: npmPlan.cases.length,
+  npmCohortCases: npmPlan.cases.length, checkedNpmReleases,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,
