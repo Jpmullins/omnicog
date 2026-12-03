@@ -104,17 +104,18 @@ export function modelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole
   const routesById = new Map(routes.map(route => [route.id, route]))
   if (routesById.size !== routes.length) throw new Error('Model route IDs must be unique.')
   const byModel = new Map<string, ReturnType<typeof connectMeteredRoute>>()
+  const roleKey = ({ id, route, model }: OrgRole) => JSON.stringify([id, route, model])
   const connections = new Map(roles.map(role => {
     const route = routesById.get(role.route)
     if (!route) throw new Error('Configure the model route ' + role.route + '.')
     const binding = JSON.stringify([role.route, role.model])
     const connect = byModel.get(binding) ?? connectMeteredRoute(route, role.model, credentials)
     byModel.set(binding, connect)
-    return [role.id, connect]
+    return [roleKey(role), connect]
   }))
 
   return (role, input) => {
-    const connect = connections.get(role.id)
+    const connect = connections.get(roleKey(role))
     if (!connect) throw new Error('The role does not have a model route.')
     const response = role.kind === 'author'
       ? 'Return a JSON object with kind "claim", text, and evidence (an array of receipt IDs).'

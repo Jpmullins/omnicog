@@ -10,21 +10,24 @@ const counts = z.strictObject({
   toolCalls: z.number().int().nonnegative(),
 })
 const artifact = z.strictObject({ ref: z.string().min(1).max(2048), sha256: digest })
+const approvalRule = z.strictObject({
+  minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
+  humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
+})
+const phases = z.array(z.strictObject({
+  id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
+  participants: z.number().int().positive(), openedAt: timestamp.optional(), closedAt: timestamp.optional(),
+})).min(1).max(32)
 export const institutionObservationSchema = z.strictObject({
   startedAt: timestamp,
   journalHead: digest,
   specHash: digest,
   artifact,
   forkedFrom: forkOriginSchema.optional(),
-  approvalRule: z.strictObject({
-    minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
-    humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
-  }),
-  phases: z.array(z.strictObject({
-    id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
-    participants: z.number().int().positive(), openedAt: timestamp.optional(), closedAt: timestamp.optional(),
-  })).min(1).max(32),
+  approvalRule,
+  phases,
   budget: counts,
+  charterHistory: z.array(z.strictObject({ until: timestamp, specHash: digest, approvalRule, phases, budget: counts })).max(64).optional(),
   spending: z.array(z.strictObject({ at: timestamp, total: counts })).max(200_000),
   memory: z.array(z.strictObject({
     id: digest, subject: id, predicate: z.literal('csv-integer-total'), column: z.string().min(1).max(120), value: z.string().min(1).max(44),
@@ -54,9 +57,13 @@ export const institutionObservationSchema = z.strictObject({
 export type InstitutionObservation = z.infer<typeof institutionObservationSchema>
 
 export function institutionAt(observation: InstitutionObservation, time: number): InstitutionObservation {
+  const previous = observation.charterHistory?.find(entry => time < entry.until)
+  const charter = previous ?? observation
   return {
     ...observation,
-    phases: observation.phases.map(phase => ({ ...phase,
+    specHash: charter.specHash, approvalRule: charter.approvalRule, budget: charter.budget,
+    charterHistory: observation.charterHistory?.filter(entry => entry.until <= time),
+    phases: charter.phases.map(phase => ({ ...phase,
       openedAt: phase.openedAt !== undefined && phase.openedAt <= time ? phase.openedAt : undefined,
       closedAt: phase.closedAt !== undefined && phase.closedAt <= time ? phase.closedAt : undefined,
     })),

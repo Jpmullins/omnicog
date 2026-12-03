@@ -53,10 +53,11 @@ export function exportInstitutionTrace(records: readonly JournalRecord[], expect
     } else if (event.type === 'budget.settled') {
       roles.delete(event.id)
     } else if (event.type === 'phase.closed' || event.type === 'input.checked' || event.type === 'docket.resolved'
-      || event.type === 'run.paused' || event.type === 'run.canceled' || event.type === 'run.resumed') {
+      || event.type === 'run.paused' || event.type === 'run.canceled' || event.type === 'run.resumed' || event.type === 'fork.configured') {
       events.push({ name: 'omnicog.' + event.type, timeUnixNano: nanos(record.at), attributes: attributes({
         'omnicog.journal.sequence': record.sequence,
         'omnicog.phase': event.type === 'phase.closed' ? event.phase : undefined,
+        'omnicog.reorganization.rule': event.type === 'phase.closed' ? event.reorganization : undefined,
         'omnicog.check.finding': event.type === 'input.checked' ? event.receipt.finding : undefined,
       }) })
     }

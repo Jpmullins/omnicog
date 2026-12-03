@@ -1,5 +1,6 @@
 import { hashJson } from './canonical.js'
-import type { CompilationReceipt, DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, Submission } from './events.js'
+import type { CompilationReceipt, DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, ReorganizationPlan, Submission } from './events.js'
+import { nextReorganization, validateReorganizationPlan, verifyFutureSpecification } from './reorganization.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
@@ -19,12 +20,16 @@ export type OrgState = {
   status: 'running' | 'paused' | 'awaiting-adjudication' | 'complete' | 'canceled' | 'budget-breached'
   spec: OrgSpec
   specHash: string
+  configurationSpecHash: string
   artifact: ArtifactPin
   objective: string
   configurationHash?: string
   compilation?: CompilationReceipt
+  reorganization?: ReorganizationPlan
+  reorganizationHistory: readonly { rule: string; phase: string; from: string; specHash: string }[]
   memory?: readonly MemoryFact[]
   forkedFrom?: ForkOrigin
+  forkMode?: 'reconfigure-at-cutoff'
   phase: number
   outcomes: readonly RoleOutcome[]
   evidence: ReadonlyMap<string, RecordedEvidence>
@@ -193,10 +198,15 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (event.compilation && (event.compilation.specHash !== specHash || event.forkedFrom)) {
       throw new Error('A compiler receipt must match the specification of an original run.')
     }
+    if ((event.forkMode && !event.forkedFrom) || (event.forkedFrom && event.reorganization && !event.forkMode)) {
+      throw new Error('Replaying a fork with a reorganization plan requires its captured boundary.')
+    }
+    if (event.reorganization) validateReorganizationPlan(event.spec, event.reorganization)
     return {
       status: 'running', spec: event.spec, specHash, artifact: event.artifact, objective: event.objective,
+      configurationSpecHash: specHash, reorganization: event.reorganization, reorganizationHistory: [],
       configurationHash: event.configurationHash, compilation: event.compilation, memory: event.memory,
-      forkedFrom: event.forkedFrom,
+      forkedFrom: event.forkedFrom, forkMode: event.forkMode,
       phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
     }
   }
@@ -280,10 +290,22 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
       if (recorded.length !== phase.participants.length || hasReservation(state)) {
         throw new Error('Wait for every role and outstanding reservation before closing a phase.')
       }
+      const change = nextReorganization(state)
+      if (event.reorganization !== change?.id) throw new Error('The phase event differs from the eligible reorganization rule.')
       if (state.phase + 1 === state.spec.phases.length || (phase.kind === 'draft' && recorded.every(({ outcome }) => outcome.kind === 'failure'))) {
         return closeDecision(state)
       }
+      if (change) return { ...state, phase: state.phase + 1, spec: change.spec, specHash: change.compilation.specHash,
+        reorganizationHistory: [...state.reorganizationHistory, { rule: change.id, phase: phase.id, from: state.specHash, specHash: change.compilation.specHash }] }
       return { ...state, phase: state.phase + 1 }
+    }
+    case 'fork.configured': {
+      if (!state.forkMode || state.phase === 0 || state.outcomes.some(outcome => outcome.phase === state.phase) || hasReservation(state)) {
+        throw new Error('Configure the counterfactual only at a settled fork boundary.')
+      }
+      verifyFutureSpecification(state.spec, event.spec, state.phase)
+      const specHash = hashJson(event.spec)
+      return { ...state, spec: event.spec, specHash, configurationSpecHash: specHash, reorganization: undefined }
     }
     case 'run.canceled':
       throw new Error('The run is already terminal.')

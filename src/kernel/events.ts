@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { artifactSchema, digest, identifier, orgSpecSchema, summary, usageSchema } from './spec.js'
+import { artifactSchema, digest, identifier, orgSpecSchema, summary, usageKeys, usageSchema } from './spec.js'
 
 export const evidenceSchema = z.strictObject({
   id: identifier,
@@ -28,6 +28,23 @@ export const compilationReceiptSchema = z.strictObject({
   routing: z.strictObject({ policyHash: digest, context: identifier, learned: z.boolean() }).optional(),
 })
 export type CompilationReceipt = z.infer<typeof compilationReceiptSchema>
+
+export const reorganizationTriggerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('disagreement'), minimumPerSide: z.number().int().min(1).max(512) }),
+  z.strictObject({ kind: z.literal('budget-burn'), unit: z.enum(usageKeys),
+    plannedBasisPoints: z.number().int().min(0).max(9_999), excessBasisPoints: z.number().int().min(1).max(10_000) }),
+])
+export const reorganizationRuleSchema = z.strictObject({
+  id: identifier, from: digest, afterPhase: identifier, trigger: reorganizationTriggerSchema,
+})
+export const reorganizationLimit = 8
+export const reorganizationPlanSchema = z.strictObject({
+  version: z.literal(1), planHash: digest,
+  maximumChanges: z.number().int().min(1).max(reorganizationLimit),
+  rules: z.array(reorganizationRuleSchema.extend({ spec: orgSpecSchema, compilation: compilationReceiptSchema }))
+    .min(1).max(reorganizationLimit),
+})
+export type ReorganizationPlan = z.infer<typeof reorganizationPlanSchema>
 
 const citedEvidence = z.array(identifier).max(64).refine(ids => new Set(ids).size === ids.length, 'Each citation must be unique.')
 const claimSchema = z.strictObject({ kind: z.literal('claim'), text: summary, evidence: citedEvidence })
@@ -72,12 +89,14 @@ const inferenceResult = z.discriminatedUnion('kind', [
 export const orgEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('run.opened'), spec: orgSpecSchema, artifact: artifactSchema, objective: summary,
     configurationHash: digest.optional(), compilation: compilationReceiptSchema.optional(),
+    reorganization: reorganizationPlanSchema.optional(), forkMode: z.literal('reconfigure-at-cutoff').optional(),
     memory: z.array(memoryFactSchema).max(256).optional(), forkedFrom: forkOriginSchema.optional() }),
   z.strictObject({ type: z.literal('evidence.recorded'), receipt: evidenceSchema, role: identifier.optional() }),
   z.strictObject({ type: z.literal('input.checked'), receipt: evidenceSchema }),
   z.strictObject({ type: z.literal('role.submitted'), role: identifier, submission: submissionSchema }),
   z.strictObject({ type: z.literal('role.failed'), role: identifier, reason: summary }),
-  z.strictObject({ type: z.literal('phase.closed'), phase: identifier }),
+  z.strictObject({ type: z.literal('phase.closed'), phase: identifier, reorganization: identifier.optional() }),
+  z.strictObject({ type: z.literal('fork.configured'), spec: orgSpecSchema }),
   z.strictObject({ type: z.literal('budget.reserved'), id: identifier, role: identifier, limit: usageSchema }),
   z.strictObject({ type: z.literal('budget.settled'), id: identifier, usage: usageSchema, accounting: z.enum(['measured', 'conservative', 'unstarted']) }),
   z.strictObject({ type: z.literal('inference.completed'), id: identifier, usage: usageSchema,
