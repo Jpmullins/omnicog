@@ -46,23 +46,51 @@ export function computeEffectiveVotesClient(n: number, meanRho: number): number 
   return Number(Math.max(1, Math.min(n, n / (1 + (n - 1) * rho))).toFixed(2))
 }
 
+const TERMINAL_STATUSES = new Set<OrgState['status']>([
+  'verified',
+  'rejected',
+  'escalated_dissent',
+  'aborted_toctou',
+  'budget_exhausted',
+  'canceled',
+])
+
+export function isTerminalRunStatus(status: OrgState['status']): boolean {
+  return TERMINAL_STATUSES.has(status)
+}
+
 export function deriveQuarantineStatus(state: OrgState): QuarantineStatus {
   const activePhase = state.spec.phases[state.currentPhaseIndex]
-  if (!activePhase) {
+  if (isTerminalRunStatus(state.status)) {
+    const settledCleanly = state.status === 'verified' || state.status === 'rejected'
     return {
       active: false,
-      phaseTitle: 'Completed',
-      visibility: 'settled',
-      label: 'All phase barriers settled',
+      phaseTitle: activePhase?.title ?? 'Completed',
+      visibility: settledCleanly ? 'settled' : state.status,
+      label: settledCleanly
+        ? 'All phase barriers settled'
+        : `Run terminated (${state.status.replace(/_/g, ' ')})`,
     }
   }
-  const blind = activePhase.visibility === 'self_only' && state.status === 'running'
+  if (state.status === 'queued' || !activePhase) {
+    return {
+      active: false,
+      phaseTitle: activePhase?.title ?? 'Queued',
+      visibility: activePhase?.visibility ?? 'queued',
+      label: 'Awaiting run start — barriers armed',
+    }
+  }
+  const roundKey = `${activePhase.id}:r${state.round}`
+  const alreadyRevealed = roundKey in state.disclosedByPhase || activePhase.id in state.disclosedByPhase
+  const blind = activePhase.visibility === 'self_only' && !alreadyRevealed
   return {
     active: blind,
     phaseTitle: activePhase.title,
     visibility: activePhase.visibility,
     label: blind
-      ? 'Quarantine Curtain Active — Round-1 peers strictly isolated (0 peer claims visible)'
+      ? state.status === 'awaiting_docket'
+        ? 'Quarantine Curtain Active (Paused on Executive Docket) — peers strictly isolated'
+        : 'Quarantine Curtain Active — peers strictly isolated (0 peer claims visible)'
       : `Barrier Revealed — ${activePhase.visibility.replace(/_/g, ' ')}`,
   }
 }
@@ -70,11 +98,10 @@ export function deriveQuarantineStatus(state: OrgState): QuarantineStatus {
 export function deriveDecorrelationSummary(state: OrgState): DecorrelationSummary {
   const distinctFamilies = [...new Set(state.internalClaims.map(c => c.modelFamily))]
   const n = state.internalClaims.length
-  const effectiveIndependentVotes = state.certificate?.effectiveIndependentVotes ?? (
-    n === 0
-      ? 0
-      : computeEffectiveVotesClient(n, distinctFamilies.length >= 3 ? 0.18 : distinctFamilies.length === 2 ? 0.35 : 0.72)
-  )
+  const effectiveIndependentVotes = n === 0
+    ? 0
+    : (state.certificate?.effectiveIndependentVotes ??
+      computeEffectiveVotesClient(n, distinctFamilies.length >= 3 ? 0.18 : distinctFamilies.length === 2 ? 0.35 : 0.72))
   const budgetMaxUsd = Math.max(1e-6, state.spec.budget.maxUsd)
   return {
     distinctFamilies,
@@ -87,14 +114,31 @@ export function deriveDecorrelationSummary(state: OrgState): DecorrelationSummar
 }
 
 export function pairClaimsWithDisclosedViews(state: OrgState): ClaimXRayPair[] {
-  const disclosedMap = new Map<string, DisclosedPeerView>()
-  for (const views of Object.values(state.disclosedByPhase)) {
-    for (const v of views) disclosedMap.set(v.claimId, v)
+  const phaseIndexCache = new Map<string, Map<string, DisclosedPeerView>>()
+  const lookup = (phaseId: string, round: number, claimId: string): DisclosedPeerView | undefined => {
+    const roundKey = `${phaseId}:r${round}`
+    const resolvedKey = roundKey in state.disclosedByPhase ? roundKey : phaseId
+    let byId = phaseIndexCache.get(resolvedKey)
+    if (!byId) {
+      byId = new Map()
+      const views = state.disclosedByPhase[resolvedKey]
+      if (views) {
+        for (const v of views) byId.set(v.claimId, v)
+      }
+      phaseIndexCache.set(resolvedKey, byId)
+    }
+    return byId.get(claimId)
   }
   return state.internalClaims.map(claim => ({
     claim,
-    disclosed: disclosedMap.get(claim.claimId),
+    disclosed: lookup(claim.phaseId, claim.round, claim.claimId),
   }))
+}
+
+export function getForkableEntries(entries: readonly LedgerEntry[]): LedgerEntry[] {
+  const startEntry = entries.find(e => e.event.type === 'run_started')
+  if (!startEntry) return []
+  return entries.filter(e => e.seq >= startEntry.seq)
 }
 
 export function deriveCrystalVaultStats(crystals: readonly KnowledgeCrystal[]): CrystalVaultStats {

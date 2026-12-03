@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Building2, Play, Plus, Shield, SlidersHorizontal } from 'lucide-react'
+import { orgIdParamSchema } from '../../shared/org-protocol.js'
 import type { CreateOrgRequest, OrgRecord, StartOrgRunRequest } from '../../shared/org-protocol.js'
 
 export function CharterStudio({
@@ -14,7 +15,7 @@ export function CharterStudio({
   orgs: OrgRecord[]
   selectedOrgId?: string
   onSelectOrg: (orgId: string) => void
-  onCreateOrg: (req: CreateOrgRequest) => Promise<void>
+  onCreateOrg: (req: CreateOrgRequest) => Promise<boolean>
   onUpdateBudget: (org: OrgRecord, maxUsd: number, enableShadow: boolean) => Promise<void>
   onStartRun: (orgId: string, req: StartOrgRunRequest) => Promise<void>
   busy: boolean
@@ -32,10 +33,19 @@ export function CharterStudio({
   const [blueprint, setBlueprint] = useState<'living_research_institute' | 'living_codebase_guild' | 'persistent_war_room'>('living_research_institute')
   const [newOrgId, setNewOrgId] = useState('')
   const [newOrgName, setNewOrgName] = useState('')
+  const [createError, setCreateError] = useState<string>()
 
   // Budget override editor
   const [editMaxUsd, setEditMaxUsd] = useState<string>(selected ? String(selected.spec.budget.maxUsd) : '2.5')
   const [editShadow, setEditShadow] = useState<boolean>(Boolean(selected?.spec.shadowBaseline?.enabled))
+  const [budgetError, setBudgetError] = useState<string>()
+
+  useEffect(() => {
+    if (!selected) return
+    setEditMaxUsd(String(selected.spec.budget.maxUsd))
+    setEditShadow(Boolean(selected.spec.shadowBaseline?.enabled))
+    setBudgetError(undefined)
+  }, [selected?.id, selected?.orgSpecHash])
 
   return (
     <div className="cie-grid-2">
@@ -49,12 +59,9 @@ export function CharterStudio({
               key={org.id}
               type="button"
               className="cie-crystal-card"
+              aria-pressed={org.id === selected?.id}
               style={{ textAlign: 'left', borderColor: org.id === selected?.id ? 'var(--green)' : undefined }}
-              onClick={() => {
-                onSelectOrg(org.id)
-                setEditMaxUsd(String(org.spec.budget.maxUsd))
-                setEditShadow(Boolean(org.spec.shadowBaseline?.enabled))
-              }}
+              onClick={() => onSelectOrg(org.id)}
             >
               <div className="cie-card-title">
                 <span>{org.spec.name}</span>
@@ -79,25 +86,42 @@ export function CharterStudio({
           </label>
           <label>
             Charter ID (slug)
-            <input value={newOrgId} onChange={e => setNewOrgId(e.target.value)} placeholder="org.my-research-lab" />
+            <input
+              value={newOrgId}
+              onChange={e => {
+                setNewOrgId(e.target.value)
+                setCreateError(undefined)
+              }}
+              placeholder="org.my-research-lab"
+            />
           </label>
           <label>
             Display Name
             <input value={newOrgName} onChange={e => setNewOrgName(e.target.value)} placeholder="My Research Lab" />
           </label>
+          {createError && <small role="alert" style={{ color: '#9c1f29', fontWeight: 600 }}>{createError}</small>}
           <button
             type="button"
-            className="cie-btn primary"
+            className="cie-btn cie-btn-primary"
             disabled={busy || !newOrgId.trim()}
             onClick={() => {
+              const trimmedId = newOrgId.trim()
+              const parsed = orgIdParamSchema.safeParse(trimmedId)
+              if (!parsed.success) {
+                setCreateError('Charter ID must start with a lowercase letter, use only a-z, 0-9, ., _, - (2-80 chars), and avoid reserved IDs or "..".')
+                return
+              }
+              setCreateError(undefined)
               void onCreateOrg({
                 blueprint,
-                id: newOrgId.trim(),
+                id: parsed.data,
                 name: newOrgName.trim() || undefined,
                 enableShadow: true,
-              }).then(() => {
-                setNewOrgId('')
-                setNewOrgName('')
+              }).then(ok => {
+                if (ok) {
+                  setNewOrgId('')
+                  setNewOrgName('')
+                }
               })
             }}
           >
@@ -145,8 +169,12 @@ export function CharterStudio({
                 type="number"
                 step="0.25"
                 min="0.1"
+                max="100000"
                 value={editMaxUsd}
-                onChange={e => setEditMaxUsd(e.target.value)}
+                onChange={e => {
+                  setEditMaxUsd(e.target.value)
+                  setBudgetError(undefined)
+                }}
                 style={{ width: 90, padding: '4px 8px', borderRadius: 6, border: '1px solid var(--border)' }}
               />
             </label>
@@ -160,14 +188,18 @@ export function CharterStudio({
               disabled={busy}
               onClick={() => {
                 const parsedUsd = Number.parseFloat(editMaxUsd)
-                if (Number.isFinite(parsedUsd) && parsedUsd > 0) {
-                  void onUpdateBudget(selected, parsedUsd, editShadow)
+                if (!Number.isFinite(parsedUsd) || parsedUsd <= 0 || parsedUsd > 100_000) {
+                  setBudgetError('Max USD must be between $0.01 and $100,000.')
+                  return
                 }
+                setBudgetError(undefined)
+                void onUpdateBudget(selected, parsedUsd, editShadow)
               }}
             >
               Save Charter
             </button>
           </div>
+          {budgetError && <small role="alert" style={{ color: '#9c1f29', fontWeight: 600 }}>{budgetError}</small>}
 
           <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '4px 0' }} />
           <div className="cie-card-title"><span><Play size={15} /> Launch Chartered Run</span></div>
@@ -192,7 +224,7 @@ export function CharterStudio({
                 Offline Simulated Demo Mode
               </label>
               {simulateDemo && (
-                <select value={demoScenario} onChange={e => setDemoScenario(e.target.value as typeof demoScenario)}>
+                <select aria-label="Demo scenario" value={demoScenario} onChange={e => setDemoScenario(e.target.value as typeof demoScenario)}>
                   <option value="minority_veto">Minority-Truth Veto & Shadow Miss</option>
                   <option value="clean_verify">Clean Cross-Family Verification + Crystal Mint</option>
                   <option value="oracle_tamper">Oracle-Integrity Guard Tamper Alert</option>
@@ -202,7 +234,7 @@ export function CharterStudio({
             </div>
             <button
               type="button"
-              className="cie-btn primary"
+              className="cie-btn cie-btn-primary"
               disabled={busy || !objective.trim() || !artifactRef.trim()}
               onClick={() => {
                 void onStartRun(selected.id, {
@@ -211,7 +243,7 @@ export function CharterStudio({
                   versionPins: { [artifactRef.trim()]: versionPin.trim() || 'sha-head' },
                   simulateDemo,
                   demoScenario: simulateDemo ? demoScenario : undefined,
-                  awaitSettled: true,
+                  awaitSettled: simulateDemo,
                 })
               }}
             >

@@ -12,16 +12,17 @@ export function CrystalVault({
 }: {
   orgs: OrgRecord[]
   crystals: KnowledgeCrystal[]
-  onInvalidate: (orgId: string, req: InvalidateCrystalsRequest) => Promise<void>
+  onInvalidate: (orgIds: string[], req: InvalidateCrystalsRequest) => Promise<{ affectedIds: string[] } | undefined>
   busy: boolean
 }) {
   const [filterOrgId, setFilterOrgId] = useState<string>('all')
   const [artifactKey, setArtifactKey] = useState('repo://research-eval/pipeline.py')
-  const [newHash, setNewHash] = useState('sha256-mutated-' + String(Date.now()).slice(-4))
+  const [newHash, setNewHash] = useState('sha256-mutated-0001')
+  const [feedback, setFeedback] = useState<string>()
 
   const visible = filterOrgId === 'all' ? crystals : crystals.filter(c => c.orgId === filterOrgId)
   const stats = deriveCrystalVaultStats(visible)
-  const targetOrgId = filterOrgId === 'all' ? (orgs[0]?.id ?? '') : filterOrgId
+  const targetOrgIds = filterOrgId === 'all' ? orgs.map(o => o.id) : [filterOrgId]
 
   return (
     <div className="cie-workbench">
@@ -46,22 +47,24 @@ export function CrystalVault({
       <section className="cie-card">
         <div className="cie-card-title">
           <span>Living Evidence Ledger (M_inst Knowledge Crystals)</span>
-          <select value={filterOrgId} onChange={e => setFilterOrgId(e.target.value)}>
+          <select aria-label="Filter crystals by organization" value={filterOrgId} onChange={e => setFilterOrgId(e.target.value)}>
             <option value="all">All Organizations ({crystals.length})</option>
             {orgs.map(o => <option key={o.id} value={o.id}>{o.spec.name}</option>)}
           </select>
         </div>
 
-        {targetOrgId && (
+        {targetOrgIds.length > 0 && (
           <div className="cie-actions" style={{ padding: '10px 12px', background: 'var(--canvas)', borderRadius: 10, border: '1px solid var(--border)' }}>
             <strong style={{ fontSize: '0.84rem' }}>Bit-Level Mutation Pulse:</strong>
             <input
+              aria-label="Artifact reference"
               value={artifactKey}
               onChange={e => setArtifactKey(e.target.value)}
               placeholder="artifact path/ref"
               style={{ padding: '5px 8px', borderRadius: 6, border: '1px solid var(--border)' }}
             />
             <input
+              aria-label="Observed artifact SHA"
               value={newHash}
               onChange={e => setNewHash(e.target.value)}
               placeholder="observed SHA"
@@ -71,12 +74,24 @@ export function CrystalVault({
               type="button"
               className="cie-btn warn"
               disabled={busy || !artifactKey.trim() || !newHash.trim()}
-              onClick={() => void onInvalidate(targetOrgId, { currentHashes: { [artifactKey.trim()]: newHash.trim() } })}
+              onClick={() => {
+                setFeedback(undefined)
+                void onInvalidate(targetOrgIds, { currentHashes: { [artifactKey.trim()]: newHash.trim() } }).then(res => {
+                  if (!res) return
+                  const count = res.affectedIds.length
+                  setFeedback(
+                    count > 0
+                      ? `Hash drift detected across ${targetOrgIds.length} organization(s): ${count} crystal(s) amber-cracked.`
+                      : `Checked ${targetOrgIds.length} organization(s): no crystals drifted for "${artifactKey.trim()}".`,
+                  )
+                })
+              }}
             >
               <AlertTriangle size={14} /> Check Hash Drift
             </button>
           </div>
         )}
+        {feedback && <p className="callout" role="status">{feedback}</p>}
 
         <div className="cie-list">
           {visible.length === 0 && (
@@ -95,7 +110,12 @@ export function CrystalVault({
                       type="button"
                       className="cie-btn"
                       disabled={busy}
-                      onClick={() => void onInvalidate(c.orgId, { crystalId: c.id, tombstoneReason: 'Manually tombstoned by operator.' })}
+                      onClick={() => {
+                        setFeedback(undefined)
+                        void onInvalidate([c.orgId], { crystalId: c.id, tombstoneReason: 'Manually tombstoned by operator.' }).then(res => {
+                          if (res) setFeedback(`Tombstoned crystal ${c.id}.`)
+                        })
+                      }}
                     >
                       <Trash2 size={13} /> Tombstone
                     </button>

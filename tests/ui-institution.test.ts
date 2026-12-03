@@ -5,21 +5,28 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import {
   createInitialOrgState,
   createLivingResearchInstituteCharter,
+  eventsToObservation,
   mintCrystal,
   reduceOrg,
   sha256Hex,
 } from '../src/kernel/index.js'
-import type { EvidenceReceipt, InferenceReceipt, InternalClaimRecord } from '../src/kernel/index.js'
+import type { EvidenceReceipt, InferenceReceipt, InternalClaimRecord, LedgerEntry } from '../src/kernel/index.js'
+import { orgBridgeCommandSchema } from '../src/shared/org-protocol.js'
 import { CharterStudio } from '../src/ui/institution/CharterStudio.js'
 import { CrystalVault } from '../src/ui/institution/CrystalVault.js'
 import { DeltaOrgHud } from '../src/ui/institution/DeltaOrgHud.js'
 import { GovernanceConsole } from '../src/ui/institution/GovernanceConsole.js'
+import { InstitutionObservatory } from '../src/ui/institution/InstitutionObservatory.js'
 import { ProvenanceDag } from '../src/ui/institution/ProvenanceDag.js'
+import { SuiteWorkbench } from '../src/ui/institution/SuiteWorkbench.js'
 import {
   activeMinorityLifelines,
   deriveCrystalVaultStats,
   deriveDecorrelationSummary,
   deriveQuarantineStatus,
+  EMPTY_ORG_SNAPSHOT,
+  formatForkPointLabel,
+  getForkableEntries,
   pairClaimsWithDisclosedViews,
 } from '../src/ui/institution/view-models.js'
 
@@ -62,7 +69,7 @@ function makeClaim(id: string, phaseId: string, agentId: string, family: Interna
   }
 }
 
-test('Stage 5 UI view-models and React SSR render all 6 Collective Intelligence Observatory instruments cleanly', () => {
+test('Stage 5 UI view-models and React SSR render all Collective Intelligence Observatory instruments cleanly', () => {
   const { spec, orgSpecHash } = createLivingResearchInstituteCharter({ enableShadow: true })
   const secret = 'ui-test-secret'
   let state = createInitialOrgState({
@@ -75,6 +82,14 @@ test('Stage 5 UI view-models and React SSR render all 6 Collective Intelligence 
     versionPins: { 'repo://eval': 'sha-v1' },
     startedAt: 1_000,
   })
+
+  // Queued state -> not active, awaits start
+  const queuedQ = deriveQuarantineStatus(state)
+  assert.equal(queuedQ.active, false)
+  assert.match(queuedQ.label, /Awaiting run start/)
+
+  // 0-claim decorrelation must be 0.00
+  assert.equal(deriveDecorrelationSummary(state).effectiveIndependentVotes, 0)
 
   // Round 1 active -> Quarantine Curtain MUST be active!
   let step = reduceOrg(state, { type: 'run_started', at: 1_000, objective: state.objective, artifactRef: state.artifactRef, versionPins: state.versionPins }, secret)
@@ -138,18 +153,60 @@ test('Stage 5 UI view-models and React SSR render all 6 Collective Intelligence 
   // Real React SSR rendering checks for every Suite UI component
   const hudHtml = renderToStaticMarkup(createElement(DeltaOrgHud, { state }))
   assert.match(hudHtml, /Decorrelation Prism \(n_eff\)/)
+  assert.match(hudHtml, /aria-label="Compute budget usage"/)
   assert.match(hudHtml, /anthropic/)
   assert.match(hudHtml, /google/)
+
+  // Canceled run without shadow shows "Not completed" instead of "Racing…"
+  const canceledState = { ...state, status: 'canceled' as const, shadowComparison: undefined }
+  const canceledHudHtml = renderToStaticMarkup(createElement(DeltaOrgHud, { state: canceledState }))
+  assert.match(canceledHudHtml, /Not completed/)
+  assert.doesNotMatch(canceledHudHtml, /Racing…/)
+  assert.match(deriveQuarantineStatus(canceledState).label, /Run terminated/)
 
   const provHtml = renderToStaticMarkup(createElement(ProvenanceDag, { state }))
   assert.match(provHtml, /Raw ↔ Peer X-Ray/)
   assert.match(provHtml, /Identity Scrubbed/)
   assert.match(provHtml, /ev-repro/)
 
+  // Tampered ledger with valid HMAC must render CRIMSON Integrity Warning badge
+  const certState = {
+    ...state,
+    certificate: {
+      runId: state.runId,
+      orgId: state.orgId,
+      orgSpecHash,
+      verdict: 'verified' as const,
+      summary: 'Verified',
+      artifactRef: state.artifactRef,
+      versionPins: state.versionPins,
+      claimIds: ['c1'],
+      evidenceReceiptIds: ['ev-pass'],
+      distinctModelFamilies: ['anthropic' as const],
+      effectiveIndependentVotes: 1,
+      unresolvedMinorityReports: [],
+      totalUsage: state.usage,
+      issuedAt: 2000,
+      expiresAt: 100_000,
+      signingKeyId: 'key-1',
+      signature: 'deadbeef'.repeat(8),
+    },
+  }
+  const tamperedProvHtml = renderToStaticMarkup(createElement(ProvenanceDag, {
+    state: certState,
+    certificateCheck: {
+      certificate: certState.certificate,
+      signatureValid: true,
+      ledgerValid: false,
+      ledgerEntryCount: 5,
+    },
+  }))
+  assert.match(tamperedProvHtml, /cie-badge crimson[^>]*>Integrity Warning/)
+
   const vaultHtml = renderToStaticMarkup(createElement(CrystalVault, {
     orgs: [{ id: spec.id, spec, orgSpecHash, createdAt: 1000, updatedAt: 1000 }],
     crystals: [crackedCrystal],
-    onInvalidate: async () => undefined,
+    onInvalidate: async () => ({ affectedIds: [] }),
     busy: false,
   }))
   assert.match(vaultHtml, /AMBER CRACKED/)
@@ -168,15 +225,123 @@ test('Stage 5 UI view-models and React SSR render all 6 Collective Intelligence 
   assert.match(govHtml, /Uphold Minority/)
   assert.match(govHtml, /Live Chaos Drill Harness/)
 
+  // Oracle tamper docket renders "Reject Artifact" instead of "Uphold Minority"
+  const oracleDocketGovHtml = renderToStaticMarkup(createElement(GovernanceConsole, {
+    openDockets: [{
+      id: 'docket-oracle-1',
+      runId: state.runId,
+      createdAt: 1500,
+      reason: 'oracle_integrity_alert',
+      summary: 'Test harness mutated during execution',
+      evidenceReceiptIds: ['ev-repro'],
+      status: 'open',
+      orgId: spec.id,
+      orgName: spec.name,
+    }],
+    precedents: [],
+    onResolveDocket: async () => undefined,
+    onInjectChaos: async () => undefined,
+    onForkRun: async () => undefined,
+    busy: false,
+  }))
+  assert.match(oracleDocketGovHtml, /Reject Artifact/)
+  assert.doesNotMatch(oracleDocketGovHtml, /Uphold Minority/)
+
   const studioHtml = renderToStaticMarkup(createElement(CharterStudio, {
     orgs: [{ id: spec.id, spec, orgSpecHash, createdAt: 1000, updatedAt: 1000 }],
     selectedOrgId: spec.id,
     onSelectOrg: () => undefined,
-    onCreateOrg: async () => undefined,
+    onCreateOrg: async () => true,
     onUpdateBudget: async () => undefined,
     onStartRun: async () => undefined,
     busy: false,
   }))
   assert.match(studioHtml, /Living Research Institute/)
   assert.match(studioHtml, /Launch Chartered Run/)
+
+  // InstitutionObservatory SSR with WAI-ARIA tablist/tab/tabpanel & Observation projection
+  const obs = eventsToObservation([], spec, { runId: state.runId, live: true, title: spec.name })
+  const obsHtml = renderToStaticMarkup(createElement(InstitutionObservatory, {
+    detail: { state, entries: [], ledgerValid: true, executionMode: 'simulated_demo' },
+    observation: obs,
+    snapshot: { ...EMPTY_ORG_SNAPSHOT, openDockets: state.dockets.map(d => ({ ...d, orgId: spec.id, orgName: spec.name })) },
+    onResolveDocket: async () => undefined,
+    onCancelRun: async () => undefined,
+    onInjectChaos: async () => undefined,
+    onForkRun: async () => undefined,
+    busy: false,
+  }))
+  assert.match(obsHtml, /role="tablist"/)
+  assert.match(obsHtml, /role="tab"/)
+  assert.match(obsHtml, /role="tabpanel"/)
+  assert.match(obsHtml, /Minority-Truth Lifeline Active:/)
+
+  // SuiteWorkbench SSR (verifies no CSS/Node bundler incompatibilities)
+  const wbHtml = renderToStaticMarkup(createElement(SuiteWorkbench, {}))
+  assert.match(wbHtml, /<h2>Collective Intelligence Suite<\/h2>/)
+  assert.match(wbHtml, /Running in static browser preview/)
+})
+
+test('Stage 5 fork point helpers filter pre-run_started entries and format labels accurately', () => {
+  const entries: LedgerEntry[] = [
+    {
+      seq: 1,
+      runId: 'run-1',
+      at: 100,
+      prevHash: 'GENESIS',
+      entryHash: 'h1',
+      event: { type: 'evidence_recorded', at: 100, receipt: { id: 'ev-0', kind: 'data_check', artifactRef: 'a', versionPin: 'v1', commandOrUri: 'check', passed: true, structuredSummary: {}, rawOutputHash: 'aa', executedInSandbox: true, capturedAt: 100 } },
+    },
+    {
+      seq: 2,
+      runId: 'run-1',
+      at: 200,
+      prevHash: 'h1',
+      entryHash: 'h2',
+      event: { type: 'run_started', at: 200, objective: 'obj', artifactRef: 'repo://a', versionPins: {} },
+    },
+    {
+      seq: 3,
+      runId: 'run-1',
+      at: 300,
+      prevHash: 'h2',
+      entryHash: 'h3',
+      event: { type: 'barrier_revealed', at: 300, phaseId: 'round1', round: 1, disclosedCount: 2, distinctFamilies: ['anthropic', 'openai'] },
+    },
+  ]
+
+  const forkable = getForkableEntries(entries)
+  assert.deepEqual(forkable.map(e => e.seq), [2, 3])
+  assert.match(formatForkPointLabel(entries[0]), /seq #1 · evidence \(data_check: PASS\)/)
+  assert.match(formatForkPointLabel(entries[1]), /seq #2 · run_started \(repo:\/\/a\)/)
+  assert.match(formatForkPointLabel(entries[2]), /seq #3 · barrier_revealed \(round1\)/)
+})
+
+test('Stage 5 orgBridgeCommandSchema validates all 12 IPC commands and rejects malformed or reserved inputs', () => {
+  const { spec } = createLivingResearchInstituteCharter()
+
+  const validCommands = [
+    { type: 'snapshot' },
+    { type: 'createOrg', payload: { blueprint: 'living_research_institute', id: 'org.custom-lab', enableShadow: true } },
+    { type: 'updateCharter', orgId: 'org.custom-lab', payload: { spec } },
+    { type: 'startRun', orgId: 'org.custom-lab', payload: { objective: 'Audit', artifactRef: 'repo://a', versionPins: { 'repo://a': 'v1' }, simulateDemo: true } },
+    { type: 'getRun', runId: 'run-abc123' },
+    { type: 'getObservation', runId: 'run-abc123' },
+    { type: 'getCertificate', runId: 'run-abc123' },
+    { type: 'resolveDocket', runId: 'run-abc123', docketId: 'docket-1', payload: { ruling: 'reject_artifact', rationale: 'Tampered' } },
+    { type: 'cancelRun', runId: 'run-abc123', payload: { reason: 'Stopped' } },
+    { type: 'injectChaos', runId: 'run-abc123', payload: { roleId: 'analyst-alpha', faultKind: 'timeout', detail: 'drill' } },
+    { type: 'forkRun', runId: 'run-abc123', payload: { uptoSeq: 2, simulateDemo: true } },
+    { type: 'invalidateCrystals', orgId: 'org.custom-lab', payload: { currentHashes: { 'repo://a': 'sha-new' } } },
+  ]
+  for (const cmd of validCommands) {
+    assert.ok(orgBridgeCommandSchema.safeParse(cmd).success, `Expected valid command: ${cmd.type}`)
+  }
+
+  // Negative cases: reserved IDs, path traversal, unknown fields, bad command type
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'runs', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'snapshot', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'getRun', runId: '../escape' }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'snapshot', extraField: true }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'unknownCommand' }).success, false)
 })

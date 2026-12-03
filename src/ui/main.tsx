@@ -43,6 +43,7 @@ import '@fontsource-variable/plus-jakarta-sans'
 import '@fontsource-variable/jetbrains-mono'
 import './styles.css'
 import './workbench.css'
+import './institution/institution.css'
 
 declare global { interface Window { omnicog?: DesktopBridge } }
 

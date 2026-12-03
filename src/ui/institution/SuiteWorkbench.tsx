@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Building2, Database, Eye, Gavel, RefreshCw } from 'lucide-react'
 import type { Observation } from '../../shared/observation.js'
 import type {
@@ -21,7 +21,6 @@ import { CrystalVault } from './CrystalVault.js'
 import { GovernanceConsole } from './GovernanceConsole.js'
 import { InstitutionObservatory } from './InstitutionObservatory.js'
 import { EMPTY_ORG_SNAPSHOT } from './view-models.js'
-import './institution.css'
 
 type SuiteSection = 'observatory' | 'charters' | 'crystals' | 'governance'
 
@@ -36,6 +35,18 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
+  const selectedRunIdRef = useRef<string | undefined>(undefined)
+  const snapshotSeqRef = useRef(0)
+  const detailSeqRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
   const invokeOrg = useCallback(async <T,>(cmd: OrgBridgeCommand): Promise<T> => {
     if (!desktop?.orgs) {
       throw new Error('Institutional control plane requires the Omnicog desktop daemon.')
@@ -45,36 +56,54 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
 
   const loadRunDetails = useCallback(async (runId: string) => {
     if (!desktop?.orgs) return
+    const seq = ++detailSeqRef.current
     const [detail, obs] = await Promise.all([
       invokeOrg<OrgRunDetail>({ type: 'getRun', runId }),
       invokeOrg<Observation>({ type: 'getObservation', runId }),
     ])
+    if (!mountedRef.current || seq !== detailSeqRef.current) return
     setRunDetail(detail)
     setObservation(obs)
     if (detail.state.certificate) {
       const cert = await invokeOrg<OrgCertificateVerification>({ type: 'getCertificate', runId }).catch(() => undefined)
+      if (!mountedRef.current || seq !== detailSeqRef.current) return
       setCertCheck(cert)
     } else {
       setCertCheck(undefined)
     }
   }, [desktop, invokeOrg])
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (preferredRunId?: string) => {
     if (!desktop?.orgs) return
+    const seq = ++snapshotSeqRef.current
     try {
       const snap = await invokeOrg<OrgSnapshot>({ type: 'snapshot' })
+      if (!mountedRef.current || seq !== snapshotSeqRef.current) return
       setSnapshot(snap)
-      setSelectedOrgId(cur => cur ?? snap.orgs[0]?.id)
-      const activeId = selectedRunId ?? snap.runs[0]?.runId
+      setSelectedOrgId(cur => (cur && snap.orgs.some(o => o.id === cur)) ? cur : snap.orgs[0]?.id)
+      const currentRun = selectedRunIdRef.current
+      const activeId = preferredRunId
+        ?? (currentRun && snap.runs.some(r => r.runId === currentRun) ? currentRun : snap.runs[0]?.runId)
       if (activeId) {
+        selectedRunIdRef.current = activeId
         setSelectedRunId(activeId)
         await loadRunDetails(activeId)
+      } else {
+        selectedRunIdRef.current = undefined
+        setSelectedRunId(undefined)
+        setRunDetail(undefined)
+        setObservation(undefined)
+        setCertCheck(undefined)
       }
-      setError(undefined)
+      if (mountedRef.current && seq === snapshotSeqRef.current) {
+        setError(undefined)
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load institutional state.')
+      if (mountedRef.current && seq === snapshotSeqRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load institutional state.')
+      }
     }
-  }, [desktop, invokeOrg, loadRunDetails, selectedRunId])
+  }, [desktop, invokeOrg, loadRunDetails])
 
   useEffect(() => {
     void refresh()
@@ -82,101 +111,171 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
     return desktop.watchState(() => { void refresh() })
   }, [desktop, refresh])
 
-  const withBusy = async (fn: () => Promise<void>) => {
+  const withBusy = async <T,>(
+    fn: () => Promise<T>,
+    getPreferredRunId?: (result: T) => string | undefined,
+  ): Promise<{ ok: true; value: T } | { ok: false }> => {
     setBusy(true)
     setError(undefined)
     try {
-      await fn()
-      await refresh()
+      const value = await fn()
+      const preferredRunId = getPreferredRunId?.(value)
+      await refresh(preferredRunId)
+      return { ok: true, value }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Institutional operation failed.')
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Institutional operation failed.')
+      }
+      return { ok: false }
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
 
-  const handleCreateOrg = (req: CreateOrgRequest) => withBusy(async () => {
-    const created = await invokeOrg<OrgRecord>({ type: 'createOrg', payload: req })
-    setSelectedOrgId(created.id)
-  })
+  const handleCreateOrg = async (req: CreateOrgRequest): Promise<boolean> => {
+    const res = await withBusy(async () => {
+      const created = await invokeOrg<OrgRecord>({ type: 'createOrg', payload: req })
+      setSelectedOrgId(created.id)
+      return created
+    })
+    return res.ok
+  }
 
-  const handleUpdateBudget = (org: OrgRecord, maxUsd: number, enableShadow: boolean) => withBusy(async () => {
-    const nextSpec = {
-      ...org.spec,
-      budget: { ...org.spec.budget, maxUsd },
-      shadowBaseline: org.spec.shadowBaseline
-        ? { ...org.spec.shadowBaseline, enabled: enableShadow }
-        : enableShadow
-          ? {
-              enabled: true,
-              strategy: 'single_extended' as const,
-              family: org.spec.roles[0]?.family ?? 'anthropic',
-              providerId: org.spec.roles[0]?.providerId ?? 'anthropic-primary',
-              model: org.spec.roles[0]?.model ?? 'claude-sonnet-4-5',
-              toolParity: 'strict_identical' as const,
-              budgetMatch: 'live_matched_usd' as const,
-            }
-          : undefined,
-    }
-    await invokeOrg({ type: 'updateCharter', orgId: org.id, payload: { spec: nextSpec } })
-  })
+  const handleUpdateBudget = async (org: OrgRecord, maxUsd: number, enableShadow: boolean): Promise<void> => {
+    await withBusy(async () => {
+      const nextSpec = {
+        ...org.spec,
+        budget: { ...org.spec.budget, maxUsd },
+        shadowBaseline: org.spec.shadowBaseline
+          ? { ...org.spec.shadowBaseline, enabled: enableShadow }
+          : enableShadow
+            ? {
+                enabled: true,
+                strategy: 'single_extended' as const,
+                family: org.spec.roles[0]?.family ?? 'anthropic',
+                providerId: org.spec.roles[0]?.providerId ?? 'anthropic-primary',
+                model: org.spec.roles[0]?.model ?? 'claude-sonnet-4-5',
+                toolParity: 'strict_identical' as const,
+                budgetMatch: 'live_matched_usd' as const,
+              }
+            : undefined,
+      }
+      await invokeOrg({ type: 'updateCharter', orgId: org.id, payload: { spec: nextSpec } })
+    })
+  }
 
-  const handleStartRun = (orgId: string, req: StartOrgRunRequest) => withBusy(async () => {
-    const summary = await invokeOrg<OrgRunSummary>({ type: 'startRun', orgId, payload: req })
-    setSelectedRunId(summary.runId)
-    await loadRunDetails(summary.runId)
-    setSection('observatory')
-  })
+  const handleStartRun = async (orgId: string, req: StartOrgRunRequest): Promise<void> => {
+    await withBusy(
+      async () => {
+        const summary = await invokeOrg<OrgRunSummary>({ type: 'startRun', orgId, payload: req })
+        selectedRunIdRef.current = summary.runId
+        setSelectedRunId(summary.runId)
+        setSection('observatory')
+        return summary
+      },
+      summary => summary.runId,
+    )
+  }
 
-  const handleResolveDocket = (runId: string, docketId: string, req: ResolveDocketRequest) => withBusy(async () => {
-    await invokeOrg({ type: 'resolveDocket', runId, docketId, payload: req })
-    await loadRunDetails(runId)
-  })
+  const handleResolveDocket = async (runId: string, docketId: string, req: ResolveDocketRequest): Promise<void> => {
+    await withBusy(
+      async () => {
+        await invokeOrg({ type: 'resolveDocket', runId, docketId, payload: req })
+      },
+      () => runId,
+    )
+  }
 
-  const handleCancelRun = (runId: string) => withBusy(async () => {
-    await invokeOrg({ type: 'cancelRun', runId, payload: { reason: 'Canceled from Observatory UI' } })
-    await loadRunDetails(runId)
-  })
+  const handleCancelRun = async (runId: string): Promise<void> => {
+    await withBusy(
+      async () => {
+        await invokeOrg({ type: 'cancelRun', runId, payload: { reason: 'Canceled from Observatory UI' } })
+      },
+      () => runId,
+    )
+  }
 
-  const handleInjectChaos = (runId: string, req: InjectChaosRequest) => withBusy(async () => {
-    await invokeOrg({ type: 'injectChaos', runId, payload: req })
-  })
+  const handleInjectChaos = async (runId: string, req: InjectChaosRequest): Promise<void> => {
+    await withBusy(
+      async () => {
+        await invokeOrg({ type: 'injectChaos', runId, payload: req })
+      },
+      () => runId,
+    )
+  }
 
-  const handleForkRun = (runId: string, req: ForkOrgRunRequest) => withBusy(async () => {
-    const forked = await invokeOrg<OrgRunSummary>({ type: 'forkRun', runId, payload: req })
-    setSelectedRunId(forked.runId)
-    await loadRunDetails(forked.runId)
-    setSection('observatory')
-  })
+  const handleForkRun = async (runId: string, req: ForkOrgRunRequest): Promise<void> => {
+    await withBusy(
+      async () => {
+        const forked = await invokeOrg<OrgRunSummary>({ type: 'forkRun', runId, payload: req })
+        selectedRunIdRef.current = forked.runId
+        setSelectedRunId(forked.runId)
+        setSection('observatory')
+        return forked
+      },
+      forked => forked.runId,
+    )
+  }
 
-  const handleInvalidateCrystals = (orgId: string, req: InvalidateCrystalsRequest) => withBusy(async () => {
-    await invokeOrg({ type: 'invalidateCrystals', orgId, payload: req })
-  })
+  const handleInvalidateCrystals = async (
+    orgIds: string[],
+    req: InvalidateCrystalsRequest,
+  ): Promise<{ affectedIds: string[] } | undefined> => {
+    const res = await withBusy(async () => {
+      const affectedIds: string[] = []
+      for (const orgId of orgIds) {
+        const out = await invokeOrg<{ affectedIds: string[] }>({ type: 'invalidateCrystals', orgId, payload: req })
+        affectedIds.push(...out.affectedIds)
+      }
+      return { affectedIds }
+    })
+    return res.ok ? res.value : undefined
+  }
 
   return (
     <div className="cie-workbench">
       <header className="cie-header">
         <div>
-          <h1>Collective Intelligence Suite</h1>
+          <h2>Collective Intelligence Suite</h2>
           <small className="muted">Artificial Institutions · Cognitive Observatory · Living Evidence Ledger · Executive Governance</small>
         </div>
-        <div className="cie-subnav">
-          <button type="button" className={'cie-tab' + (section === 'observatory' ? ' active' : '')} onClick={() => setSection('observatory')}>
+        <nav className="cie-subnav" aria-label="Collective Intelligence sections">
+          <button
+            type="button"
+            className={'cie-tab' + (section === 'observatory' ? ' active' : '')}
+            aria-current={section === 'observatory' ? 'page' : undefined}
+            onClick={() => setSection('observatory')}
+          >
             <Eye size={15} /> Observatory
           </button>
-          <button type="button" className={'cie-tab' + (section === 'charters' ? ' active' : '')} onClick={() => setSection('charters')}>
+          <button
+            type="button"
+            className={'cie-tab' + (section === 'charters' ? ' active' : '')}
+            aria-current={section === 'charters' ? 'page' : undefined}
+            onClick={() => setSection('charters')}
+          >
             <Building2 size={15} /> Charters ({snapshot.orgs.length})
           </button>
-          <button type="button" className={'cie-tab' + (section === 'crystals' ? ' active' : '')} onClick={() => setSection('crystals')}>
+          <button
+            type="button"
+            className={'cie-tab' + (section === 'crystals' ? ' active' : '')}
+            aria-current={section === 'crystals' ? 'page' : undefined}
+            onClick={() => setSection('crystals')}
+          >
             <Database size={15} /> Crystal Vault ({snapshot.crystals.length})
           </button>
-          <button type="button" className={'cie-tab' + (section === 'governance' ? ' active' : '')} onClick={() => setSection('governance')}>
+          <button
+            type="button"
+            className={'cie-tab' + (section === 'governance' ? ' active' : '')}
+            aria-current={section === 'governance' ? 'page' : undefined}
+            onClick={() => setSection('governance')}
+          >
             <Gavel size={15} /> Governance ({snapshot.openDockets.length})
           </button>
           <button type="button" className="cie-btn" disabled={busy || !desktop?.orgs} onClick={() => void refresh()}>
             <RefreshCw size={14} /> Refresh
           </button>
-        </div>
+        </nav>
       </header>
 
       {!desktop?.orgs && (
@@ -190,11 +289,17 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
         <div className="cie-actions" style={{ padding: '8px 12px', background: 'var(--surface)', borderRadius: 10, border: '1px solid var(--border)' }}>
           <strong style={{ fontSize: '0.84rem' }}>Run Selector:</strong>
           <select
+            aria-label="Run selector"
             value={selectedRunId ?? ''}
             onChange={e => {
               const id = e.target.value
+              selectedRunIdRef.current = id
               setSelectedRunId(id)
-              void loadRunDetails(id)
+              void loadRunDetails(id).catch(err => {
+                if (mountedRef.current) {
+                  setError(err instanceof Error ? err.message : 'Failed to load run details.')
+                }
+              })
             }}
           >
             {snapshot.runs.map(r => (
@@ -209,6 +314,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
       {section === 'observatory' && (
         runDetail ? (
           <InstitutionObservatory
+            key={runDetail.state.runId}
             detail={runDetail}
             observation={observation}
             certificateCheck={certCheck}
@@ -249,6 +355,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
 
       {section === 'governance' && (
         <GovernanceConsole
+          key={runDetail?.state.runId ?? 'no-run'}
           openDockets={snapshot.openDockets}
           precedents={snapshot.precedents}
           activeRunDetail={runDetail}

@@ -16,10 +16,11 @@
   border-radius: 14px;
 }
 
-.cie-header h1 {
+.cie-header h2 {
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  margin: 0;
 }
 
 .cie-subnav {
@@ -65,13 +66,13 @@
 
 .cie-grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 14px;
 }
 
 .cie-grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: 12px;
 }
 
@@ -83,6 +84,7 @@
   display: grid;
   gap: 12px;
   align-content: start;
+  min-width: 0;
 }
 
 .cie-card-title {
@@ -137,18 +139,23 @@
   font-weight: 600;
 }
 
-.cie-map-stage {
-  position: relative;
-  height: 360px;
+.cie-map-frame {
   border-radius: 12px;
   overflow: hidden;
   border: 1px solid var(--border);
+  background: var(--canvas);
+}
+
+.cie-map-stage {
+  position: relative;
+  height: 360px;
+  overflow: hidden;
   background: #141f1a;
 }
 
 .cie-hud-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 10px;
 }
 
@@ -159,6 +166,7 @@
   padding: 11px 13px;
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 
 .cie-metric-label {
@@ -190,12 +198,16 @@
 
 .cie-xray-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 10px;
   padding: 12px;
   border-radius: 10px;
   background: var(--canvas);
   border: 1px solid var(--border);
+}
+
+.cie-xray-row > div {
+  min-width: 0;
 }
 
 .cie-crystal-card {
@@ -205,6 +217,7 @@
   background: var(--canvas);
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 
 .cie-crystal-card.amber_cracked {
@@ -259,13 +272,15 @@
   color: var(--ink);
 }
 
-.cie-btn.primary { background: var(--green); color: #fff; }
+.cie-btn.cie-btn-primary { background: var(--green); color: #fff; }
 .cie-btn.danger { background: #b52432; color: #fff; }
 .cie-btn.warn { background: #b8670a; color: #fff; }
 
 .cie-mono {
   font-family: var(--mono);
   font-size: 0.8rem;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .cie-list {

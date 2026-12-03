@@ -7,6 +7,7 @@ import { isAbsolute, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { app, BrowserWindow, ipcMain, dialog, protocol, shell } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
+import { ZodError } from 'zod'
 import { commandSchema, providerCatalogKeySchema, providerRouteSchema, providerSchema, savedProviderCommandSchema } from '../shared/protocol.js'
 import type { BrowserCommand, Provider, ProviderModel, ProviderRoute, Result, SavedProviderResult, Snapshot } from '../shared/protocol.js'
 import { call, dataDirectory } from '../daemon/transport.js'
@@ -451,21 +452,30 @@ if (process.argv.includes('--omnicog-mcp')) {
     fromApp(event)
     return daemon<{ connection?: AgUiConnection }>('/ag-ui-connection', agUiCommandSchema.parse(value))
   })
+  const ORG_EXECUTION_TIMEOUT_MS = 660_000
   ipcMain.handle('omnicog:orgs', (event, value: unknown) => {
     fromApp(event)
-    const cmd = orgBridgeCommandSchema.parse(value)
+    let cmd
+    try {
+      cmd = orgBridgeCommandSchema.parse(value)
+    } catch (cause) {
+      if (cause instanceof ZodError) {
+        throw new Error(cause.issues.map(issue => issue.message).join(' '))
+      }
+      throw cause
+    }
     switch (cmd.type) {
       case 'snapshot': return daemon('/orgs/snapshot')
       case 'createOrg': return daemon('/orgs', cmd.payload)
       case 'updateCharter': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/charter', cmd.payload)
-      case 'startRun': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/runs', cmd.payload)
+      case 'startRun': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/runs', cmd.payload, ORG_EXECUTION_TIMEOUT_MS)
       case 'getRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId))
       case 'getObservation': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/observation')
       case 'getCertificate': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/certificate')
-      case 'resolveDocket': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/docket/' + encodeURIComponent(cmd.docketId) + '/resolve', cmd.payload)
+      case 'resolveDocket': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/docket/' + encodeURIComponent(cmd.docketId) + '/resolve', cmd.payload, ORG_EXECUTION_TIMEOUT_MS)
       case 'cancelRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/cancel', cmd.payload)
       case 'injectChaos': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/chaos', cmd.payload)
-      case 'forkRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/fork', cmd.payload)
+      case 'forkRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/fork', cmd.payload, ORG_EXECUTION_TIMEOUT_MS)
       case 'invalidateCrystals': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/crystals/invalidate', cmd.payload)
     }
   })

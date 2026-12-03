@@ -76,14 +76,16 @@ export function InstitutionObservatory({
         </div>
       </div>
 
-      {lifelines.length > 0 && (
-        <div className="cie-lifeline-banner" role="alert">
+      {lifelines.map(lifeline => (
+        <div key={lifeline.id} className="cie-lifeline-banner" role="alert">
           <span>
-            <AlertOctagon size={16} /> <strong>Minority-Truth Lifeline Active:</strong> {lifelines[0].summary}
+            <AlertOctagon size={16} />{' '}
+            <strong>{lifeline.status === 'open' ? 'Minority-Truth Lifeline Active:' : 'Minority-Truth Lifeline Upheld:'}</strong>{' '}
+            {lifeline.summary}
           </span>
-          <span className="cie-badge crimson">{lifelines[0].status.replace(/_/g, ' ')}</span>
+          <span className="cie-badge crimson">{lifeline.status.replace(/_/g, ' ')}</span>
         </div>
-      )}
+      ))}
 
       <DeltaOrgHud state={detail.state} />
 
@@ -95,58 +97,89 @@ export function InstitutionObservatory({
               {detail.parentRunId ? `Forked from ${detail.parentRunId} @ seq #${detail.forkedFromSeq}` : detail.state.runId}
             </small>
           </div>
-          <div className="cie-map-stage">
-            <Suspense fallback={<p className="map-empty">Loading 3D Cognitive Observatory…</p>}>
-              <SwarmMap
-                roster={displayedObs.agents}
-                visible={displayedObs.agents}
-                messages={displayedObs.messages}
-                selected={selectedAgent}
-                onSelect={setSelectedAgent}
+          <div className="cie-map-frame">
+            <div className="cie-map-stage">
+              <Suspense fallback={<p className="map-empty">Loading 3D Cognitive Observatory…</p>}>
+                <SwarmMap
+                  roster={displayedObs.agents}
+                  visible={displayedObs.agents}
+                  messages={displayedObs.messages}
+                  selected={selectedAgent}
+                  onSelect={setSelectedAgent}
+                />
+              </Suspense>
+            </div>
+            {activity && (
+              <ReplayTransport
+                activity={activity}
+                position={{ cursor: replayCursor, seek: setReplayCursor }}
+                live={displayedObs.live}
+                compact
               />
-            </Suspense>
+            )}
           </div>
-          {activity && (
-            <ReplayTransport
-              activity={activity}
-              position={{ cursor: replayCursor, seek: setReplayCursor }}
-              live={displayedObs.live}
-              compact
-            />
-          )}
         </section>
       )}
 
-      <div className="cie-subnav" role="tablist">
-        <button type="button" className={'cie-tab' + (subTab === 'provenance' ? ' active' : '')} onClick={() => setSubTab('provenance')}>
+      <div className="cie-subnav" role="tablist" aria-label="Observatory inspection views">
+        <button
+          id="cie-tab-provenance"
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'provenance'}
+          aria-controls="cie-panel-provenance"
+          className={'cie-tab' + (subTab === 'provenance' ? ' active' : '')}
+          onClick={() => setSubTab('provenance')}
+        >
           Raw ↔ Peer X-Ray & Receipts
         </button>
-        <button type="button" className={'cie-tab' + (subTab === 'governance' ? ' active' : '')} onClick={() => setSubTab('governance')}>
+        <button
+          id="cie-tab-governance"
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'governance'}
+          aria-controls="cie-panel-governance"
+          className={'cie-tab' + (subTab === 'governance' ? ' active' : '')}
+          onClick={() => setSubTab('governance')}
+        >
           Adjudication, Forking & Chaos ({runOpenDockets.length})
         </button>
-        <button type="button" className={'cie-tab' + (subTab === 'ledger' ? ' active' : '')} onClick={() => setSubTab('ledger')}>
+        <button
+          id="cie-tab-ledger"
+          type="button"
+          role="tab"
+          aria-selected={subTab === 'ledger'}
+          aria-controls="cie-panel-ledger"
+          className={'cie-tab' + (subTab === 'ledger' ? ' active' : '')}
+          onClick={() => setSubTab('ledger')}
+        >
           Hash-Chained Ledger ({detail.entries.length})
         </button>
       </div>
 
       {subTab === 'provenance' && (
-        <ProvenanceDag state={detail.state} certificateCheck={certificateCheck} />
+        <div id="cie-panel-provenance" role="tabpanel" aria-labelledby="cie-tab-provenance">
+          <ProvenanceDag state={detail.state} certificateCheck={certificateCheck} />
+        </div>
       )}
 
       {subTab === 'governance' && (
-        <GovernanceConsole
-          openDockets={runOpenDockets}
-          precedents={detail.state.precedents}
-          activeRunDetail={detail}
-          onResolveDocket={onResolveDocket}
-          onInjectChaos={onInjectChaos}
-          onForkRun={onForkRun}
-          busy={busy}
-        />
+        <div id="cie-panel-governance" role="tabpanel" aria-labelledby="cie-tab-governance">
+          <GovernanceConsole
+            key={detail.state.runId}
+            openDockets={runOpenDockets}
+            precedents={detail.state.precedents}
+            activeRunDetail={detail}
+            onResolveDocket={onResolveDocket}
+            onInjectChaos={onInjectChaos}
+            onForkRun={onForkRun}
+            busy={busy}
+          />
+        </div>
       )}
 
       {subTab === 'ledger' && (
-        <section className="cie-card">
+        <section id="cie-panel-ledger" role="tabpanel" aria-labelledby="cie-tab-ledger" className="cie-card">
           <div className="cie-card-title">
             <span>Append-Only SHA-256 Hash-Chained Event Stream</span>
             <span className={'cie-badge ' + (detail.ledgerValid ? 'emerald' : 'crimson')}>

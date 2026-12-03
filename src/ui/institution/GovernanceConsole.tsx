@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Flame, Gavel, GitFork, Scale, ShieldAlert } from 'lucide-react'
 import type { AdjudicationDocketItem, HumanPrecedent } from '../../kernel/index.js'
 import type {
@@ -7,7 +7,7 @@ import type {
   OrgRunDetail,
   ResolveDocketRequest,
 } from '../../shared/org-protocol.js'
-import { formatForkPointLabel } from './view-models.js'
+import { formatForkPointLabel, getForkableEntries } from './view-models.js'
 
 export function GovernanceConsole({
   openDockets,
@@ -26,13 +26,32 @@ export function GovernanceConsole({
   onForkRun: (runId: string, req: ForkOrgRunRequest) => Promise<void>
   busy: boolean
 }) {
+  const forkableEntries = useMemo(
+    () => (activeRunDetail ? getForkableEntries(activeRunDetail.entries) : []),
+    [activeRunDetail],
+  )
+  const defaultRoleId = activeRunDetail?.state.spec.roles[0]?.id ?? ''
+  const defaultForkSeq = forkableEntries.at(-1)?.seq ?? 1
+
   const [rationales, setRationales] = useState<Record<string, string>>({})
-  const [chaosRole, setChaosRole] = useState<string>(activeRunDetail?.state.spec.roles[0]?.id ?? 'analyst-alpha')
+  const [chaosRole, setChaosRole] = useState<string>(defaultRoleId)
   const [chaosKind, setChaosKind] = useState<InjectChaosRequest['faultKind']>('timeout')
-  const [forkSeq, setForkSeq] = useState<number>(activeRunDetail?.entries.at(-1)?.seq ?? 1)
+  const [forkSeq, setForkSeq] = useState<number>(defaultForkSeq)
+
+  useEffect(() => {
+    if (!activeRunDetail) return
+    const roles = activeRunDetail.state.spec.roles
+    setChaosRole(cur => (roles.some(r => r.id === cur) ? cur : (roles[0]?.id ?? '')))
+  }, [activeRunDetail?.state.runId, activeRunDetail?.state.spec.roles])
+
+  useEffect(() => {
+    if (forkableEntries.length === 0) return
+    setForkSeq(cur => (forkableEntries.some(e => e.seq === cur) ? cur : forkableEntries[forkableEntries.length - 1].seq))
+  }, [activeRunDetail?.state.runId, forkableEntries])
 
   const canInjectChaos = Boolean(
     activeRunDetail &&
+    chaosRole &&
     (activeRunDetail.state.status === 'running' || activeRunDetail.state.status === 'awaiting_docket'),
   )
 
@@ -49,6 +68,7 @@ export function GovernanceConsole({
           )}
           {openDockets.map(d => {
             const rationale = rationales[d.id] ?? ''
+            const isMinority = d.reason === 'minority_veto'
             return (
               <div key={d.id} className="cie-crystal-card amber_cracked">
                 <div className="cie-card-title">
@@ -60,34 +80,51 @@ export function GovernanceConsole({
                   run={d.runId} · docket={d.id} · receipts=[{d.evidenceReceiptIds.join(', ') || 'none'}]
                 </small>
                 <input
+                  aria-label={`Precedent rationale for docket ${d.id}`}
                   value={rationale}
                   onChange={e => setRationales(prev => ({ ...prev, [d.id]: e.target.value }))}
                   placeholder="Enter binding precedent rationale…"
                   style={{ padding: '7px 9px', borderRadius: 7, border: '1px solid var(--border)' }}
                 />
                 <div className="cie-actions">
-                  <button
-                    type="button"
-                    className="cie-btn danger"
-                    disabled={busy}
-                    onClick={() => void onResolveDocket(d.runId, d.id, {
-                      ruling: 'uphold_minority',
-                      rationale: rationale.trim() || 'Upheld receipt-backed minority counterexample.',
-                    })}
-                  >
-                    Uphold Minority (Reject)
-                  </button>
-                  <button
-                    type="button"
-                    className="cie-btn primary"
-                    disabled={busy}
-                    onClick={() => void onResolveDocket(d.runId, d.id, {
-                      ruling: 'uphold_majority',
-                      rationale: rationale.trim() || 'Upheld majority consensus after reviewing evidence.',
-                    })}
-                  >
-                    Uphold Majority (Continue)
-                  </button>
+                  {isMinority ? (
+                    <>
+                      <button
+                        type="button"
+                        className="cie-btn danger"
+                        disabled={busy}
+                        onClick={() => void onResolveDocket(d.runId, d.id, {
+                          ruling: 'uphold_minority',
+                          rationale: rationale.trim() || 'Upheld receipt-backed minority counterexample.',
+                        })}
+                      >
+                        Uphold Minority (Reject)
+                      </button>
+                      <button
+                        type="button"
+                        className="cie-btn cie-btn-primary"
+                        disabled={busy}
+                        onClick={() => void onResolveDocket(d.runId, d.id, {
+                          ruling: 'uphold_majority',
+                          rationale: rationale.trim() || 'Upheld majority consensus after reviewing evidence.',
+                        })}
+                      >
+                        Uphold Majority (Continue)
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="cie-btn danger"
+                      disabled={busy}
+                      onClick={() => void onResolveDocket(d.runId, d.id, {
+                        ruling: 'reject_artifact',
+                        rationale: rationale.trim() || `Rejected artifact on ${d.reason.replace(/_/g, ' ')}.`,
+                      })}
+                    >
+                      Reject Artifact
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="cie-btn warn"
@@ -127,34 +164,34 @@ export function GovernanceConsole({
         <div className="cie-card-title">
           <span><GitFork size={16} /> Counterfactual Time-Travel Forking</span>
         </div>
-        {activeRunDetail && activeRunDetail.entries.length > 0 ? (
+        {activeRunDetail && forkableEntries.length > 0 ? (
           <div className="cie-form-grid">
             <small className="muted">
-              Branch a new counterfactual run from any ledger sequence point of <code className="cie-mono">{activeRunDetail.state.runId}</code> to test alternative rulings or institutional settings.
+              Branch a new counterfactual run from any post-start ledger sequence point of <code className="cie-mono">{activeRunDetail.state.runId}</code> to test alternative rulings or institutional settings.
             </small>
             <label>
               Fork Point (Ledger Sequence)
               <select value={forkSeq} onChange={e => setForkSeq(Number(e.target.value))}>
-                {activeRunDetail.entries.map(e => (
+                {forkableEntries.map(e => (
                   <option key={e.seq} value={e.seq}>{formatForkPointLabel(e)}</option>
                 ))}
               </select>
             </label>
             <button
               type="button"
-              className="cie-btn primary"
+              className="cie-btn cie-btn-primary"
               disabled={busy}
               onClick={() => void onForkRun(activeRunDetail.state.runId, {
                 uptoSeq: forkSeq,
                 simulateDemo: activeRunDetail.executionMode === 'simulated_demo',
-                awaitSettled: true,
+                awaitSettled: activeRunDetail.executionMode === 'simulated_demo',
               })}
             >
               <GitFork size={15} /> Fork Timeline at seq #{forkSeq}
             </button>
           </div>
         ) : (
-          <p className="muted">Select a run in the Observatory to enable counterfactual time-travel forking.</p>
+          <p className="muted">Select a started run in the Observatory to enable counterfactual time-travel forking.</p>
         )}
 
         <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: '4px 0' }} />

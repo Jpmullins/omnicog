@@ -1,10 +1,18 @@
 import { Activity, DollarSign, GitCompare, ShieldCheck } from 'lucide-react'
 import type { OrgState } from '../../kernel/index.js'
-import { deriveDecorrelationSummary } from './view-models.js'
+import { deriveDecorrelationSummary, isTerminalRunStatus } from './view-models.js'
+
+function collectiveStatusTone(status: OrgState['status']): string {
+  if (status === 'verified') return 'emerald'
+  if (status === 'rejected' || status === 'aborted_toctou' || status === 'budget_exhausted') return 'crimson'
+  if (status === 'canceled') return 'slate'
+  return 'amber'
+}
 
 export function DeltaOrgHud({ state }: { state: OrgState }) {
   const dec = deriveDecorrelationSummary(state)
   const shadow = state.shadowComparison
+  const terminal = isTerminalRunStatus(state.status)
 
   return (
     <section className="cie-hud-grid" aria-label="Decorrelation Prism and Shadow Race HUD">
@@ -22,7 +30,14 @@ export function DeltaOrgHud({ state }: { state: OrgState }) {
       <div className="cie-metric-box">
         <span className="cie-metric-label"><DollarSign size={13} /> Matched Compute Spend</span>
         <span className="cie-metric-value">${dec.budgetUsedUsd.toFixed(4)} <small className="muted">/ ${dec.budgetMaxUsd.toFixed(2)}</small></span>
-        <div className="cie-progress" role="progressbar" aria-valuenow={Math.round(dec.budgetPct)} aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="cie-progress"
+          role="progressbar"
+          aria-label="Compute budget usage"
+          aria-valuenow={Math.round(dec.budgetPct)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <div className="cie-progress-fill" style={{ width: `${dec.budgetPct.toFixed(1)}%` }} />
         </div>
         <small className="muted">
@@ -42,13 +57,15 @@ export function DeltaOrgHud({ state }: { state: OrgState }) {
               <span className={'cie-badge ' + (shadow.verdict === 'error' ? 'crimson' : 'slate')}>
                 Shadow ({shadow.strategy}): {shadow.verdict}
               </span>
-              <span className="cie-badge emerald">Collective: {state.status}</span>
+              <span className={'cie-badge ' + collectiveStatusTone(state.status)}>Collective: {state.status.replace(/_/g, ' ')}</span>
             </div>
             <small className="muted">{shadow.outputSummary.slice(0, 110)}</small>
           </>
         ) : (
           <>
-            <span className="cie-metric-value">{state.spec.shadowBaseline?.enabled ? 'Racing…' : 'Disabled'}</span>
+            <span className="cie-metric-value">
+              {state.spec.shadowBaseline?.enabled ? (terminal ? 'Not completed' : 'Racing…') : 'Disabled'}
+            </span>
             <small className="muted">
               {state.spec.shadowBaseline?.enabled
                 ? `Matched-USD ${state.spec.shadowBaseline.strategy} (${state.spec.shadowBaseline.model})`

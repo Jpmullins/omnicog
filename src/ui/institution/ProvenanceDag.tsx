@@ -15,17 +15,19 @@ export function ProvenanceDag({
   const pairs = pairClaimsWithDisclosedViews(state)
   const receipts = Object.values(state.evidenceReceipts)
 
+  const certIntegrityOk = !certificateCheck || (certificateCheck.signatureValid && certificateCheck.ledgerValid)
+
   return (
     <div className="cie-grid-2">
       <section className="cie-card">
         <div className="cie-card-title">
           <span><Eye size={16} /> Raw ↔ Peer X-Ray ({pairs.length} claims)</span>
-          <div className="cie-actions">
-            <button type="button" className={'cie-btn' + (xrayMode === 'side_by_side' ? ' primary' : '')} onClick={() => setXrayMode('side_by_side')}>Split</button>
-            <button type="button" className={'cie-btn' + (xrayMode === 'peer_only' ? ' primary' : '')} onClick={() => setXrayMode('peer_only')}>
+          <div className="cie-actions" role="group" aria-label="X-Ray view mode">
+            <button type="button" className={'cie-btn' + (xrayMode === 'side_by_side' ? ' cie-btn-primary' : '')} aria-pressed={xrayMode === 'side_by_side'} onClick={() => setXrayMode('side_by_side')}>Split</button>
+            <button type="button" className={'cie-btn' + (xrayMode === 'peer_only' ? ' cie-btn-primary' : '')} aria-pressed={xrayMode === 'peer_only'} onClick={() => setXrayMode('peer_only')}>
               <EyeOff size={13} /> Peer View
             </button>
-            <button type="button" className={'cie-btn' + (xrayMode === 'raw_only' ? ' primary' : '')} onClick={() => setXrayMode('raw_only')}>Raw Internal</button>
+            <button type="button" className={'cie-btn' + (xrayMode === 'raw_only' ? ' cie-btn-primary' : '')} aria-pressed={xrayMode === 'raw_only'} onClick={() => setXrayMode('raw_only')}>Raw Internal</button>
           </div>
         </div>
 
@@ -75,8 +77,8 @@ export function ProvenanceDag({
           <div className="cie-crystal-card" style={{ borderColor: state.certificate.verdict === 'verified' ? 'var(--green)' : '#d96b75' }}>
             <div className="cie-card-title">
               <span><ShieldCheck size={15} /> Organization Certificate · {state.certificate.verdict.toUpperCase()}</span>
-              <span className={'cie-badge ' + (certificateCheck?.signatureValid === false ? 'crimson' : 'emerald')}>
-                {certificateCheck ? (certificateCheck.signatureValid && certificateCheck.ledgerValid ? 'HMAC + Chain Verified' : 'Integrity Warning') : 'Signed'}
+              <span className={'cie-badge ' + (certIntegrityOk ? 'emerald' : 'crimson')}>
+                {certificateCheck ? (certIntegrityOk ? 'HMAC + Chain Verified' : 'Integrity Warning') : 'Signed'}
               </span>
             </div>
             <p>{state.certificate.summary}</p>
