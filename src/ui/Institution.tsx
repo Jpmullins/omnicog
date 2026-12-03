@@ -152,6 +152,7 @@ export function Institution({ history, displayed, position }: { history: Observa
         {memory.map(fact => <details key={fact.id} className="institution-receipt">
           <summary><strong>{fact.predicate === 'csv-integer-total' ? `${fact.column} total = ${fact.value}`
             : fact.predicate === 'junit-tests' ? `JUnit · ${fact.counts.executed} executed, ${fact.counts.failed} failed`
+            : fact.predicate === 'npm-node-engine-range' ? `${fact.packageName}@${fact.packageVersion} · Node.js ${fact.nodeRange}`
             : `SARIF · ${fact.counts.errors} errors, ${fact.counts.warnings} warnings`}</strong><small>{fact.artifact.ref}</small></summary>
           <dl><dt>Source SHA-256</dt><dd><code>{fact.artifact.sha256}</code></dd>
             {fact.predicate === 'junit-tests' && <><dt>Approved test policy</dt>

@@ -53,3 +53,23 @@ test('Pinned SARIF records distinguish measured findings from an incomplete anal
   assert.equal(checkReport(make([], false)), 'inconclusive')
   assert.throws(() => checkReport(JSON.stringify({ version: '2.1.0', runs: [] })))
 })
+
+test('An npm engine receipt binds the exact release, declared range and manifest bytes', () => {
+  const check = organizationCheck.parse({ id: 'node', kind: 'npm-node-engine-range', packageName: '@fixture/reader',
+    packageVersion: '2.3.4', expectedRange: '^18.20.0 || >=20' })
+  const manifest = { name: '@fixture/reader', version: '2.3.4' }
+  const inspect = (data: object) => {
+    const text = JSON.stringify(data)
+    return checkInput({ ref: 'package.json', sha256: contentHash(text) }, text, [check])[0]
+  }
+  const declared = { ...manifest, engines: { node: ' ^18.20.0 || >=20 ' } }
+  const receipt = inspect(declared)
+  assert.equal(receipt.finding, 'supports')
+  assert.equal(inspect({ ...declared, engines: { node: '^20.0.0' } }).finding, 'contradicts')
+  assert.equal(inspect({ ...declared, engines: { node: 'soon' } }).finding, 'inconclusive')
+  assert.equal(inspect({ ...declared, engines: { npm: '>=10' } }).finding, 'inconclusive')
+  assert.equal(inspect(manifest).finding, 'inconclusive')
+  assert.throws(() => inspect({ ...declared, version: '2.3.5' }), /checked package and release/)
+  assert.notEqual(inspect({ ...declared, scripts: { prepare: 'exit 1' } }).sourceHash, receipt.sourceHash)
+  assert.throws(() => organizationCheck.parse({ ...check, expectedRange: 'garbage' }), /valid Node.js version range/)
+})

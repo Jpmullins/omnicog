@@ -17,8 +17,10 @@ const claimMetadata = {
   recordedAt: timestamp,
   expiresAt: timestamp.optional(),
 }
-const [csvFact, junitFact, sarifFact] = memoryFactSchema.options
-const claimSchema = z.discriminatedUnion('predicate', [csvFact.extend(claimMetadata), junitFact.extend(claimMetadata), sarifFact.extend(claimMetadata)])
+const [csvFact, junitFact, sarifFact, npmFact] = memoryFactSchema.options
+const claimSchema = z.discriminatedUnion('predicate', [
+  csvFact.extend(claimMetadata), junitFact.extend(claimMetadata), sarifFact.extend(claimMetadata), npmFact.extend(claimMetadata),
+])
 export type RememberedFact = z.infer<typeof claimSchema>
 type Proof = {
   records: Iterable<unknown>
@@ -58,8 +60,13 @@ function checkedProof(proof: Proof, finding: 'supports' | 'contradicts') {
   return { organization: state.spec.id, artifact: state.artifact, decisionAt: head.at, receipt, check, observation }
 }
 
+function npmReleaseIndex({ packageName, packageVersion }: { packageName: string; packageVersion: string }) {
+  return hashJson({ packageName, packageVersion })
+}
+
 function claimIndex(fact: RememberedFact) {
   if (fact.predicate === 'csv-integer-total') return { column: fact.column, value: fact.value }
+  if (fact.predicate === 'npm-node-engine-range') return { column: npmReleaseIndex(fact), value: fact.nodeRange }
   return { column: hashJson(fact.policy), value: 'supports' }
 }
 
@@ -238,8 +245,10 @@ export class EvidenceMemory {
     if (verified.organization !== organization) throw new Error('The run belongs to a different organization.')
     if (now < verified.decisionAt) throw new Error('The challenge must follow the recorded decision.')
     const { observation, check } = verified
-    const column = observation.predicate === 'csv-integer-total' ? observation.column : hashJson(observation.policy)
-    const value = check.kind === 'csv-integer-total' ? BigInt(check.expected).toString() : 'supports'
+    const column = observation.predicate === 'csv-integer-total' ? observation.column
+      : observation.predicate === 'npm-node-engine-range' ? npmReleaseIndex(observation) : hashJson(observation.policy)
+    const value = check.kind === 'csv-integer-total' ? BigInt(check.expected).toString()
+      : check.kind === 'npm-node-engine-range' ? check.expectedRange : 'supports'
     return this.transaction(() => {
       const current = this.source(organization, verified.artifact.ref)
       if (current !== undefined && current !== verified.artifact.sha256) throw new Error('Reconcile the source version before importing this result.')

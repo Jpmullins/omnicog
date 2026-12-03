@@ -23,6 +23,9 @@ const memoryReferences = {
 const reportPolicyCount = z.number().int().min(0).max(100_000)
 export const junitPolicySchema = z.strictObject({ minimumExecuted: reportPolicyCount.min(1), maximumFailed: reportPolicyCount })
 export const sarifPolicySchema = z.strictObject({ maximumErrors: reportPolicyCount, maximumWarnings: reportPolicyCount })
+export const npmPackageName = z.string().max(214).regex(/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/i)
+export const npmPackageVersion = z.string().max(128).regex(/^[0-9][0-9A-Za-z.+-]*$/)
+export const npmNodeRange = z.string().trim().min(1).max(128).regex(/^[0-9A-Za-z.*+~^<>=| \t-]+$/)
 const sarifResultCount = z.number().int().min(0).max(1024 * 100_000)
 export const memoryFactSchema = z.discriminatedUnion('predicate', [
   memoryFactBase.extend({ predicate: z.literal('csv-integer-total'), column: z.string().min(1).max(120),
@@ -31,6 +34,8 @@ export const memoryFactSchema = z.discriminatedUnion('predicate', [
     counts: z.strictObject({ executed: reportPolicyCount, failed: reportPolicyCount, skipped: reportPolicyCount }), ...memoryReferences }),
   memoryFactBase.extend({ predicate: z.literal('sarif-findings'), policy: sarifPolicySchema,
     counts: z.strictObject({ runs: z.number().int().min(1).max(1024), errors: sarifResultCount, warnings: sarifResultCount }), ...memoryReferences }),
+  memoryFactBase.extend({ predicate: z.literal('npm-node-engine-range'), packageName: npmPackageName, packageVersion: npmPackageVersion,
+    nodeRange: npmNodeRange, ...memoryReferences }),
 ])
 export type MemoryFact = z.infer<typeof memoryFactSchema>
 

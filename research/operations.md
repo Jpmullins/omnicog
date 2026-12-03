@@ -15,6 +15,8 @@ Send JSON containing the organization `spec`, pinned `artifact`, full `artifactT
 
 Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a SARIF report with `sarif-findings`. JUnit checks require `minimumExecuted` and accept `maximumFailed` (default zero). SARIF checks accept `maximumErrors` and `maximumWarnings` (both default zero). Pin the report bytes as the artifact. The runtime recomputes counts from the report and records a receipt for that artifact. The report producer’s provenance and the completeness of the underlying test coverage remain separate prerequisites.
 
+Use `npm-node-engine-range` on a pinned npm version manifest with `packageName`, `packageVersion`, and `expectedRange`. The runtime checks the package and release identity and compares the explicit `engines.node` declaration with the expected text after trimming outer whitespace. A missing or invalid range gives an inconclusive finding. This receipt records what the manifest declares. Runtime compatibility requires its own tests. [npm manifest engine declarations](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#engines)
+
 In Omnicog Desktop, open **Tools → Institutions** and enter the loopback service port and control token. Connect to list runs, or choose **Launch** and select a JSON file with the same configuration accepted by `POST /v1/runs`. The Observatory checks the journal against the service's current head before displaying it. You can follow execution, scrub past events, and save a portable recording. At the current view you can pause, resume, cancel, steer a paused institution, or rule on a pending docket. The desktop keeps the token in memory for the connection and clears it on disconnect or window close.
 
 Open a receipt from the decision, proposed ruling, or dissent report to see the source digest and the journal events for the drafts and reviews that cited it. The replay cursor controls which citations and decisions appear. Import the original journal when an older recording lacks citation history.
@@ -61,9 +63,11 @@ On orderly shutdown the service settles active calls and pauses unfinished runs.
 
 ## Verified memory
 
-Import a checked CSV, JUnit, or SARIF result with `org memory remember --database memory.sqlite --organization <id> --subject <subject> --archive events.jsonl --head <digest> --artifact <file> --check-file check.json`. The JSON file contains the same single check object used in the run's `checks` array. CSV imports also accept `--check <id> --column <name> --expected <integer>`. The memory store rechecks the original bytes and requires the decision to cite the resulting receipt.
+Import a checked artifact with `org memory remember --database memory.sqlite --organization <id> --subject <subject> --archive events.jsonl --head <digest> --artifact <file> --check-file check.json`. The JSON file contains the same single check object used in the run's `checks` array. CSV imports also accept `--check <id> --column <name> --expected <integer>`. The memory store rechecks the original bytes and requires the decision to cite the resulting receipt.
 
 JUnit and SARIF entries carry the measured counts, the approved thresholds, and the source and journal digests. Passing reports with different counts can coexist under the same subject and thresholds. Use `org memory challenge` with a checked rejection to contest that policy. A challenge affects the matching report type, thresholds, and subject. `org memory resolve` records the adjudication. `org memory revise-source` retires facts pinned to the previous bytes.
+
+Checked npm entries retain the declared range, exact package release, source digest, and journal head. A checked rejection can contest the claimed range for that same package release. Use a stable artifact reference with `org memory revise-source` when following an active release across versions.
 
 To include current facts in a new CLI run, use `org run --memory memory.sqlite --subject <subject>`. For the control service, start `org serve` with `--memory memory.sqlite` and include `memorySubject` in the launch configuration. Named credentials need both `submit` and `read`. The service captures eligible facts when it accepts the run. Retries, queued execution, and resume use that captured snapshot. Start a new run to capture later evidence and source revisions.
 

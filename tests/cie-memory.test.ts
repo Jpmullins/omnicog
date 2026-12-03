@@ -125,6 +125,34 @@ test('Report imports extend an existing CSV memory database without changing its
   assert.deepEqual(restarted.history(scope.organization).slice(0, 1), audit)
 })
 
+test('Checked npm ranges remain release-specific and source revisions invalidate obsolete evidence', t => {
+  const memory = new EvidenceMemory(':memory:')
+  t.after(() => memory.close())
+  const makeProof = (run: string, ref: string, packageVersion: string, actualRange: string, expectedRange = actualRange) => {
+    const packageName = '@fixture/example'
+    const text = JSON.stringify({ name: packageName, version: packageVersion, engines: { node: actualRange } })
+    const check = { id: 'node', kind: 'npm-node-engine-range', packageName, packageVersion, expectedRange } as const
+    return checkedJournal(run, ref, text, check)
+  }
+  const previous = makeProof('v1', 'release-manifest', '1.0.0', '>=18')
+  const fact = memory.remember(scope, previous, { now: 20 })
+  assert.ok(fact.predicate === 'npm-node-engine-range')
+  assert.equal(fact.packageVersion, '1.0.0')
+  assert.equal(fact.nodeRange, '>=18')
+  const next = makeProof('v2', 'release-manifest', '2.0.0', '>=20')
+  assert.throws(() => memory.remember(scope, next, { now: 21 }), /Reconcile the source version/)
+  const differentRelease = makeProof('different-release', 'new-copy', '2.0.0', '>=20', '>=18')
+  assert.equal(memory.challenge(scope, differentRelease, 21), 0)
+  assert.equal(canonicalJson(memory.current(scope, 21)), canonicalJson([fact]))
+  const sameRelease = makeProof('same-release', 'new-copy', '1.0.0', '>=20', '>=18')
+  assert.equal(memory.challenge(scope, sameRelease, 22), 1)
+  assert.deepEqual(memory.current(scope, 22), [])
+  assert.equal(memory.reviseSource(scope.organization, next.artifact, previous.artifact.sha256, 23), 1)
+  const current = memory.remember(scope, next, { now: 24 })
+  assert.equal(canonicalJson(memory.current(scope, 24)), canonicalJson([current]))
+  assert.throws(() => memory.remember(scope, previous, { now: 25 }), /Reconcile the source version/)
+})
+
 test('Signed decisions pin the trusted issuer, journal, artifact and validity window', () => {
   const archive = journal('approved', 'report-a', 42, 42)
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
