@@ -120,19 +120,20 @@ test('Reviewed rosters wait for approval and execute only the approved edits', {
     assert.deepEqual(released, [grant])
     await assert.rejects(engine.command({ type: 'startReviewedSwarm', planId: signed.swarmPlan.id, edits: [] }), /plan is no longer available/)
 
+    const privateCodes = ['csv-source-code-violet', 'csv-source-code-amber']
     const csv = await engine.command({ type: 'launchCsvSwarm', reviewOnly: true, providerId: 'planner',
-      objective: 'Extract every code.', file: { name: 'catalog.csv', text: 'Code\n317\n572' } })
+      objective: 'Extract every code.', file: { name: 'catalog.csv', text: ['Code', ...privateCodes].join('\n') } })
     assert.ok(csv.swarmPlan)
     assert.equal(csv.swarmPlan.fixedLanes, true)
     assert.equal(csv.swarmPlan.definition.tasks.length, 4)
-    assert.ok(!JSON.stringify(csv.swarmPlan).includes('572'))
+    for (const code of privateCodes) assert.ok(!JSON.stringify(csv.swarmPlan).includes(code))
     revisions.push({ brief: 'Review each input record for the exact code.' })
     const revisedCsv = await engine.command({ type: 'suggestAssignmentRevision', planId: csv.swarmPlan.id, taskId: 'batch-review-1',
       current: {}, request: 'Check codes precisely.' })
     assert.ok(revisedCsv.assignmentRevision)
     const csvRevisionPrompt = calls.at(-1)!.prompt
     assert.match(csvRevisionPrompt, /CSV columns are \["Code"\]/)
-    assert.doesNotMatch(csvRevisionPrompt, /317|572/)
+    for (const code of privateCodes) assert.ok(!csvRevisionPrompt.includes(code))
     await engine.command({ type: 'discardSwarmPlan', planId: csv.swarmPlan.id })
     assert.equal(store.listRuns().length, 1)
   } finally {
