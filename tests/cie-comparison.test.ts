@@ -46,7 +46,9 @@ test('The paired comparison runs measured baselines with the same input and tool
     assert.equal(row.institution.usage.toolCalls, 1)
     assert.equal(replayJournal(row.institution.records, row.institution.head).state.decision?.verdict, row.baseline.verdict)
     const expected = row.truth === 'clean' ? 'supports' : 'contradicts'
-    assert.ok(reads.filter(read => read.artifact === plan.cases.find(item => item.id === row.id)?.csv).every(read => read.receipt === expected))
+    const source = plan.cases.find(item => item.id === row.id)
+    assert.ok(source && 'csv' in source)
+    assert.ok(reads.filter(read => read.artifact === source.csv).every(read => read.receipt === expected))
   }
   for (const report of result.reports) {
     assert.deepEqual(report.report, compareVerification(report.dataset!, { ...plan, maxFalseRejection: 0.05 }))
@@ -62,5 +64,66 @@ test('The paired comparison runs measured baselines with the same input and tool
     assert.ok('candidates' in row.baseline && row.baseline.candidates.length === 2 && row.baseline.selection)
     assert.equal(row.baseline.verdict, row.institution.verdict)
     assert.equal(row.baseline.usage.inferenceCalls, 3)
+  }
+})
+
+test('Report comparisons give both arms pinned JUnit and SARIF checks and reject unresolved labels before calling the model', async t => {
+  const reads: { artifact: string; finding: string; check: string; objective: string; step: string }[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    assert.ok(body.structured_outputs?.json)
+    const [instruction, data] = body.messages.map((message: { content: string }) => message.content)
+    const input = JSON.parse(data)
+    const receipt = input.evidence[0]
+    const step = instruction.startsWith('Select') ? 'selector' : instruction.includes('explanation') ? 'candidate'
+      : instruction.includes('kind "claim"') ? 'author' : 'reviewer'
+    assert.match(input.objective, /^Decide the claim/)
+    assert.notEqual(input.truth, 'clean')
+    assert.notEqual(input.truth, 'flawed')
+    reads.push({ artifact: input.artifactText, finding: receipt.finding, check: receipt.id, objective: input.objective, step })
+    const verdict = receipt.finding === 'supports' ? 'approve' : 'reject'
+    const output = step === 'author' ? { kind: 'claim', text: 'Checked the pinned verification report.', evidence: [receipt.id] }
+      : step === 'reviewer' ? { kind: 'assessment', verdict, text: 'Checked the original claim.', evidence: [receipt.id] }
+        : { verdict: verdict === 'approve' ? 'approved' : 'rejected', explanation: 'Checked the original claim.' }
+    return Response.json({ id: 'call-' + reads.length, choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 32, completion_tokens: 16 } })
+  })
+  const junit = { kind: 'junit-tests', id: 'tests', minimumExecuted: 1, maximumFailed: 0 }
+  const sarif = { kind: 'sarif-findings', id: 'findings', maximumErrors: 0, maximumWarnings: 0 }
+  const scan = (level: string, executionSuccessful = true) => JSON.stringify({ version: '2.1.0', runs: [{
+    tool: { driver: { name: 'Static fixture' } }, invocations: [{ executionSuccessful }], results: [{ level }],
+  }] })
+  const plan = comparisonPlanSchema.parse({
+    version: 1, model: 'fixture', family: 'fixture', seed: 7, resamples: 100,
+    route: { id: 'local', endpoint: 'http://127.0.0.1:5040/v1', kind: 'compatible', structuredReports: 'json-schema',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 128, temperature: 0 },
+    totalBudget: { ...zeroUsage, inferenceCalls: 24, inputTokens: 98_304, outputTokens: 3072, toolCalls: 8 },
+    scenarios: [{ id: 'report-checks', reviewers: 2, bestOf: 2, sharedVerification: true }],
+    cases: [
+      { id: 'passing-tests', report: '<testsuite><testcase name="passes" /></testsuite>', check: junit, truth: 'clean' },
+      { id: 'failed-tests', report: '<testsuite><testcase name="fails"><failure/></testcase></testsuite>', check: junit, truth: 'flawed' },
+      { id: 'item-note', report: scan('note'), check: sarif, truth: 'clean' },
+      { id: 'item-error', report: scan('error'), check: sarif, truth: 'flawed' },
+    ],
+  })
+  const signal = new AbortController().signal
+  const unresolved = comparisonPlanSchema.parse({ ...plan, cases: [...plan.cases.slice(0, 3),
+    { id: 'incomplete-scan', report: scan('warning', false), check: sarif, truth: 'flawed' }] })
+  await assert.rejects(runComparison(unresolved, {}, signal), /conclusive independent check/)
+  await assert.rejects(runComparison({ ...plan, cases: [{ ...plan.cases[0], truth: 'flawed' }, ...plan.cases.slice(1)] }, {}, signal), /declared label disagrees/)
+  assert.equal(reads.length, 0)
+  const result = await runComparison(plan, {}, signal)
+  assert.equal(result.complete, true)
+  assert.equal(result.used.inferenceCalls, 24)
+  assert.equal(result.used.toolCalls, 8)
+  for (const [index, trial] of result.reports[0].trials.entries()) {
+    const item = plan.cases[index]
+    assert.ok('report' in item)
+    const calls = reads.filter(read => read.artifact === item.report)
+    assert.deepEqual(calls.map(call => call.step).sort(), ['author', 'candidate', 'candidate', 'reviewer', 'reviewer', 'selector'])
+    const verdict = item.truth === 'clean' ? 'approved' : 'rejected'
+    assert.equal(trial.baseline.verdict, verdict)
+    assert.equal(replayJournal(trial.institution.records, trial.institution.head).state.decision?.verdict, verdict)
+    assert.ok(calls.every(call => call.check === item.check.id && call.objective === calls[0].objective))
   }
 })

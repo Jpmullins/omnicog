@@ -21,3 +21,20 @@ node build/src/daemon/cli.js org compare \
 ```
 
 Use a scenario's recorded `dataset` field with `org analyze --kind verification` to recompute its comparison. The model executions are stochastic.
+
+## JUnit and SARIF cases
+
+The same comparison runner accepts pinned JUnit and SARIF report text. Each case supplies its own `report`, check configuration, and independent binary `truth`. For example, a case with a successful JUnit test at a one-test minimum can use the following plan entry.
+
+```json
+{
+  "id": "test-report-check",
+  "report": "<testsuite><testcase name=\"sample\"/></testsuite>",
+  "check": {"id":"test-gate","kind":"junit-tests","minimumExecuted":1,"maximumFailed":0},
+  "truth": "clean"
+}
+```
+
+For SARIF, use `kind: "sarif-findings"` with `maximumErrors` and `maximumWarnings`. Its claim concerns recorded failed invocations and finding counts. An independent check must support or contradict the binary label before the experiment can reserve any inference. Incomplete reports belong in a separately registered cohort with an explicit ground-truth category. During evaluation, model abstentions on clean artifacts still count as false rejections.
+
+When `sharedVerification` is enabled, the institution and the extended single or best-of-N baseline receive the same report and checked receipt. The reviewer instructions target the original verification claim. Compatible routes with `structuredReports: "json-schema"` apply constrained responses in both arms. Report comparisons retain artifact digests, institution journals, and matched usage in the same analysis format as the CSV pilot. The integration tests exercise both report formats and verify that unresolved or mislabeled cases cause zero model calls.

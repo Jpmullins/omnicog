@@ -17,7 +17,7 @@ const selectionInstructions = 'Select the supported result after checking each i
 /** A tool-matched best-of-N verifier, adapted from Antigravity’s shadow runner. */
 export async function runShadowBaseline(connect: ReturnType<typeof connectMeteredRoute>, input: {
   objective: string; artifactText: string; evidence: readonly EvidenceReceipt[];
-}, samples: number, signal: AbortSignal) {
+}, samples: number, signal: AbortSignal, options: { artifactVerification?: boolean; format?: { jsonSchema: object } } = {}) {
   const started = performance.now()
   let breached = false
   async function call(instruction: string, data: unknown) {
@@ -30,7 +30,7 @@ export async function runShadowBaseline(connect: ReturnType<typeof connectMetere
     let requestHash: string | undefined
     try {
       signal.throwIfAborted()
-      const request = connect(instruction, JSON.stringify(data))
+      const request = connect(instruction, JSON.stringify(data), options.format)
       requestHash = request.requestHash
       usage = request.limit
       const output = await request.execute(signal)
@@ -48,7 +48,12 @@ export async function runShadowBaseline(connect: ReturnType<typeof connectMetere
     }
     return { judgment, usage, measured, providerRequestId, responseHash, requestHash, elapsedMs: Math.round(performance.now() - start) }
   }
-  const candidates = await Promise.all(Array.from({ length: samples }, () => call(sampleInstructions, input)))
+  const samplePrompt = options.artifactVerification
+    ? 'Independently check the original verification claim in the objective against the pinned artifact and supplied evidence. ' +
+      'Approve when supported, reject when contradicted, and abstain when verification is incomplete. ' +
+      'Reply only with a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.'
+    : sampleInstructions
+  const candidates = await Promise.all(Array.from({ length: samples }, () => call(samplePrompt, input)))
   let selection
   const usable = candidates.flatMap(candidate => candidate.judgment
     ? [{ ...candidate.judgment, explanation: candidate.judgment.explanation.slice(0, 384) }] : [])

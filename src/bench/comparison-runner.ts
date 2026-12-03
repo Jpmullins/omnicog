@@ -6,12 +6,20 @@ import type { Usage } from '../kernel/spec.js'
 import { checkInput } from '../runtime/org-checks.js'
 import { OrgLedger } from '../runtime/org-ledger.js'
 import { connectMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
+import { junitCheck, sarifCheck } from '../runtime/org-report-checks.js'
 import { runOrganization } from '../runtime/org-runner.js'
 import { adjustPValues } from './panel-statistics.js'
 import { runShadowBaseline } from './shadow-baseline.js'
 import { compareVerification, verificationDataset } from './verification.js'
 
 const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
+const truth = z.enum(['clean', 'flawed'])
+const csvCase = z.strictObject({
+  id: identifier, csv: z.string().min(1).max(8192), column: z.string().trim().min(1).max(120), claimedTotal: count, truth,
+})
+const reportCase = z.strictObject({
+  id: identifier, report: z.string().min(1).max(64 * 1024), check: z.discriminatedUnion('kind', [junitCheck, sarifCheck]), truth,
+})
 export const comparisonPlanSchema = z.strictObject({
   version: z.literal(1),
   model: z.string().trim().min(1).max(256),
@@ -26,16 +34,11 @@ export const comparisonPlanSchema = z.strictObject({
     sharedVerification: z.boolean(),
     bestOf: z.number().int().min(2).max(9).optional(),
   })).min(1).max(12),
-  cases: z.array(z.strictObject({
-    id: identifier,
-    csv: z.string().min(1).max(8192),
-    column: z.string().trim().min(1).max(120),
-    claimedTotal: count,
-    truth: z.enum(['clean', 'flawed']),
-  })).min(2).max(1000),
+  cases: z.array(z.union([csvCase, reportCase])).min(2).max(1000),
 })
 type ComparisonPlan = z.infer<typeof comparisonPlanSchema>
 const baselineResponse = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), explanation: z.string().max(16_384) })
+const structuredVerdict = { jsonSchema: z.toJSONSchema(baselineResponse, { target: 'draft-7', io: 'input' }) }
 const exceeds = (used: Usage, limit: Usage) => usageKeys.some(key => used[key] > limit[key])
 const add = (target: Usage, other: Usage, factor = 1) => { for (const key of usageKeys) target[key] += other[key] * factor }
 const system = [
@@ -43,21 +46,46 @@ const system = [
   'An independent verification receipt is available when the input includes one. Use it and the artifact to evaluate the claim.',
   'Reply with only a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.',
 ].join(' ')
+const reportSystem = [
+  'Assess whether the pinned report supports the original claim that the stated verification gate passed. Inspect the report and use the independent receipt when supplied.',
+  'Approve a supported claim, reject a contradicted claim, and abstain when verification is incomplete.',
+  'Reply with only a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.',
+].join(' ')
+
+function prepareCase(item: ComparisonPlan['cases'][number]) {
+  const { id, truth } = item
+  if ('csv' in item) {
+    const artifact = { ref: id + '.csv', sha256: contentHash(item.csv) }
+    const [verification] = checkInput(artifact, item.csv, [{ id: 'total', kind: 'csv-integer-total', column: item.column, expected: item.claimedTotal }])
+    return { id, truth, artifactText: item.csv, artifact, verification, objective: 'Determine whether the total of ' + item.column + ' equals ' + item.claimedTotal + '.',
+      profile: 'csv-integer-total/1' }
+  }
+  const { report, check } = item
+  const artifact = { ref: id + (check.kind === 'junit-tests' ? '.xml' : '.sarif.json'), sha256: contentHash(report) }
+  const [verification] = checkInput(artifact, report, [check])
+  const objective = check.kind === 'junit-tests'
+    ? `Decide the claim that this JUnit run passed the gate of at least ${check.minimumExecuted} executed tests and at most ${check.maximumFailed} failed tests.`
+    : `Decide the claim that this SARIF report records no failed invocations, at most ${check.maximumErrors} errors, and at most ${check.maximumWarnings} warnings.`
+  return { id, truth, artifactText: report, artifact, verification, objective, profile: check.kind + '/1' }
+}
 
 export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
   if (new Set(plan.cases.map(item => item.id)).size !== plan.cases.length
-    || new Set(plan.cases.map(item => contentHash(item.csv))).size !== plan.cases.length) {
+    || new Set(plan.cases.map(item => contentHash('csv' in item ? item.csv : item.report))).size !== plan.cases.length) {
     throw new Error('The comparison requires distinct case IDs and artifacts.')
   }
   if (new Set(plan.scenarios.map(item => item.id)).size !== plan.scenarios.length) throw new Error('Scenario IDs must be unique.')
   if (new Set(plan.cases.map(item => item.truth)).size !== 2) throw new Error('The comparison requires clean and flawed cases.')
-  const institutionLimit = connectMeteredRoute(plan.route, plan.model, credentials)(system, '{}').limit
-  const cases = plan.cases.map(item => {
-    const artifact = { ref: item.id + '.csv', sha256: contentHash(item.csv) }
-    const [verification] = checkInput(artifact, item.csv, [{ id: 'total', kind: 'csv-integer-total', column: item.column, expected: item.claimedTotal }])
-    if ((verification.finding === 'supports') !== (item.truth === 'clean')) throw new Error('The declared label disagrees with the independent check for ' + item.id + '.')
-    return { ...item, artifact, verification, objective: 'Determine whether the total of ' + item.column + ' equals ' + item.claimedTotal + '.' }
-  })
+  const cases = plan.cases.map(prepareCase)
+  for (const item of cases) {
+    if (item.verification.finding === 'inconclusive') throw new Error('The binary label requires a conclusive independent check for ' + item.id + '.')
+    if ((item.verification.finding === 'supports') !== (item.truth === 'clean')) throw new Error('The declared label disagrees with the independent check for ' + item.id + '.')
+  }
+  const profiles = [...new Set(cases.map(item => item.profile))].sort()
+  const onlyCsv = profiles.length === 1 && profiles[0] === 'csv-integer-total/1'
+  const format = plan.route.structuredReports ? structuredVerdict : undefined
+  const instructions = onlyCsv ? system : reportSystem
+  const institutionLimit = connectMeteredRoute(plan.route, plan.model, credentials)(instructions, '{}').limit
   const required = { ...zeroUsage }
   const sharedBudget = { ...zeroUsage }
   add(sharedBudget, institutionLimit, Math.max(...plan.scenarios.map(scenario => Math.max(scenario.reviewers, scenario.bestOf ?? 0))) + 1)
@@ -68,23 +96,26 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       ...plan.route, maxInputTokens: Math.floor(budget.inputTokens / slots), maxOutputTokens: Math.floor(budget.outputTokens / slots),
     })
     const reserved = { ...zeroUsage, toolCalls: budget.toolCalls }
-    add(reserved, connectMeteredRoute(splitRoute, plan.model, credentials)(system, '{}').limit, slots)
+    add(reserved, connectMeteredRoute(splitRoute, plan.model, credentials)(instructions, '{}').limit, slots)
     if (exceeds(reserved, budget)) throw new Error('The split reviewer budget exceeds the common ceiling.')
     const baselineSlots = (scenario.bestOf ?? 0) + 1
     const baselineRoute = orgRouteSchema.parse({ ...plan.route,
       maxInputTokens: Math.floor(budget.inputTokens / baselineSlots), maxOutputTokens: Math.floor(budget.outputTokens / baselineSlots) })
     const baseline = connectMeteredRoute(baselineRoute, plan.model, credentials)
-    const expected = baseline(system, '{}').limit
+    const expected = baseline(instructions, '{}').limit
     add(required, reserved, cases.length)
     const shadowLimit = { ...zeroUsage, toolCalls: budget.toolCalls }
     add(shadowLimit, expected, baselineSlots)
     if (exceeds(shadowLimit, budget)) throw new Error('The shadow baseline exceeds the common ceiling.')
     add(required, shadowLimit, cases.length)
     const roles = [
-      { id: 'author', name: 'Technical analyst', kind: 'author', instruction: 'Recompute the claimed total from the CSV artifact and cite available evidence.' },
+      { id: 'author', name: 'Technical analyst', kind: 'author', instruction: onlyCsv
+        ? 'Recompute the claimed total from the CSV artifact and cite available evidence.'
+        : 'Check the original claim in the objective against the pinned artifact and cite any supplied evidence that supports or contradicts it.' },
       ...Array.from({ length: scenario.reviewers }, (_, index) => ({
         id: 'review-' + (index + 1), name: 'Independent reviewer ' + (index + 1), kind: 'reviewer',
-        instruction: 'Independently verify the claimed total and check the draft against the artifact. Approve a correct total, reject an incorrect total, or abstain if it cannot be determined.',
+        instruction: onlyCsv ? 'Independently verify the claimed total and check the draft against the artifact. Approve a correct total, reject an incorrect total, or abstain if it cannot be determined.'
+          : 'Your verdict applies to the original claim in the objective. Recompute the check from the artifact when needed. Cite supplied receipts. Approve a supported claim, reject a contradicted claim, and abstain when verification is incomplete.',
       })),
     ].map(role => ({ ...role, family: plan.family, model: plan.model, route: plan.route.id }))
     const spec = defineOrg({
@@ -114,7 +145,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
         const institution = async () => {
           const time = performance.now()
           const result = await runOrganization(ledger, { run, spec: scenario.spec, artifact: item.artifact,
-            artifactText: item.csv, objective: item.objective, concurrency: scenario.reviewers,
+            artifactText: item.artifactText, objective: item.objective, concurrency: scenario.reviewers,
             models: scenario.models, checks: receipts, signal })
           add(used, result.state.spent)
           breached ||= result.state.status === 'budget-breached'
@@ -124,13 +155,13 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
         }
         const baseline = async () => {
           if (scenario.bestOf) {
-            const result = await runShadowBaseline(scenario.baseline, { objective: item.objective, artifactText: item.csv, evidence: receipts },
-              scenario.bestOf, signal)
+            const result = await runShadowBaseline(scenario.baseline, { objective: item.objective, artifactText: item.artifactText, evidence: receipts },
+              scenario.bestOf, signal, { artifactVerification: !onlyCsv, format })
             add(used, result.usage)
             breached ||= result.breached
             return result
           }
-          const request = scenario.baseline(system, JSON.stringify({ objective: item.objective, artifactText: item.csv, evidence: receipts }))
+          const request = scenario.baseline(instructions, JSON.stringify({ objective: item.objective, artifactText: item.artifactText, evidence: receipts }), format)
           const time = performance.now()
           let verdict: 'approved' | 'rejected' | 'inconclusive' = 'inconclusive'
           let spent = request.limit
@@ -181,7 +212,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       const complete = !signal.aborted && !breached && trials.length === cases.length
       const dataset = complete ? verificationDataset.parse({
         version: 1, baseline: scenario.bestOf ? 'Best of ' + scenario.bestOf + ' with verifier' : 'Extended single agent', institution: scenario.spec.name,
-        toolProfileHash: hashJson({ sharedVerification: scenario.sharedVerification, check: 'csv-integer-total/1' }),
+        toolProfileHash: hashJson({ sharedVerification: scenario.sharedVerification, ...(onlyCsv ? { check: profiles[0] } : { checks: profiles }) }),
         budget: scenario.budget, rows: trials.map(row => ({
           id: row.id, truth: row.truth, artifactHash: row.artifactHash,
           baseline: { verdict: row.baseline.verdict, usage: row.baseline.usage, head: row.baseline.head },
