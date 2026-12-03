@@ -10,6 +10,10 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { sha256Hex } from '../kernel/spec.js'
+import type { InferenceReceipt } from '../kernel/types.js'
+import { inferModelFamily } from '../runtime/pricing.js'
+import { createRelayMeterTransform } from '../runtime/relay-meter.js'
 import type { Provider } from '../shared/protocol.js'
 import type { CodingCheckOutput } from '../shared/coding.js'
 import { codingRuntimeNames, supportsCodingProvider } from '../shared/coding.js'
@@ -150,7 +154,20 @@ function normalizeCompatibleResponses(input: unknown[]) {
   return instructions.length ? [{ type: 'message', role: 'system', content: instructions }, ...messages] : messages
 }
 
-export async function serveCodingRelay(socket: string, assistant: ContainedAssistant, { provider, key }: CodingModel, model: string, runSignal: AbortSignal) {
+export type CodingRelayTelemetryOptions = {
+  agentId?: string
+  onReceipt?: (receipt: InferenceReceipt) => void
+  checkBudget?: () => { allowed: boolean; reason?: string }
+}
+
+export async function serveCodingRelay(
+  socket: string,
+  assistant: ContainedAssistant,
+  { provider, key }: CodingModel,
+  model: string,
+  runSignal: AbortSignal,
+  telemetry?: CodingRelayTelemetryOptions,
+) {
   const base = providerUrl(provider)
   const protocol = assistant === 'claude' ? 'messages' : assistant === 'codex' ? 'responses' : openCodeProtocols[provider.kind]
   const geminiModel = encodeURIComponent(model.replace(/^models\//, ''))
@@ -168,6 +185,13 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
         : protocol === 'gemini' ? path === geminiStream || path === geminiSingle
           : path === '/v1/responses'
     if (incoming.method !== 'POST' || !path || !allowed) { fail(404, 'Use the configured model API.'); return }
+    if (telemetry?.checkBudget) {
+      const check = telemetry.checkBudget()
+      if (!check.allowed) {
+        fail(429, check.reason ?? 'Institutional budget ceiling reached for coding relay.')
+        return
+      }
+    }
     const controller = new AbortController()
     outgoing.once('close', () => { if (!outgoing.writableFinished) controller.abort() })
     const signal = AbortSignal.any([runSignal, controller.signal, AbortSignal.timeout(180_000)])
@@ -192,10 +216,12 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
       if (protocol === 'messages') body.thinking = { type: 'disabled' }
       else if (protocol === 'responses' && Array.isArray(body.input)) body.input = normalizeCompatibleResponses(body.input)
     }
+    const startedAt = Date.now()
+    const serializedBody = JSON.stringify(body)
     try {
       const suffix = protocol === 'messages' && incoming.url?.endsWith('?beta=true') ? '?beta=true' : path === geminiStream ? '?alt=sse' : ''
       const upstreamPath = protocol === 'gemini' ? path.slice('/v1beta'.length) : path.slice('/v1'.length)
-      const response = await fetch(base + upstreamPath + suffix, { method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal })
+      const response = await fetch(base + upstreamPath + suffix, { method: 'POST', redirect: 'error', headers, body: serializedBody, signal })
       if (!response.ok) {
         await response.body?.cancel()
         const hint = response.status === 404 || response.status === 405 ? ' Check that the endpoint serves ' + upstreamPath + '.' : ''
@@ -206,9 +232,26 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
       const contentType = response.headers.get('content-type') ?? 'application/json'
       outgoing.writeHead(response.status, { 'content-type': contentType, 'cache-control': 'no-store' })
       const stream = Readable.fromWeb(response.body as unknown as ReadableStream)
+      const meter = telemetry?.onReceipt && path !== '/v1/messages/count_tokens'
+        ? createRelayMeterTransform({
+            protocol,
+            model,
+            modelFamily: inferModelFamily(provider.kind, model),
+            agentId: telemetry.agentId ?? assistant,
+            promptHash: sha256Hex(serializedBody),
+            startedAt,
+            contentType,
+            onReceipt: telemetry.onReceipt,
+          })
+        : undefined
       if (assistant === 'codex' && provider.kind === 'compatible' && /^text\/event-stream\b/i.test(contentType)) {
-        await pipeline(stream, completeCodexResponses, outgoing, { signal })
-      } else await pipeline(stream, outgoing, { signal })
+        if (meter) await pipeline(stream, meter, completeCodexResponses, outgoing, { signal })
+        else await pipeline(stream, completeCodexResponses, outgoing, { signal })
+      } else if (meter) {
+        await pipeline(stream, meter, outgoing, { signal })
+      } else {
+        await pipeline(stream, outgoing, { signal })
+      }
     } catch { if (!outgoing.destroyed) fail(502, 'The selected model endpoint could not be reached.') }
   })
   await new Promise<void>((resolve, reject) => {

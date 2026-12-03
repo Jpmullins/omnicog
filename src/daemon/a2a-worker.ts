@@ -9,7 +9,7 @@ import type { AgentExecutor, ExecutionEventBus, RequestContext } from '@a2a-js/s
 import { agentCardHandler, jsonRpcHandler, UserBuilder } from '@a2a-js/sdk/server/express'
 import type { Provider } from '../shared/protocol.js'
 import { workerExtension, workerInfoSchema, workerSkill, workerToken } from '../shared/workers.js'
-import { generate, providerUrl, validateKey } from './providers.js'
+import { infer, providerUrl, validateKey } from './providers.js'
 
 export const workerRpcPath = '/a2a'
 
@@ -61,10 +61,17 @@ export async function serveA2aWorker(options: WorkerOptions) {
       active.set(taskId, controller)
       update(TaskState.TASK_STATE_WORKING)
       try {
-        const answer = await generate(options.provider, options.key, prompt, controller.signal)
+        const result = await infer({
+          provider: options.provider,
+          key: options.key,
+          agentId: info.instanceId,
+          userPrompt: prompt,
+          signal: controller.signal,
+        })
         controller.signal.throwIfAborted()
         bus.publish(AgentEvent.artifactUpdate({ taskId, contextId, artifact: {
-          artifactId: randomUUID(), name: 'Report', description: '', parts: [textPart(answer)], metadata: undefined, extensions: [],
+          artifactId: randomUUID(), name: 'Report', description: '', parts: [textPart(result.text)],
+          metadata: { inferenceReceipt: result.receipt }, extensions: [],
         }, append: false, lastChunk: true, metadata: undefined }))
         completed += 1
         update(TaskState.TASK_STATE_COMPLETED)

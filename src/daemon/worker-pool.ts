@@ -2,13 +2,24 @@ import { randomUUID } from 'node:crypto'
 import { AGENT_CARD_PATH, Role, TaskState } from '@a2a-js/sdk'
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from '@a2a-js/sdk/client'
 import type { Client } from '@a2a-js/sdk/client'
+import { inferenceReceiptSchema } from '../kernel/types.js'
+import type { InferenceReceipt } from '../kernel/types.js'
 import type { ExecutorReceipt, WorkerConfig, WorkerProfile, WorkerStatus } from '../shared/workers.js'
 import { workerAddress, workerExtension, workerInfoSchema, workerSkill } from '../shared/workers.js'
 import { textFrom, textPart } from './a2a-worker.js'
 import type { Store } from './store.js'
 
 type ReadyWorker = { profile: WorkerProfile; client: Client; active: number; lastAssigned: number; error?: string }
-export type WorkerLease = { receipt: ExecutorReceipt; generate: (prompt: string, signal: AbortSignal, onReceipt: (id: string) => void) => Promise<string>; release: () => void }
+export type WorkerLease = {
+  receipt: ExecutorReceipt
+  generate: (
+    prompt: string,
+    signal: AbortSignal,
+    onReceipt: (id: string) => void,
+    onInferenceReceipt?: (receipt: InferenceReceipt) => void,
+  ) => Promise<string>
+  release: () => void
+}
 
 export class WorkerPool {
   private readonly ready = new Map<string, ReadyWorker>()
@@ -102,7 +113,7 @@ export class WorkerPool {
     let held = true
     return {
       receipt: { id, name, model, instanceId },
-      generate: (prompt, signal, onReceipt) => this.dispatch(chosen, prompt, signal, onReceipt),
+      generate: (prompt, signal, onReceipt, onInferenceReceipt) => this.dispatch(chosen, prompt, signal, onReceipt, onInferenceReceipt),
       release: () => {
         if (!held) return
         held = false
@@ -118,11 +129,22 @@ export class WorkerPool {
     await worker.client.cancelTask({ id: receipt.remoteTaskId, tenant: '', metadata: undefined }, { signal: AbortSignal.timeout(2000) }).catch(() => undefined)
   }
 
-  private async dispatch(worker: ReadyWorker, prompt: string, abort: AbortSignal, onReceipt: (id: string) => void): Promise<string> {
+  private async dispatch(
+    worker: ReadyWorker,
+    prompt: string,
+    abort: AbortSignal,
+    onReceipt: (id: string) => void,
+    onInferenceReceipt?: (receipt: InferenceReceipt) => void,
+  ): Promise<string> {
     const signal = AbortSignal.any([abort, AbortSignal.timeout(130_000)])
     const artifacts = new Map<string, string>()
     let remoteId = ''
     let terminal = false
+    const captureMetaReceipt = (metadata: Record<string, unknown> | undefined) => {
+      if (!onInferenceReceipt || !metadata || !('inferenceReceipt' in metadata)) return
+      const parsed = inferenceReceiptSchema.safeParse(metadata.inferenceReceipt)
+      if (parsed.success) onInferenceReceipt(parsed.data)
+    }
     try {
       for await (const event of worker.client.sendMessageStream({
         tenant: '', configuration: undefined, metadata: undefined,
@@ -139,11 +161,17 @@ export class WorkerPool {
         if (payload.$case === 'task') {
           remoteId = payload.value.id
           onReceipt(remoteId)
-          for (const artifact of payload.value.artifacts) artifacts.set(artifact.artifactId, textFrom(artifact.parts))
+          for (const artifact of payload.value.artifacts) {
+            artifacts.set(artifact.artifactId, textFrom(artifact.parts))
+            captureMetaReceipt(artifact.metadata as Record<string, unknown> | undefined)
+          }
         }
         if (payload.$case === 'artifactUpdate') {
           const artifact = payload.value.artifact
-          if (artifact) artifacts.set(artifact.artifactId, (payload.value.append ? artifacts.get(artifact.artifactId) ?? '' : '') + textFrom(artifact.parts))
+          if (artifact) {
+            artifacts.set(artifact.artifactId, (payload.value.append ? artifacts.get(artifact.artifactId) ?? '' : '') + textFrom(artifact.parts))
+            captureMetaReceipt(artifact.metadata as Record<string, unknown> | undefined)
+          }
         }
         if (payload.$case === 'task' || payload.$case === 'statusUpdate') {
           const status = payload.value.status
