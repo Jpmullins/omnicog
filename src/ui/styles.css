@@ -706,7 +706,7 @@ button.observation-count:hover { background: #182c33; }
 .agent-stage-label {
   position: absolute;
   z-index: 1;
-  transform: translate(-50%, -3px);
+  transform: translate(-50%, calc(-100% - 3px));
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   gap: 6px;

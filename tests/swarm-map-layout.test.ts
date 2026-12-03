@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PerspectiveCamera, Vector3 } from 'three'
+import { Group, PerspectiveCamera, Vector3 } from 'three'
+import { makeAgentCharacters } from '../src/ui/agent-characters.js'
 import { fitSwarmCamera, layoutSwarmMap, sameRosterLayout } from '../src/ui/swarm-map-layout.js'
 
 function roster(groups: [string, number][]) {
@@ -63,5 +64,26 @@ test('The 3D framing keeps the whole uneven roster visible in wide and narrow pa
       const screen = point.clone().project(camera)
       assert.ok(Math.abs(screen.x) < .93 && Math.abs(screen.y) < .93, 'An agent is outside the padded view')
     }
+  }
+})
+
+test('Message endpoints follow each character’s reaching hand in world space', () => {
+  const characters = makeAgentCharacters()
+  try {
+    const station = new Group()
+    station.position.set(4, .16, -8)
+    const character = characters.create('coordinator', '#b292ff')
+    station.add(character.figure)
+    const rest = character.figure.rotation.clone()
+    const outgoing = character.handAt(-Math.PI / 2, false)
+    const incoming = character.handAt(Math.PI / 2, true)
+    assert.ok(outgoing.x < station.position.x - .5)
+    assert.ok(incoming.x > station.position.x + .5)
+    assert.ok(outgoing.y > station.position.y + 1 && incoming.y > station.position.y + 1)
+    assert.ok(character.figure.rotation.equals(rest))
+    station.position.z += 3
+    assert.ok(outgoing.clone().add(new Vector3(0, 0, 3)).distanceTo(character.handAt(-Math.PI / 2, false)) < 1e-8)
+  } finally {
+    characters.dispose()
   }
 })

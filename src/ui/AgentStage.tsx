@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowRight, Crosshair, Focus, Play } from 'lucide-react'
 import {
   AmbientLight, BoxGeometry, BufferGeometry, Color, DirectionalLight, Group,
-  LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry,
+  LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, OctahedronGeometry,
   PerspectiveCamera, QuadraticBezierCurve3, Raycaster, RingGeometry, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three'
+import type { Object3D } from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import type { ObservedAgent, ObservedMessage } from '../shared/observation.js'
@@ -22,10 +23,20 @@ type Station = {
   point: Vector3
   model: ReturnType<ReturnType<typeof makeStationModels>['create']>
 }
+type Flight = {
+  path: QuadraticBezierCurve3
+  started: number
+  from: Station
+  to: Station
+  outgoing: number
+  incoming: number
+}
 type SceneHandle = { update: (input: Input) => void; fit: () => void; focus: () => void; replay: () => void; close: () => void }
 
 const statusLight = { working: '#62f4c3', attention: '#ffc175', waiting: '#94c3ff', done: '#b1e6cb' }
 const groupOrder = ['Operators', 'Coordination', 'Workers', 'Verification']
+const release = .19
+const arrival = .83
 function groupAgents(agents: readonly ObservedAgent[]) {
   const groups = new Map<string, ObservedAgent[]>()
   for (const agent of agents) {
@@ -71,7 +82,7 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
   const border = new LineBasicMaterial({ color: '#81abc9', transparent: true, opacity: .29 })
   const gridMaterial = new LineBasicMaterial({ color: '#91bee2', transparent: true, opacity: .11 })
   const edge = new MeshBasicMaterial({ color: '#bddeff', transparent: true, opacity: .58 })
-  const packet = new Mesh(new OctahedronGeometry(.36, 0), new MeshBasicMaterial({ color: '#efffff' }))
+  const packet = new Mesh(new OctahedronGeometry(.27, 0), new MeshBasicMaterial({ color: '#efffff' }))
   packet.visible = false
   scene.add(packet)
   const trail = Array.from({ length: 11 }, (_, i) => {
@@ -92,10 +103,7 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
   let input = start
   let stations = new Map<string, Station>()
   let footprint = new Vector3(12, 0, 8)
-  let path: QuadraticBezierCurve3 | undefined
-  let flightStart = 0
-  let flightFrom: Station | undefined
-  let flightTo: Station | undefined
+  let flight: Flight | undefined
   let frame = 0
   let attached = false
   let disposed = false
@@ -106,7 +114,7 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
   const position = new Vector3()
   const behind = new Vector3()
   const projected = new Vector3()
-  const labelOffset = new Vector3(0, .17, 1.67)
+  const labelOffset = new Vector3(0, 3.59, .3)
   const ray = new Raycaster()
   const pointer = new Vector2()
 
@@ -219,29 +227,33 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
     if (!from || !to || from === to) return
     onMessage(message)
     if (motion.matches) return
-    flightFrom = from
-    flightTo = to
-    const a = from.point.clone()
-    const b = to.point.clone()
-    a.y += from.model.height + .16
-    b.y += to.model.height + .16
+    stopFlight()
+    const dx = to.point.x - from.point.x
+    const dz = to.point.z - from.point.z
+    const outgoing = Math.atan2(dx, dz)
+    const incoming = Math.atan2(-dx, -dz)
+    const a = from.model.character.handAt(outgoing, false)
+    const b = to.model.character.handAt(incoming, true)
     const middle = a.clone().lerp(b, .5)
-    middle.y += Math.min(5.2, 1.75 + a.distanceTo(b) * .17)
-    path = new QuadraticBezierCurve3(a, middle, b)
+    middle.y += Math.min(4.4, .7 + a.distanceTo(b) * .17)
+    flight = { from, to, outgoing, incoming, path: new QuadraticBezierCurve3(a, middle, b), started: performance.now() }
     for (const [i, segment] of trail.entries()) segment.material.color.copy(from.model.color).lerp(to.model.color, i / (trail.length - 1))
     for (const [i, station] of [from, to].entries()) {
       const pulse = pulses[i]!
       pulse.position.copy(station.point)
-      pulse.position.y += .41
+      pulse.position.y += .57
       pulse.material.color.copy(station.model.color)
     }
-    flightStart = performance.now()
     surface.dataset.handoff = message.id
     schedule()
   }
 
   function stopFlight() {
-    path = undefined
+    if (flight) {
+      flight.from.model.character.reach(0, 0, false)
+      flight.to.model.character.reach(0, 0, true)
+      flight = undefined
+    }
     packet.visible = false
     for (const marker of [...trail, ...pulses]) marker.visible = false
     delete surface.dataset.handoff
@@ -253,7 +265,7 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
     if (!attached) return
     if (!stations.size || before.length !== next.agents.length || next.agents.some((agent, index) =>
       agent.id !== before[index]?.id || agent.group !== before[index]?.group)) {
-      if (path) stopFlight()
+      if (flight) stopFlight()
       setup(next.agents)
       if (!manuallyFramed) fit()
     }
@@ -277,16 +289,21 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
     frame = 0
     if (disposed || !attached) return
     controls.update()
-    if (path && flightFrom && flightTo) {
-      const progress = Math.max(0, (now - flightStart) / 1550)
-      if (progress < 1.26 && !motion.matches) {
-        const travel = Math.min(1, progress)
-        path.getPoint(travel, position)
+    if (flight) {
+      const { path, started, from, to, outgoing, incoming } = flight
+      const progress = Math.max(0, (now - started) / 1890)
+      if (progress < 1.17 && !motion.matches) {
+        const send = MathUtils.smoothstep(progress, 0, release) * (1 - MathUtils.smoothstep(progress, release, .5))
+        const receive = MathUtils.smoothstep(progress, .57, arrival) * (1 - MathUtils.smoothstep(progress, .89, 1.17))
+        from.model.character.reach(send, outgoing, false)
+        to.model.character.reach(receive, incoming, true)
+        const travel = (progress - release) / (arrival - release)
+        path.getPoint(MathUtils.clamp(travel, 0, 1), position)
         packet.position.copy(position)
         packet.rotation.set(travel * 7, travel * 9, 0)
-        packet.visible = progress < 1
+        packet.visible = travel >= 0 && travel < 1
         for (const [i, segment] of trail.entries()) {
-          const sample = progress - (i + 1) * .018
+          const sample = travel - (i + 1) * .018
           segment.visible = sample > 0 && sample < 1
           if (!segment.visible) continue
           path.getPoint(sample, behind)
@@ -296,7 +313,7 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
           segment.lookAt(position)
         }
         for (const [i, pulse] of pulses.entries()) {
-          const phase = i === 0 ? progress / .3 : (progress - .91) / .35
+          const phase = i === 0 ? travel / .3 : (progress - arrival) / .33
           pulse.visible = phase >= 0 && phase < 1
           if (!pulse.visible) continue
           pulse.scale.setScalar(.85 + 1.55 * phase)
@@ -325,8 +342,10 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
     pointer.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2)
     ray.setFromCamera(pointer, camera)
     for (const hit of ray.intersectObject(landscape, true)) {
-      const id = hit.object.parent?.userData.agent
-      if (typeof id === 'string') { input.onSelect(id); break }
+      for (let object: Object3D | null = hit.object; object && object !== landscape; object = object.parent) {
+        const id = object.userData.agent
+        if (typeof id === 'string') { input.onSelect(id); return }
+      }
     }
   }
   const takeCamera = () => { manuallyFramed = true }
@@ -366,7 +385,8 @@ function openStage(surface: HTMLDivElement, labels: Map<string, HTMLButtonElemen
       manuallyFramed = true
       const direction = camera.position.clone().sub(controls.target).normalize().multiplyScalar(13)
       controls.target.copy(station.point)
-      camera.position.copy(station.point).add(direction)
+      controls.target.y += 1.18
+      camera.position.copy(controls.target).add(direction)
       controls.update()
       schedule()
     },
