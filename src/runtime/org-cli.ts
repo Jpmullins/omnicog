@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { comparisonPlanSchema, runComparison } from '../bench/comparison-runner.js'
+import { continuingExperimentSchema, runContinuingExperiment } from '../bench/continuing-runner.js'
 import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
 import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
 import { compareVerification, verificationDataset } from '../bench/verification.js'
@@ -89,6 +90,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
+      'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
@@ -103,7 +105,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     else await certificateCommand(command, flags, files)
     return
   }
-  if (command === 'analyze' || command === 'probe' || command === 'compare' || command === 'compile') {
+  if (command === 'analyze' || command === 'probe' || command === 'compare' || command === 'compile' || command === 'viability') {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
@@ -116,7 +118,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       const result = compileOrganization(orgCompilationSchema.parse(data))
       await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
       console.log(JSON.stringify({ output, result: result.result, specHash: result.selection?.specHash }))
-    } else if (command === 'probe' || command === 'compare') {
+    } else if (command === 'probe' || command === 'compare' || command === 'viability') {
       const controller = new AbortController()
       const interrupt = () => controller.abort()
       process.on('SIGINT', interrupt)
@@ -124,10 +126,13 @@ export async function runOrgCli(args: string[]): Promise<void> {
       try {
         const result = command === 'probe'
           ? await runProbeExperiment(probeExperimentSchema.parse(data), process.env, controller.signal)
-          : await runComparison(comparisonPlanSchema.parse(data), process.env, controller.signal)
+          : command === 'compare' ? await runComparison(comparisonPlanSchema.parse(data), process.env, controller.signal)
+          : await runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, controller.signal)
         await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
-        console.log(JSON.stringify({ output, complete: result.complete, ...('usable' in result
-          ? { expected: result.expected, usable: result.usable } : { comparisons: result.reports.length }) }))
+        const summary = 'usable' in result ? { expected: result.expected, usable: result.usable }
+          : 'acceptedEnvironments' in result ? { environments: result.reports.length, qualified: result.acceptedEnvironments }
+          : { comparisons: result.reports.length }
+        console.log(JSON.stringify({ output, complete: result.complete, ...summary }))
         if (!result.complete) process.exitCode = controller.signal.aborted ? 130 : 2
       } finally {
         process.off('SIGINT', interrupt)

@@ -19,6 +19,8 @@ Each stage has an acceptance check. Commit and push the stage, then review the p
 
 The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker.md) keeps claims tied to their evidence. Unit and integration tests establish software behavior under recorded conditions. An empirical result needs the dataset and configuration, a comparison and scoring rule, the actual runs, and an analysis of uncertainty. Commercial evidence needs observed discovery, commitments, or usage. The original [roadmap](deliverables/C-research-roadmap.md) outlines longer-horizon experiments and financing gates.
 
+The [continuing viability benchmark](experiments/continuing-viability/README.md) defines the acceptance workloads. They have no zero-risk winning policy. To qualify, each workload must produce weak single-agent performance in both initial feedback cycles on a prespecified calibration set. Holdout analysis keeps the full trajectory, with particular attention to preventable loss, recovery, and resource use.
+
 ## Review log
 
 | Stage | Published review | Evidence |
@@ -29,3 +31,4 @@ The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker
 | Measurement | [`e05b391`](https://github.com/Jpmullins/omnicog/commit/e05b39131b6bb9fda6a6c9e7f18b96816cd028d8) | Reproduced the published trial count, plan hash, and metrology analysis from the archive. All four statistics tests passed after fetching the commit. The full suite passed 117 tests. |
 | Matched comparisons | [`8543717`](https://github.com/Jpmullins/omnicog/commit/85437177341169f88ff2d0e1835b2204f09a4115) | Verified the published baseline receipts, replayed all 24 institutional journals, and recomputed the statistics for all three conditions. The full suite passed 118 tests. The review identified model confusion about the decision target and permissible evidence citations. |
 | Memory and governance | [`9886a75`](https://github.com/Jpmullins/omnicog/commit/9886a7575d72f031d76d65bee7a791d2aa3b30b1) | Verified the fetched commit, the archived Ed25519 signature, the memory audit chain, and the local model follow-up. Reran the five governance checks, including 100 source revisions. The full suite passed 123 tests. |
+| Desktop replay | [`e62002d`](https://github.com/Jpmullins/omnicog/commit/e62002dd966ea8c52645b07bed521a6a2795e274) | Verified journal import and tamper rejection after fetching the commit. The full suite passed 125 tests. The [Linux native package checks](https://github.com/Jpmullins/omnicog/actions/runs/47006918632) passed on amd64 and arm64, including opening a journal and scrubbing before the decision. macOS verification is tracked [separately](https://github.com/Jpmullins/omnicog/actions/runs/47006918577). |

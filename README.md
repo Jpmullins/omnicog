@@ -133,7 +133,7 @@ OpenAI, Anthropic, Gemini, and compatible routes use the configured price per mi
 
 Use `org memory remember` with the verified journal, its head hash, and the original artifact to remember a reproducible checked fact. Supply `--memory <database> --subject <identifier>` on later runs to include current facts in the run's pinned context. `org memory history` shows source changes, contradictory results, and explicit adjudications. Use `org certify` and `org verify-certificate` to issue and verify a decision against an Ed25519 signing key you control. The [memory example](research/experiments/verified-memory/README.md) contains the archived records.
 
-Use `org probe` for behavioral measurement, `org compare` for paired verification, and `org compile` for budget- and calibration-gated configuration selection. Run `omnicog org --help` for file and command options.
+Use `org probe` for behavioral measurement, `org compare` for paired verification, `org viability` for continuing environments with weak early single-agent performance, and `org compile` for budget- and calibration-gated configuration selection. Run `omnicog org --help` for file and command options.
 
 ## Swarms from CSV files
 
