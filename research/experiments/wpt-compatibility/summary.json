@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "sourceCommit": "4027196e9bbe7a431dd83606726d5a4e03f5534e",
+  "providerVersion": "0.20.1+7124b12a.dev",
+  "model": [
+    {
+      "id": "qwen3.8-27b",
+      "root": "Qwen/Qwen3.8-27B-FP8"
+    }
+  ],
+  "registrationSha256": "49f4f292cdf49171e22e01f689c1e90cdc0ff033cef244e4dcd796a7eead9211",
+  "manifestHash": "8113cb2f5319235ea5081a936edb3c1bd26f3139e09515ee1aad2dabf40ac60c",
+  "planSha256": "4e71185da0a637259cec7825f2ef87e04f66a98d9e15ae63a81503fdc9be3ce8",
+  "configHash": "990a556f7348ce5dc3055d28adcbda7c8923e2640239f559ea14a709749c447f",
+  "reportHash": "7811ee0342edecb84a43b547c237c84de5c5c8d41d02bc6e6dc7fdcffeee7dc7",
+  "rawSha256": "be4d38adc1178a475e664e7182bc1b0fa91f9c3a5ff05fffde75d0d43d0b57bb",
+  "reportSha256": "79bb146183a80b0350700c00d20351f5d55e5b1152302b113251c7854990c1a1",
+  "inferenceCalls": 504
+}

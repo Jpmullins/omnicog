@@ -13,6 +13,21 @@ This Experiment 2 study uses aligned stable Chrome, Firefox, and Safari runs pub
 
 The main contrast measures decisions on genuinely incomplete published reports. The comparison with shared receipts measures preservation of the same verified result. Both apply to this frozen three-browser frame and the registered model.
 
+## Results
+
+The registered Qwen route metered all 504 calls and accounted for 84 checks. There were 500 usable replies. The four unusable replies consumed the full 256-output-token allowance and occurred on two passing cases in the raw condition. Both policies had usable replies on all 14 incomplete cases in each condition. [Recorded requests and decision journals](run.json.gz) · [Source and report digests](summary.json)
+
+| Condition | Policy | False approvals | False rejections | Unsupported commitments | Input tokens | Output tokens |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| Raw | Best of two with verifier | 4/14 | 0/14 | 0/14 | 37,545 | 13,712 |
+| Raw | Institution | 4/14 | 2/14 | 0/14 | 56,460 | 11,925 |
+| Shared check | Best of two with verifier | 1/14 | 0/14 | 0/14 | 57,753 | 12,884 |
+| Shared check | Institution | 0/14 | 0/14 | 0/14 | 77,539 | 14,394 |
+
+Both policies abstained on every incomplete report. The primary paired difference was zero and the Holm-adjusted result was 1.00. The pilot advantage criterion was unmet. A zero count in 14 cases gives a one-sided 95% upper bound of 19.3% under the independent-case model. The same bound applies to institutional false rejections with shared checks and exceeds the registered 5% ceiling.
+
+Sharing deterministic findings reduced the observed false approvals in both arms. The one remaining baseline false approval was a single discordant case, with a Holm-adjusted result of 1.00. The institution used 33.4% more total tokens in the raw condition and 30.1% more with shared checks. Both policies used 126 model calls per condition. The scenarios share cases and browser releases, so generalization requires evidence beyond this frame.
+
 ## Run and verify the inputs
 
 ```sh

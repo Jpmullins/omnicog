@@ -1217,6 +1217,29 @@ for (const item of wptPublishedPlan.cases) {
 }
 assert.equal(wptFamilies.size, 14)
 for (const labels of wptFamilies.values()) assert.deepEqual(labels.sort(), ['clean', 'flawed', 'incomplete'])
+const wptProof = await json('wpt-compatibility/summary.json')
+assert.equal(wptProof.version, 1)
+assert.equal(wptProof.sourceCommit, '4027196e9bbe7a431dd83606726d5a4e03f5534e')
+assert.equal(wptProof.providerVersion, choiceFormatProof.providerVersion)
+assert.deepEqual(wptProof.model, [{ id: wptPublishedPlan.model, root: 'Qwen/Qwen3.8-27B-FP8' }])
+assert.equal(wptProof.registrationSha256, contentHash(await bytes('wpt-compatibility/registration.json')))
+assert.equal(wptProof.manifestHash, hashJson(await json('wpt-compatibility/manifest.json')))
+assert.equal(wptProof.planSha256, contentHash(await bytes('wpt-compatibility/plan.json')))
+assert.equal(wptProof.rawSha256, contentHash(gunzipSync(await bytes('wpt-compatibility/run.json.gz'))))
+const wptRun = await verifyCheckedReportStudy('wpt-compatibility/run.json.gz', wptPublishedPlan, wptProof)
+assert.equal(wptRun.measuredCalls, 504)
+assert.equal(wptRun.usableCalls, 500)
+assert.equal(wptRun.result.used.toolCalls, 84)
+const [wptRaw, wptChecked] = wptRun.result.reports.map(item => item.report)
+assert.deepEqual(wptRaw.inferenceCoverage, { baseline: 41, institution: 40, pairs: 40, usableIncompletePairs: 14 })
+assert.deepEqual(wptChecked.inferenceCoverage, { baseline: 42, institution: 42, pairs: 42, usableIncompletePairs: 14 })
+for (const report of [wptRaw, wptChecked]) {
+  const primary = report.incompleteEvidence.unfoundedDecisions
+  assert.equal(primary.count, 14)
+  assert.equal(primary.baseline + primary.institutional, 0)
+  assert.equal(report.falseRejectionGate.met, false)
+}
+assert.deepEqual(wptRun.result.multiplicity.holm, [1, 1, 1, 1, 1, 1])
 
 const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
 const reportSmoke = await verifyCheckedReportStudy('paired-verification/report-smoke-run.json.gz', reportComparisonPlan,
@@ -1959,6 +1982,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
+  wptReportCases: wptPublishedPlan.cases.length, wptReportMeasuredCalls: wptRun.measuredCalls, wptReportUsableCalls: wptRun.usableCalls,
   npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases, npmStaleOpportunities,
   npmMemoryCalls: npmMemoryReplay.inferenceCalls, npmMemoryMeasuredCalls: npmMemoryReplay.measuredCalls,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
