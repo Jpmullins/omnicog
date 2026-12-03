@@ -18,7 +18,7 @@
     "postinstall": "node scripts/backport-zod-bounds.mjs",
     "preview": "node scripts/backport-zod-bounds.mjs && vite --host 127.0.0.1",
     "check": "tsc --noEmit",
-    "bench": "npm run check && tsc && node build/src/bench/cli.js",
+    "bench": "node scripts/backport-zod-bounds.mjs && tsc && node build/src/bench/cli.js",
     "build": "node scripts/backport-zod-bounds.mjs && tsc && vite build && vite build --config vite.mcp.config.mjs && node scripts/package-worker.mjs --desktop",
     "test": "node scripts/backport-zod-bounds.mjs && tsc && node --test build/tests/*.test.js",
     "package": "npm run build && electron-builder",

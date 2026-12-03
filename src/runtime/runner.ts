@@ -266,23 +266,25 @@ export class OrgRunner {
   private async executeCommands(initialCommands: KernelCommand[]): Promise<void> {
     let queue = [...initialCommands]
 
-    while (queue.length > 0 && !this.roleAbortController.signal.aborted && !this.isTerminal()) {
+    while (queue.length > 0) {
       const roleDispatches: Extract<KernelCommand, { type: 'dispatch_role' }>[] = []
       for (const cmd of queue) {
-        if (cmd.type === 'dispatch_role') {
-          roleDispatches.push(cmd)
-        } else if (cmd.type === 'dispatch_shadow') {
-          this.launchShadow(cmd)
-        } else if (cmd.type === 'persist_crystals') {
+        if (cmd.type === 'persist_crystals') {
           try {
             await this.onPersistCrystals?.(cmd.orgId, cmd.crystals)
           } catch {
             // Persistence failure must never strand active phase reservations
           }
+        } else if (!this.roleAbortController.signal.aborted && !this.isTerminal()) {
+          if (cmd.type === 'dispatch_role') {
+            roleDispatches.push(cmd)
+          } else if (cmd.type === 'dispatch_shadow') {
+            this.launchShadow(cmd)
+          }
         }
       }
       queue = []
-      if (roleDispatches.length === 0) break
+      if (roleDispatches.length === 0 || this.roleAbortController.signal.aborted || this.isTerminal()) break
 
       // Execute all roles in the current phase barrier IN PARALLEL; never fail-stop siblings!
       const nextQueue: KernelCommand[] = []

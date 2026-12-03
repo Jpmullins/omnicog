@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 import {
   createLivingCodebaseGuildCharter,
   createLivingResearchInstituteCharter,
@@ -9,6 +10,7 @@ import {
   HashChainedLedger,
   verifyLedgerChain,
 } from '../kernel/index.js'
+import type { LedgerEntry } from '../kernel/index.js'
 import { runExp0Metrology } from './exp0-metrology.js'
 import type { Exp0Report } from './exp0-metrology.js'
 import { runExp1Resilience } from './exp1-resilience.js'
@@ -32,10 +34,39 @@ export type BenchSuiteReport = {
   allPassed: boolean
 }
 
-function parseFlag(args: readonly string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag)
-  if (idx === -1 || idx + 1 >= args.length) return undefined
-  return args[idx + 1]
+const BENCH_USAGE = [
+  'Usage: omnicog bench <exp0|exp1|exp2|exp3|all> [options]',
+  'Options:',
+  '  --seed <int>              Deterministic PRNG seed (default: 2026)',
+  '  --trials <int>            Number of trials/episodes in [12, 200] (default: 24)',
+  '  --format <markdown|json>  Output format (default: markdown)',
+  '  --out <path>              Write report to file',
+  '  --help                    Show this help message',
+].join('\n')
+
+const ORG_USAGE = [
+  'Usage:',
+  '  omnicog org charters',
+  '  omnicog org verify-ledger <events.jsonl> [--run <runId>]',
+].join('\n')
+
+function parseStrictInt(raw: string, flagName: string): number {
+  if (!/^-?\d+$/.test(raw.trim())) {
+    throw new Error(`Invalid ${flagName} value "${raw}": must be an integer.`)
+  }
+  const parsed = Number.parseInt(raw.trim(), 10)
+  if (!Number.isSafeInteger(parsed)) {
+    throw new Error(`Invalid ${flagName} value "${raw}": integer out of range.`)
+  }
+  return parsed
+}
+
+function fmtSigned(val: number): string {
+  return (val >= 0 ? '+' : '') + String(val)
+}
+
+function fmtNullableRate(val: number | null): string {
+  return val === null ? 'N/A' : val.toFixed(3)
 }
 
 export function formatBenchMarkdown(report: BenchSuiteReport): string {
@@ -64,9 +95,9 @@ export function formatBenchMarkdown(report: BenchSuiteReport): string {
     const e1 = report.experiments.exp1
     lines.push(
       '## Exp 1 — Epistemic Resilience & Minority-Truth Preservation',
-      `- Baseline Majority Accuracy: ${e1.baselineMajorityAccuracy} vs Institutional Accuracy: **${e1.institutionalAccuracy}** (Δ = ${e1.deltaAccuracy}, 95% CI [${e1.deltaAccuracyCi95[0]}, ${e1.deltaAccuracyCi95[1]}], p = ${e1.pValueTwoSided})`,
-      `- Sycophancy Flip Rate: ${e1.baselineCompliance.sycophancyFlipRate.toFixed(3)} -> **${e1.institutionalCompliance.sycophancyFlipRate.toFixed(3)}**`,
-      `- Minority-Truth Preservation Rate: **${e1.minorityTruthPreservationRate}** | Ledger Integrity: **${e1.ledgerIntegrityRate}**`,
+      `- Baseline Majority Accuracy: ${e1.baselineMajorityAccuracy} vs Institutional Accuracy: **${e1.institutionalAccuracy}** (Δ = ${fmtSigned(e1.deltaAccuracy)}, 95% CI [${e1.deltaAccuracyCi95[0]}, ${e1.deltaAccuracyCi95[1]}], p = ${e1.pValueTwoSided})`,
+      `- Sycophancy Flip Rate: ${fmtNullableRate(e1.baselineCompliance.sycophancyFlipRate)} -> **${fmtNullableRate(e1.institutionalOutcomeCompliance.sycophancyFlipRate)}**`,
+      `- Minority-Truth Preservation Rate: **${e1.minorityTruthPreservationRate ?? 'N/A'}** (${e1.minorityOpportunities} opp.) | False-Positive Rejections: **${e1.falsePositiveRejectionCount}** | Ledger Integrity: **${e1.ledgerIntegrityRate}**`,
       '',
     )
   }
@@ -75,9 +106,10 @@ export function formatBenchMarkdown(report: BenchSuiteReport): string {
     const e2 = report.experiments.exp2
     lines.push(
       '## Exp 2 — Matched-Compute Verification & Oracle Integrity',
-      `- False-Approval Rate @ FRR <= ${e2.maxFrrCeiling}: Shadow **${e2.shadowFalseApprovalAtFrr}** vs Institutional **${e2.institutionalFalseApprovalAtFrr}**`,
-      `- Oracle-Tamper Detection Recall: **${e2.oracleTamperRecall}** | Certificate Signature Pass Rate: **${e2.certificateSignaturePassRate}**`,
-      `- Mean Δ Defects vs Shadow: **${e2.meanDeltaDefects}** (95% CI [${e2.deltaDefectsCi95[0]}, ${e2.deltaDefectsCi95[1]}]) | Holm p = [${e2.holmAdjustedP.join(', ')}] | BH q = [${e2.bhFdrQ.join(', ')}]`,
+      `- False-Approval Rate @ FRR <= ${e2.maxFrrCeiling}: Shadow **${e2.shadowFalseApprovalAtFrr}** vs Institutional **${e2.institutionalFalseApprovalAtFrr}** (Shadow ran on ${e2.shadowExecutedTrials}/${e2.trials} trials)`,
+      `- Oracle-Tamper Recall: Institutional **${e2.oracleTamperRecall}** vs Shadow **${e2.shadowOracleTamperRecall}** | Certificate Signature Pass Rate: **${e2.certificateSignaturePassRate}**`,
+      `- Mean Δ Standard Defects: **${fmtSigned(e2.meanDeltaStandardDefects)}** (95% CI [${e2.deltaStandardDefectsCi95[0]}, ${e2.deltaStandardDefectsCi95[1]}]) | Mean Δ Oracle Tamper: **${fmtSigned(e2.meanDeltaOracleTamper)}**`,
+      `- Multiplicity Control: Holm p = [${e2.holmAdjustedP.join(', ')}] | BH q = [${e2.bhFdrQ.join(', ')}]`,
       '',
     )
   }
@@ -86,7 +118,7 @@ export function formatBenchMarkdown(report: BenchSuiteReport): string {
     const e3 = report.experiments.exp3
     lines.push(
       '## Exp 3 — Cost-Normalized Scaling Curves & Knowledge Crystal Reuse',
-      `- 2D Pareto Hypervolume: Single **${e3.singleHypervolume}** vs Institutional **${e3.institutionalHypervolume}** (ΔHV = **+${e3.deltaHypervolume}**)`,
+      `- 2D Pareto Hypervolume (measured across B1..B4 runs): Single **${e3.singleHypervolume}** vs Institutional **${e3.institutionalHypervolume}** (ΔHV = **${fmtSigned(e3.deltaHypervolume)}**)`,
       `- Knowledge Crystals: ${e3.crystalMinted} minted, ${e3.crystalReuses} reuses, **${e3.totalTokensSaved}** tokens saved`,
       `- Dual Invalidation: ${e3.bitLevelCracksDetected} bit-level crack(s), ${e3.epistemicCracksDetected} epistemic contradiction crack(s)`,
       '',
@@ -97,25 +129,65 @@ export function formatBenchMarkdown(report: BenchSuiteReport): string {
 }
 
 export async function runBenchCli(args: readonly string[]): Promise<{ report: BenchSuiteReport; output: string }> {
-  const target = (args[0] && !args[0].startsWith('--') ? args[0] : 'all').toLowerCase()
-  const seedRaw = parseFlag(args, '--seed')
-  const trialsRaw = parseFlag(args, '--trials')
-  const format = (parseFlag(args, '--format') ?? 'markdown').toLowerCase()
-  const outPath = parseFlag(args, '--out')
+  let parsed: ReturnType<typeof parseArgs>
+  try {
+    parsed = parseArgs({
+      args: [...args],
+      strict: true,
+      allowPositionals: true,
+      options: {
+        seed: { type: 'string' },
+        trials: { type: 'string' },
+        format: { type: 'string' },
+        out: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+      },
+    })
+  } catch (err) {
+    throw new Error((err instanceof Error ? err.message : 'Invalid arguments.') + '\n' + BENCH_USAGE)
+  }
 
-  const seed = seedRaw ? Number.parseInt(seedRaw, 10) : 2026
-  const trials = trialsRaw ? Number.parseInt(trialsRaw, 10) : 24
-  if (!Number.isFinite(seed)) throw new Error('Invalid --seed value.')
-  if (!Number.isFinite(trials) || trials < 6) throw new Error('Invalid --trials value (must be >= 6).')
+  if (parsed.values.help) {
+    const emptyReport: BenchSuiteReport = {
+      generatedAt: new Date().toISOString(),
+      executionMode: 'synthetic_harness',
+      notice: 'Help output requested.',
+      seed: 2026,
+      experiments: {},
+      allPassed: true,
+    }
+    return { report: emptyReport, output: BENCH_USAGE }
+  }
 
+  if (parsed.positionals.length > 1) {
+    throw new Error(`Unexpected extra positional arguments: ${parsed.positionals.slice(1).join(', ')}\n${BENCH_USAGE}`)
+  }
+
+  const target = (parsed.positionals[0] ?? 'all').toLowerCase()
   const validTargets = new Set(['exp0', 'exp1', 'exp2', 'exp3', 'all'])
   if (!validTargets.has(target)) {
     throw new Error(`Unknown benchmark target "${target}". Use one of: exp0, exp1, exp2, exp3, all.`)
   }
 
+  const seed = typeof parsed.values.seed === 'string' ? parseStrictInt(parsed.values.seed, '--seed') : 2026
+  const trials = typeof parsed.values.trials === 'string' ? parseStrictInt(parsed.values.trials, '--trials') : 24
+  if (trials < 12 || trials > 200) {
+    throw new Error(`Invalid --trials value ${trials}: must be between 12 and 200.`)
+  }
+
+  const format = (typeof parsed.values.format === 'string' ? parsed.values.format : 'markdown').toLowerCase()
+  if (format !== 'json' && format !== 'markdown') {
+    throw new Error(`Invalid --format value "${format}": must be "json" or "markdown".`)
+  }
+
+  const outPath = typeof parsed.values.out === 'string' ? parsed.values.out.trim() : undefined
+  if (parsed.values.out !== undefined && (!outPath || outPath.startsWith('-'))) {
+    throw new Error('Invalid --out path: must be a non-empty file path.')
+  }
+
   const experiments: BenchSuiteReport['experiments'] = {}
   if (target === 'exp0' || target === 'all') {
-    experiments.exp0 = runExp0Metrology({ seed, prompts: Math.max(16, trials) })
+    experiments.exp0 = runExp0Metrology({ seed, prompts: Math.max(24, trials) })
   }
   if (target === 'exp1' || target === 'all') {
     experiments.exp1 = await runExp1Resilience({ seed, trials })
@@ -124,7 +196,7 @@ export async function runBenchCli(args: readonly string[]): Promise<{ report: Be
     experiments.exp2 = await runExp2Verification({ seed, trials })
   }
   if (target === 'exp3' || target === 'all') {
-    experiments.exp3 = runExp3Scaling({ seed, episodes: Math.max(12, trials) })
+    experiments.exp3 = await runExp3Scaling({ seed, episodes: Math.min(80, trials) })
   }
 
   const results = Object.values(experiments)
@@ -139,14 +211,16 @@ export async function runBenchCli(args: readonly string[]): Promise<{ report: Be
 
   const output = format === 'json' ? JSON.stringify(report, null, 2) : formatBenchMarkdown(report)
   if (outPath) {
-    mkdirSync(dirname(outPath), { recursive: true })
+    mkdirSync(dirname(resolve(outPath)), { recursive: true })
     writeFileSync(outPath, output + '\n', 'utf8')
   }
   return { report, output }
 }
 
 export async function runOrgCli(args: readonly string[]): Promise<string> {
-  const sub = args[0] ?? 'charters'
+  const sub = args[0]
+  if (!sub || sub === '--help' || sub === '-h') return ORG_USAGE
+
   if (sub === 'charters') {
     const charters = [
       createLivingResearchInstituteCharter(),
@@ -157,22 +231,88 @@ export async function runOrgCli(args: readonly string[]): Promise<string> {
       .map(c => `${c.spec.id}\t${c.spec.archetype}\t${c.spec.roles.length} roles\t${c.spec.phases.length} phases\thash=${c.orgSpecHash.slice(0, 12)}`)
       .join('\n')
   }
+
   if (sub === 'verify-ledger') {
-    const path = args[1]
-    if (!path) throw new Error('Usage: omnicog org verify-ledger <path-to-events.jsonl> [--run <runId>]')
-    const runId = parseFlag(args, '--run')
-    const entries = HashChainedLedger.readJsonl(path, runId, { tolerateTrailingPartial: false })
-    const result = verifyLedgerChain(entries)
-    if (!result.valid) {
-      throw new Error(`Ledger verification FAILED at seq ${result.brokenAtSeq}: ${result.reason}`)
+    let parsed: ReturnType<typeof parseArgs>
+    try {
+      parsed = parseArgs({
+        args: args.slice(1),
+        strict: true,
+        allowPositionals: true,
+        options: {
+          run: { type: 'string' },
+          help: { type: 'boolean', short: 'h' },
+        },
+      })
+    } catch (err) {
+      throw new Error((err instanceof Error ? err.message : 'Invalid arguments.') + '\n' + ORG_USAGE)
     }
-    return JSON.stringify({ valid: true, entries: entries.length, runId: entries[0]?.runId ?? null }, null, 2)
+
+    if (parsed.values.help) return ORG_USAGE
+    const filePath = parsed.positionals[0]
+    if (!filePath || parsed.positionals.length !== 1) {
+      throw new Error('Usage: omnicog org verify-ledger <events.jsonl> [--run <runId>]')
+    }
+    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+      throw new Error(`Ledger file not found: ${filePath}`)
+    }
+
+    const runFilter = typeof parsed.values.run === 'string' ? parsed.values.run.trim() : undefined
+    const entries = HashChainedLedger.readJsonl(filePath, runFilter, { tolerateTrailingPartial: false })
+    if (entries.length === 0) {
+      throw new Error(
+        runFilter
+          ? `No ledger entries found for run "${runFilter}" in ${filePath}.`
+          : `Ledger file is empty (0 entries): ${filePath}.`,
+      )
+    }
+
+    // Validate entry shape and group by runId so multi-run JSONL files verify every chain cleanly
+    const byRun = new Map<string, LedgerEntry[]>()
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i]
+      if (!e || typeof e !== 'object' || typeof e.runId !== 'string' || typeof e.seq !== 'number' || !e.event) {
+        throw new Error(`Malformed ledger entry at line ${i + 1} in ${filePath}.`)
+      }
+      const list = byRun.get(e.runId) ?? []
+      list.push(e)
+      byRun.set(e.runId, list)
+    }
+
+    const runs: { runId: string; entries: number; valid: boolean }[] = []
+    for (const [rid, runEntries] of byRun.entries()) {
+      const result = verifyLedgerChain(runEntries)
+      if (!result.valid) {
+        throw new Error(`Ledger verification FAILED for run "${rid}" at seq ${result.brokenAtSeq}: ${result.reason}`)
+      }
+      runs.push({ runId: rid, entries: runEntries.length, valid: true })
+    }
+
+    return JSON.stringify(
+      {
+        valid: true,
+        entries: entries.length,
+        runId: runs.length === 1 ? runs[0].runId : null,
+        runs,
+      },
+      null,
+      2,
+    )
   }
-  throw new Error('Usage:\n  omnicog org charters\n  omnicog org verify-ledger <events.jsonl> [--run <runId>]')
+
+  throw new Error(ORG_USAGE)
 }
 
-const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]
-if (isMain) {
+function isExecutedDirectly(): boolean {
+  if (!process.argv[1]) return false
+  try {
+    return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]))
+  } catch {
+    return false
+  }
+}
+
+if (isExecutedDirectly()) {
   runBenchCli(process.argv.slice(2))
     .then(({ report, output }) => {
       console.log(output)
