@@ -10,6 +10,8 @@ import { continuingExperimentSchema } from '../build/src/bench/continuing-runner
 import {
   bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
+import { generateHandoffCorpus } from '../build/src/bench/handoff-corpus.js'
+import { handoffStudySchema } from '../build/src/bench/handoff-study.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
@@ -541,6 +543,51 @@ const viability = await verifyContinuingStudy('continuing-viability', 'viability
 const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz')
 const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
 
+const handoffPlan = handoffStudySchema.parse(await json('open-ended-handoff/plan.json'))
+const handoffCorpus = generateHandoffCorpus(handoffPlan.corpus)
+let independentlyCheckedHandoffClaims = 0
+for (const dossier of [...handoffCorpus.calibration, ...handoffCorpus.holdout]) {
+  const evidence = []
+  for (const criterion of dossier.criteria) {
+    const records = dossier.documents.filter(document => document.excerpt.includes(criterion.label))
+    const amendment = records.find(record => /^(Signed amendment|Effective release addendum)/.test(record.excerpt))
+    const truth = dossier.truth.find(claim => claim.criterion === criterion.id)
+    let limit
+    let previous
+    if (dossier.family === 'publishing') {
+      const [, id, change, direction] = /Amend record (r\d+) by (\d+) (upward|downward)/.exec(amendment.excerpt)
+      previous = records.find(record => record.id === id)
+      const [, original] = /originally asked for at (?:least|most) (\d+)/.exec(previous.excerpt)
+      limit = Number(original) + (direction === 'upward' ? Number(change) : -Number(change))
+    } else {
+      const [, replacement] = /with at (?:least|most) (\d+)/.exec(amendment.excerpt)
+      limit = Number(replacement)
+    }
+    const measurement = records.find(record => /^(Signed update|The signed booking ledger)/.test(record.excerpt))
+    if (!measurement) {
+      assert.ok(records.some(record => /^Signed measurement log/.test(record.excerpt)))
+      assert.equal(truth, undefined)
+      evidence.push(null)
+      continue
+    }
+    let observed
+    if (dossier.family === 'venue') {
+      const [, total, rehearsal] = /ledger for [\w-]+ has (\d+).*including (\d+) assigned/.exec(measurement.excerpt)
+      observed = Number(total) - Number(rehearsal)
+    } else {
+      const [, reading] = /reading of .* is (\d+)\./.exec(measurement.excerpt)
+      observed = Number(reading)
+    }
+    assert.deepEqual(truth, { criterion: criterion.id, scope: dossier.scope, limit, observed,
+      references: [previous?.id, amendment.id, measurement.id].filter(Boolean) })
+    evidence.push(criterion.minimum ? observed >= limit : observed <= limit)
+    independentlyCheckedHandoffClaims++
+  }
+  assert.equal(dossier.expected, evidence.includes(false) ? 'reject' : evidence.every(Boolean) ? 'approve' : 'abstain')
+}
+assert.equal(handoffCorpus.corpusHash, '56d64c39ddd165d109d14f263db376b64f7f842e2dc45b14550bbf98c3f273a1')
+assert.equal(independentlyCheckedHandoffClaims, 160)
+
 async function verifyMemoryStudy(folder) {
   const memory = await compressed(folder + '/memory-run.json.gz')
   const plan = memoryExperimentSchema.parse(await json(folder + '/plan.json'))
@@ -857,4 +904,4 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls,
   memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length,
-  deterministicCompressorCases: compressorCases.length }))
+  deterministicCompressorCases: compressorCases.length, independentlyCheckedHandoffClaims }))

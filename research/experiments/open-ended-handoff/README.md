@@ -16,3 +16,5 @@ study_dir=$(mktemp -d)
 cp research/experiments/open-ended-handoff/{plan,manifest}.json "$study_dir/"
 node build/src/daemon/cli.js bench --manifest "$study_dir/manifest.json" --report "$study_dir/summary.json"
 ```
+
+The archive verifier reads the dossier text independently of the annotations. It reconstructed all 160 available claims, all 20 missing readings, and all 60 expected decisions before the registered inference. This control uses the simulator's fixed text templates and establishes a deterministic ceiling for this corpus. [Corpus verifier](../../../scripts/verify-cie-evidence.mjs)
