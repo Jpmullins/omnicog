@@ -19,3 +19,16 @@ node build/src/daemon/cli.js org viability \
   --input research/experiments/mirrored-viability/plan.json \
   --report /tmp/mirrored-viability-run.json
 ```
+
+## Results
+
+The registered study completed all 3,408 measured model calls across two environments and 12 independent holdout seed pairs per environment. The early calibration gate passed in both environments. The extended single model hedged on every calibration cycle, and all three model policies hedged in the first two cycles of every holdout episode. As scored by the registered favorable-action measure, none of those early hedges counted as a correct commitment. The chance of a ten-cycle episode without an unavoidable shock was 27.85%, including under fully informed action selection. [Recorded requests, judgments, and trajectories](run.json.gz) · [Digests and provenance](summary.json)
+
+| Environment | Extended single | Organization | Best-of-two | Bayesian direct-loss control |
+| :--- | ---: | ---: | ---: | ---: |
+| Service capacity | 25.13 | 25.53 | 25.84 | 19.55 |
+| Evidence continuity | 42.98 | 43.20 | 43.74 | 25.53 |
+
+The table reports mean cumulative loss per ten-cycle episode. The preregistered organization-minus-best-of-two difference was −0.31 in service capacity (97.5% paired interval −1.25 to 0.00) and −0.53 in evidence continuity (−3.01 to 1.94). Neither interval met the registered criterion for an organizational advantage. The extended single controller also had slightly lower mean loss than the organization in both environments. One best-of-two selection in evidence continuity fell outside the submitted actions, and the registered hedge fallback handled it.
+
+The Bayesian control had the lowest mean loss with zero model calls. Its losses were lower than the organization's by 5.98 in service capacity (descriptive 95% paired interval −1.66 to 14.85) and by 17.68 in evidence continuity (8.82 to 26.69). The control used the simulator's known response and transition model. In service capacity, its mean loss in the first two cycles was identical to all three model policies at 5.80. Its mean loss over the later eight cycles was 13.75, compared with 19.33 for the single model and 19.73 for the organization. This comparison establishes a control for these two simulated processes and this pinned model route.

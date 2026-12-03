@@ -357,6 +357,57 @@ for (const scenario of comparison.reports) {
   }
 }
 
+const reportComparisonArchive = 'paired-verification/report-smoke-run.json.gz'
+const reportComparison = await compressed(reportComparisonArchive)
+const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
+const reportComparisonProof = await json('paired-verification/report-smoke-summary.json')
+assert.equal(reportComparison.configHash, hashJson(reportComparisonPlan))
+assert.equal(reportComparisonProof.configHash, reportComparison.configHash)
+assert.equal(reportComparisonProof.reportHash, hashJson(reportComparison))
+assert.equal(reportComparisonProof.reportSha256, contentHash(await bytes(reportComparisonArchive)))
+assert.equal(reportComparison.complete, true)
+assert.equal(reportComparison.breached, false)
+const reportUsage = { ...zeroUsage }
+for (const scenario of reportComparison.reports) {
+  assert.deepEqual(regular(compareVerification(scenario.dataset, { ...reportComparisonPlan, maxFalseRejection: 0.05 })), scenario.report)
+  assert.equal(scenario.report.falseRejectionGate.met, false)
+  assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: true, checks: ['junit-tests/1', 'sarif-findings/1'] }))
+  assert.deepEqual(scenario.trials.map(trial => trial.id), reportComparisonPlan.cases.map(item => item.id))
+  for (const trial of scenario.trials) {
+    const fixture = reportComparisonPlan.cases.find(item => item.id === trial.id)
+    assert.ok(fixture && 'report' in fixture)
+    const { state } = replayJournal(trial.institution.records, trial.institution.head)
+    assert.equal(trial.artifactHash, contentHash(fixture.report))
+    const checked = state.evidence.get(fixture.check.id)
+    assert.equal(checked?.checked, true)
+    assert.deepEqual(checked.receipt, checkInput(state.artifact, fixture.report, [fixture.check])[0])
+    const decision = checked.receipt.finding === 'supports' ? 'approved' : 'rejected'
+    assert.equal(state.decision.verdict, decision)
+    assert.equal(trial.institution.verdict, decision)
+    assert.deepEqual(state.spent, trial.institution.usage)
+    const institutionalCalls = trial.institution.records.filter(record => record.event.type === 'inference.completed')
+    assert.equal(institutionalCalls.length, 3)
+    assert.ok(institutionalCalls.every(record => record.event.accounting === 'measured'))
+    const { head, ...baseline } = trial.baseline
+    assert.equal(hashJson(baseline), head)
+    assert.equal(baseline.verdict, decision)
+    assert.equal(baseline.selection.judgment.verdict, decision)
+    assert.equal(baseline.candidates.length, 2)
+    const calls = [...baseline.candidates, baseline.selection]
+    const baselineUsage = { ...zeroUsage, toolCalls: 1 }
+    for (const call of calls) {
+      assert.equal(call.measured, true)
+      assert.match(call.responseHash, /^[0-9a-f]{64}$/)
+      for (const unit of usageKeys) baselineUsage[unit] += call.usage[unit]
+    }
+    assert.deepEqual(baselineUsage, baseline.usage)
+    for (const unit of usageKeys) reportUsage[unit] += baseline.usage[unit] + state.spent[unit]
+  }
+}
+assert.deepEqual(reportUsage, reportComparison.used)
+assert.equal(reportComparisonProof.inferenceCalls, 24)
+assert.equal(reportUsage.inferenceCalls, reportComparisonProof.inferenceCalls)
+
 const certificate = await json('verified-memory/decision.sample.json')
 const publicKey = createPublicKey(await bytes('verified-memory/public.pem'))
 assert.equal(verifyOrganizationCertificate(certificate, { key: publicKey, now: certificate.payload.issuedAt }).decision.verdict, 'approved')
@@ -546,6 +597,13 @@ async function verifyContinuingStudy(folder, filename) {
       verifyMirrorPairs(report.holdout)
       assert.equal(report.summary.independentPairs, plan.holdoutSeeds.length)
       assert.equal(report.summary.holdoutEpisodes, 2 * plan.holdoutSeeds.length)
+      for (const role of ['baseline', 'institution']) {
+        const prefix = role === 'institution' ? 'institutional' : role
+        assert.equal(report.summary.meanLoss[role], mean(report.holdout.map(item => item[role].cumulativeLoss)))
+        assert.equal(report.summary[prefix + 'FirstLoopSuccess'], mean(report.holdout.map(item => Number(item[role].firstLoop))))
+        assert.equal(report.summary[prefix + 'SecondLoopSuccess'], mean(report.holdout.map(item => Number(item[role].secondLoop))))
+      }
+      if (plan.bestOf) assert.equal(report.summary.shadow.meanLoss, mean(report.holdout.map(item => item.shadow.cumulativeLoss)))
       for (const item of report.holdout) verifyBayesTrajectory(world(item), item.bayes, plan.rounds)
       assert.equal(report.summary.bayes.meanLoss, mean(report.holdout.map(item => item.bayes.cumulativeLoss)))
       verifyDerivedScore({ meanBrier: mean(report.holdout.map(item => item.bayes.meanBrier)) }, report.summary.bayes, 'meanBrier')
@@ -568,6 +626,35 @@ async function verifyContinuingStudy(folder, filename) {
 const viability = await verifyContinuingStudy('continuing-viability', 'viability-run.json.gz')
 const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz')
 const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
+const mirrorFolder = 'mirrored-viability'
+const mirror = await verifyContinuingStudy(mirrorFolder, 'run.json.gz')
+const mirrorProof = await json(mirrorFolder + '/summary.json')
+assert.equal(mirrorProof.configHash, mirror.configHash)
+assert.equal(mirrorProof.planSha256, contentHash(await bytes(mirrorFolder + '/plan.json')))
+assert.equal(mirrorProof.reportHash, hashJson(mirror))
+assert.equal(mirrorProof.reportSha256, contentHash(await bytes(mirrorFolder + '/run.json.gz')))
+assert.equal(mirrorProof.acceptedEnvironments, 2)
+assert.equal(mirrorProof.acceptedEnvironments, mirror.acceptedEnvironments)
+assert.equal(mirrorProof.inferenceCalls, 3408)
+assert.equal(mirrorProof.inferenceCalls, mirror.used.inferenceCalls)
+let mirrorMeasured = 0
+for (const report of mirror.reports) {
+  const trajectories = [
+    ...report.calibration.map(item => item.baseline),
+    ...report.holdout.flatMap(item => [item.baseline, item.institution, item.shadow]),
+  ]
+  for (const trajectory of trajectories) {
+    assert.ok(trajectory.receipts.slice(0, 2).every(cycle => cycle.outcome.action === 'hedge'))
+    for (const cycle of trajectory.receipts) {
+      mirrorMeasured += [...cycle.drafts, cycle.decision].filter(receipt => receipt.measured).length
+    }
+  }
+  assert.ok(report.summary.shadow.pairedInstitutionLossDifference.interval[1] >= 0)
+  assert.ok(report.summary.bayes.meanLoss < report.summary.meanLoss.baseline)
+  assert.ok(report.summary.bayes.meanLoss < report.summary.meanLoss.institution)
+  assert.ok(report.summary.bayes.meanLoss < report.summary.shadow.meanLoss)
+}
+assert.equal(mirrorMeasured, mirror.used.inferenceCalls)
 
 const handoffPlan = handoffStudySchema.parse(await json('open-ended-handoff/plan.json'))
 const handoffCorpus = generateHandoffCorpus(handoffPlan.corpus)
@@ -995,10 +1082,10 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
-  verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
+  verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportUsage.inferenceCalls,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
-  shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
+  shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,
   memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls,
   memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length,

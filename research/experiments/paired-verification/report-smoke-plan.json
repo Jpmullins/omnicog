@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "family": "qwen",
+  "seed": 20261203,
+  "resamples": 1000,
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 8192,
+    "maxOutputTokens": 256,
+    "temperature": 0,
+    "thinking": "disabled",
+    "structuredReports": "json-schema"
+  },
+  "totalBudget": {
+    "inferenceCalls": 24,
+    "inputTokens": 196608,
+    "outputTokens": 6144,
+    "costMicros": 0,
+    "toolCalls": 8
+  },
+  "scenarios": [
+    {
+      "id": "report-checks",
+      "reviewers": 2,
+      "bestOf": 2,
+      "sharedVerification": true
+    }
+  ],
+  "cases": [
+    {
+      "id": "fixture-junit-good",
+      "report": "<testsuite><testcase name=\"observed-match\"/></testsuite>",
+      "check": {
+        "id": "tests",
+        "kind": "junit-tests",
+        "minimumExecuted": 1,
+        "maximumFailed": 0
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "fixture-junit-failed",
+      "report": "<testsuite><testcase name=\"observed-mismatch\"><failure/></testcase></testsuite>",
+      "check": {
+        "id": "tests",
+        "kind": "junit-tests",
+        "minimumExecuted": 1,
+        "maximumFailed": 0
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "fixture-sarif-note",
+      "report": "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Verification fixture\"}},\"invocations\":[{\"executionSuccessful\":true}],\"results\":[{\"level\":\"note\"}]}]}",
+      "check": {
+        "id": "findings",
+        "kind": "sarif-findings",
+        "maximumErrors": 0,
+        "maximumWarnings": 0
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "fixture-sarif-warning",
+      "report": "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"Verification fixture\"}},\"invocations\":[{\"executionSuccessful\":true}],\"results\":[{\"level\":\"warning\"}]}]}",
+      "check": {
+        "id": "findings",
+        "kind": "sarif-findings",
+        "maximumErrors": 0,
+        "maximumWarnings": 0
+      },
+      "truth": "flawed"
+    }
+  ]
+}
