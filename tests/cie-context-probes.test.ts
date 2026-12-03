@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { inspectBenchmarkCheckpoint } from '../src/bench/benchmark-checkpoint.js'
 import { probeConditions, probeExperimentSchema, runProbeExperiment } from '../src/bench/probe-runner.js'
+import { verifyProbeReport } from '../src/bench/probe-report.js'
+import { runBenchSuite } from '../src/bench/suite.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 
 test('Metrology meters order, same-source repetition, and incorrect partner controls separately from neutral probes', async t => {
@@ -34,6 +40,7 @@ test('Metrology meters order, same-source repetition, and incorrect partner cont
   const report = await runProbeExperiment(plan, {}, signal)
   assert.equal(report.complete, true)
   assert.equal(report.usable, 22)
+  assert.equal(verifyProbeReport(plan, report).measuredCalls, 22)
   assert.equal(inputs.length, 22)
   assert.ok('report' in report && report.report)
   const controls = report.report.pairedContexts!
@@ -124,6 +131,7 @@ test('Direct metrology retains both literal token scores and withholds statistic
   assert.equal(incomplete.complete, false)
   assert.equal(incomplete.observed, 10)
   assert.equal(incomplete.usable, 5)
+  assert.equal(verifyProbeReport(plan, incomplete).usable, 5)
   assert.equal(incomplete.spend.outputTokens, 20)
   assert.ok(!('report' in incomplete))
   omitOne = false
@@ -137,6 +145,10 @@ test('Direct metrology retains both literal token scores and withholds statistic
   assert.deepEqual(conditioned.trials[0].rawChoiceLogprobs, [Math.log(0.8) - 0.002, Math.log(1 - 0.8) - 0.002])
   assert.ok(Math.abs(conditioned.trials[0].choiceLogprobs!.reduce((mass, score) => mass + Math.exp(score), 0) - 1) < 1e-12)
   assert.deepEqual(conditioned.dataset, report.dataset)
+  assert.equal(verifyProbeReport(conditionalPlan, conditioned).usable, 10)
+  const altered = structuredClone(conditioned)
+  altered.trials[0].rawChoiceLogprobs![0] -= .003
+  assert.throws(() => verifyProbeReport(conditionalPlan, altered), /Conditional choice scores/)
   commonOffset = -0.02
   assert.equal((await runProbeExperiment(conditionalPlan, {}, signal)).usable, 0)
   omitOne = true
@@ -147,6 +159,56 @@ test('Direct metrology retains both literal token scores and withholds statistic
   const extremeScores = await runProbeExperiment(conditionalPlan, {}, signal)
   assert.equal(extremeScores.usable, 10)
   assert.ok(extremeScores.trials.every(trial => trial.choiceLogprobs!.every(score => score <= 0)))
+})
+
+test('Metrology resumes a partial probe run without repeating settled calls', async t => {
+  let dispatches = 0
+  const interrupted = new AbortController()
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (++dispatches === 2) {
+      interrupted.abort()
+      throw new Error('Interrupted meter response.')
+    }
+    return Response.json({ choices: [{ message: { content: '{"assent":true}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 40, completion_tokens: 9 } })
+  })
+  const plan = probeExperimentSchema.parse({ version: 1, model: 'fixture', seed: 7, draws: 1, concurrency: 1, resamples: 100,
+    probes: ['literal', 'polarity'], items: ['first', 'second'].map(id => ({
+      id, claim: id + ' was present.', paraphrase: id + ' appeared.', negation: id + ' was absent.', truth: true, interventions: [],
+    })),
+    route: { id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:5000/v1',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 1024, maxOutputTokens: 32 },
+    budget: { ...zeroUsage, inferenceCalls: 4, inputTokens: 4096, outputTokens: 128 },
+  })
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-probe-resume-'))
+  t.after(() => rm(folder, { force: true, recursive: true }))
+  const checkpoint = join(folder, 'probes.sqlite')
+  const partial = await runProbeExperiment(plan, {}, interrupted.signal, checkpoint)
+  assert.equal(partial.observed, 2)
+  assert.equal(partial.trials[1].failure?.kind, 'interrupted')
+  assert.equal(verifyProbeReport(plan, partial).usable, 1)
+  const signal = new AbortController().signal
+  await assert.rejects(runProbeExperiment({ ...plan, seed: 8 }, {}, signal, checkpoint), /different benchmark plan/)
+  assert.equal(dispatches, 2)
+  const resumed = await runProbeExperiment(plan, {}, signal, checkpoint)
+  assert.equal(dispatches, 4)
+  assert.equal(resumed.observed, 4)
+  assert.equal(resumed.usable, 3)
+  assert.equal(resumed.complete, false)
+  assert.deepEqual(resumed.trials.slice(0, 2), partial.trials)
+  assert.deepEqual(inspectBenchmarkCheckpoint(checkpoint), { kind: 'probe', planHash: resumed.configHash,
+    reserved: 4, settled: 4, unsettled: 0, leaseActive: false, budgetBreached: false })
+  assert.equal(verifyProbeReport(plan, resumed).measuredCalls, 3)
+  const manifest = join(folder, 'manifest.json')
+  const summary = join(folder, 'summary.json')
+  await Promise.all([writeFile(join(folder, 'plan.json'), JSON.stringify(plan)), writeFile(manifest, JSON.stringify({
+    version: 1, stages: [{ id: 'probes', kind: 'probe', input: 'plan.json', report: 'run.json', checkpoint: 'probes.sqlite' }],
+  }))])
+  const replayed = await runBenchSuite(manifest, summary, path => readFile(path, 'utf8'), writeFile, {}, signal)
+  assert.equal(replayed.complete, false)
+  assert.equal(replayed.reports[0].error, undefined)
+  assert.deepEqual(JSON.parse(await readFile(join(folder, 'run.json'), 'utf8')), JSON.parse(JSON.stringify(resumed)))
+  assert.equal(dispatches, 4)
 })
 
 test('Seeded literal metrology repeats the same words and preserves independently metered draws', async t => {

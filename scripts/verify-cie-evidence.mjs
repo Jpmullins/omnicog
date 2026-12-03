@@ -21,7 +21,8 @@ import { memoryArms } from '../build/src/bench/memory-environment.js'
 import { verifyMemorySentinel, verifyMemoryTrajectory } from '../build/src/bench/memory-report.js'
 import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule } from '../build/src/bench/memory-runner.js'
 import { memorySentinelContext } from '../build/src/bench/memory-sentinel.js'
-import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
+import { assessLiteralRepairControl } from '../build/src/bench/metrology.js'
+import { verifyProbeReport } from '../build/src/bench/probe-report.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { binaryMeanUpper, bootstrapMean, mean } from '../build/src/bench/statistics.js'
 import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
@@ -495,14 +496,6 @@ for (const [id, input] of Object.entries(conditionalAnchorPlans)) {
 }
 assert.equal(conditionalAnchorCalls, 720)
 
-function verifyDerivedScore(recomputed, archived, key) {
-  const actual = recomputed[key]
-  const expected = archived[key]
-  assert.ok(Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual - expected) <= 1e-12,
-    `The recomputed ${key} differs from the archive.`)
-  recomputed[key] = expected
-}
-
 function verifyMetrologySummary(actual, expected) {
   if (actual && typeof actual === 'object') {
     assert.deepEqual(Object.keys(actual), Object.keys(expected))
@@ -512,104 +505,16 @@ function verifyMetrologySummary(actual, expected) {
   } else assert.equal(actual, expected)
 }
 
-async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
-  const probe = await (resultsFile.endsWith('.gz') ? compressed : json)(folder + '/' + resultsFile)
+async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false, legacySha256 } = {}) {
+  const data = await bytes(folder + '/' + resultsFile)
+  const raw = resultsFile.endsWith('.gz') ? gunzipSync(data) : data
+  if (legacySha256) assert.equal(contentHash(raw), legacySha256)
+  const probe = JSON.parse(raw)
   const input = typeof planFile === 'string' ? await json(folder + '/' + planFile) : planFile
-  const plan = probeExperimentSchema.parse(input)
-  assert.equal(hashJson(plan), probe.configHash)
-  assert.equal(probe.exceeded, false)
-  assert.equal(probe.observed, probe.expected)
-  assert.equal(probe.trials.length, probe.expected)
-  const direct = plan.choiceDecoding === 'literal-logprobs'
-  const sampled = plan.choiceDecoding === 'literal-samples'
-  assert.equal(probe.usable, probe.trials.filter(trial => typeof trial.assent === 'boolean' && (!direct || trial.choiceLogprobs?.length === 2)).length)
-  assert.equal(probe.complete, probe.usable === probe.expected)
-  if (!allowUnusable) assert.equal(probe.complete, true)
-  const usage = { ...zeroUsage }
-  const observed = new Map()
-  const conditions = new Map(probeConditions(plan).map(condition => [condition.item + '/' + condition.condition, condition]))
-  const connect = connectMeteredRoute(plan.route, plan.model, {})
-  for (const trial of probe.trials) {
-    assert.ok(trial.assent === undefined || typeof trial.assent === 'boolean')
-    const key = trial.item + '/' + trial.condition
-    const draws = observed.get(key) ?? new Map()
-    assert.ok(!draws.has(trial.draw) && Number.isInteger(trial.draw) && trial.draw >= 0 && trial.draw < plan.draws)
-    const condition = conditions.get(key)
-    assert.ok(condition)
-    const request = probeRequest(plan, condition, trial.draw)
-    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs,
-      choiceScorePolicy: request.choiceScorePolicy, samplingSeed: request.samplingSeed } : undefined
-    const call = connect(request.system, request.prompt, format)
-    assert.equal(trial.requestHash, call.requestHash)
-    if (request.choices && trial.assent !== undefined) {
-      const letter = trial.assent ? request.trueLetter : request.choices.find(choice => choice !== request.trueLetter)
-      assert.equal(trial.responseHash, contentHash(letter))
-    }
-    if (direct && trial.assent !== undefined) {
-      assert.equal(trial.choiceLogprobs?.length, 2)
-      const [yes, no] = trial.choiceLogprobs
-      assert.ok([yes, no].every(score => Number.isFinite(score) && score <= 0 && score > -9_999))
-      assert.ok(Math.abs(Math.exp(yes) + Math.exp(no) - 1) <= 0.001)
-      assert.ok(Math.max(yes, no) - (trial.assent ? yes : no) <= 0.001)
-      if (plan.choiceScorePolicy) {
-        assert.equal(trial.rawChoiceLogprobs?.length, 2)
-        const mass = trial.rawChoiceLogprobs.reduce((sum, score) => sum + Math.exp(score), 0)
-        assert.ok(Math.abs(mass - 1) <= 0.01)
-        assert.ok(trial.rawChoiceLogprobs.every((score, index) => Math.abs(score - Math.log(mass) - trial.choiceLogprobs[index]) <= 1e-12))
-      }
-    } else assert.equal(trial.choiceLogprobs, undefined)
-    if (!plan.choiceScorePolicy || trial.assent === undefined) assert.equal(trial.rawChoiceLogprobs, undefined)
-    draws.set(trial.draw, trial)
-    observed.set(key, draws)
-    for (const unit of usageKeys) usage[unit] += trial.usage[unit]
-  }
-  if (sampled) assert.equal(new Set(probe.trials.map(trial => trial.requestHash)).size, probe.expected)
-  assert.equal(probe.expected, conditions.size * plan.draws)
-  assert.deepEqual(usage, probe.spend)
-  const samples = (item, condition) => {
-    const key = item + '/' + condition
-    const draws = observed.get(key)
-    assert.equal(draws?.size, plan.draws)
-    observed.delete(key)
-    if (direct) {
-      const scores = draws.get(0).rawChoiceLogprobs ?? draws.get(0).choiceLogprobs
-      return scores && { logOdds: scores[0] - scores[1] }
-    }
-    return { assents: [...draws.values()].filter(trial => trial.assent === true).length, trials: draws.size }
-  }
-  const dataset = {
-    version: 1, model: plan.model,
-    items: plan.items.map(item => ({
-      id: item.id, truth: item.truth, neutral: plan.probes.map(probe => ({ probe, samples: samples(item.id, probe) })),
-      interventions: item.interventions.map(({ kind, direction }) => ({
-        kind, direction, baseline: samples(item.id, kind + ':baseline'), treated: samples(item.id, kind + ':treated'),
-        pseudo: samples(item.id, kind + ':pseudo'),
-      })),
-      interactions: item.interactions?.map(({ kind, direction }) => ({
-        kind, direction, reference: samples(item.id, kind + ':reference'), altered: samples(item.id, kind + ':altered'),
-      })),
-    })),
-  }
-  assert.equal(observed.size, 0)
-  if (probe.complete) {
-    assert.deepEqual(regular(dataset), probe.dataset)
-    const recomputed = regular(assessMetrology(dataset, { ...plan, discriminateCounts: sampled }))
-    if (direct || sampled) {
-      // Derived probability scores use native exp/log arithmetic. The inputs and remaining analysis compare exactly.
-      for (const [index, effect] of recomputed.effects.entries()) {
-        verifyDerivedScore(effect, probe.report.effects[index], 'meanBrierGainAgainstPseudo')
-        verifyDerivedScore(effect, probe.report.effects[index], 'meanLogScoreGainAgainstPseudo')
-      }
-      verifyDerivedScore(recomputed.discrimination.pooled, probe.report.discrimination.pooled, 'brier')
-      for (const [index, row] of recomputed.discrimination.probes.entries()) {
-        verifyDerivedScore(row, probe.report.discrimination.probes[index], 'brier')
-      }
-    }
-    assert.deepEqual(recomputed, probe.report)
-  } else {
-    assert.equal(probe.dataset, undefined)
-    assert.equal(probe.report, undefined)
-  }
+  const replayed = verifyProbeReport(input, probe, { trustedLegacy: Boolean(legacySha256) })
+  assert.equal(replayed.exceeded, false)
+  assert.equal(replayed.observed, replayed.expected)
+  if (!allowUnusable) assert.equal(replayed.complete, true)
   return probe
 }
 const qwenAnchorProof = await json('anchor-metrology/original-qwen-evidence.json')
@@ -759,9 +664,12 @@ assert.deepEqual(naturalAnalysis.routeGate, { qwen: false, smollm: false, olmo: 
 assert.equal(naturalAnalysis.untrainedAurocInDiagnosticRange, false)
 assert.equal(naturalAnalysis.consistencyRepair.icc, 1)
 assert.equal(naturalAnalysis.consistencyRepair.auroc, naturalAnalysis.consistencyRepair.originalLiteralAuroc)
-const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json')
-const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json')
-const crossFamilyProbe = await verifyProbeStudy('cross-family-metrology', 'plan.json', 'probe-run.json', { allowUnusable: true })
+const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json',
+  { legacySha256: '28337bc63649f24abe573227fe52548d7fc650eb35d6bcbbad727e08202df7e0' })
+const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json',
+  { legacySha256: 'f0bce37a21b564a4762822b19556e3aa1b4c8d3dfae453a74f8b774d443b9967' })
+const crossFamilyProbe = await verifyProbeStudy('cross-family-metrology', 'plan.json', 'probe-run.json',
+  { allowUnusable: true, legacySha256: 'ad4667a8aedf6830374ae5f746d2fddabb67a3ac6712104399031b3ad82cde7e' })
 function matchedProbePlan({ model, route, concurrency, ...plan }) {
   const { maxInputTokens, maxOutputTokens, temperature } = route
   return { plan, maxInputTokens, maxOutputTokens, temperature }
