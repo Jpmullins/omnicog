@@ -25,3 +25,4 @@ The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker
 | :--- | :--- | :--- |
 | Foundation | [`a915032`](https://github.com/Jpmullins/omnicog/commit/a91503269c95110e0e2309b9de5ae286d86d32d3) | Fetched the published revision and verified both parent commits and the research-only diff. Checked all 18 relative links. `npm test` passed all 100 tests. |
 | Coordination and audit | [`72d96a4`](https://github.com/Jpmullins/omnicog/commit/72d96a4d625907f1f6c71167ba85b8593387a215) | Fetched the published revision, checked its diff, and reran all nine new kernel and ledger tests. The full suite passed 109 tests. |
+| Execution and workbench | [`ffce5a9`](https://github.com/Jpmullins/omnicog/commit/ffce5a9e3a591a2c62ce5ed332ba3d0435ad7962) | Reran all four runtime integration checks after fetching the published commit. Verified both local Qwen journal heads and decisions. The full suite passed 113 tests. |

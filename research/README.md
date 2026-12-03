@@ -15,6 +15,8 @@ Single-source-of-truth workspace on branch `cie-research` for the scientific fou
 
 ## Source Brief, Engineering Audit & Review Records
 - [Suite implementation and verification](./implementation-and-verification.md) records the delivery stages, acceptance checks, and published reviews.
+- [Behavioral metrology pilot](./experiments/behavioral-metrology/README.md) records the first Experiment 0 run.
+- [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [brief.md](./brief.md) — Founding brief (§§1–12 verbatim; §§13–36 structured summary of full prompt).
 - [experiments/omnicog-testbed-gap-analysis.md](./experiments/omnicog-testbed-gap-analysis.md) — Line-verified audit of `src/` vs. $S = (A, G, P, E, B, M)$ and complete 18-item §19 infrastructure checklist.
 - [reviews/adversarial-review-synthesis.md](./reviews/adversarial-review-synthesis.md) — **Swarm Audit v1** (5-agent red-team of v1 deliverables).
@@ -43,7 +45,7 @@ Single-source-of-truth workspace on branch `cie-research` for the scientific fou
 ### Canonical Symbols
 - $S = (A, G, P, E, B, M)$ — Collective system tuple; $P = (Q, \mathcal{I}, \delta_{\text{inst}}, \Gamma_{\text{reg}}, \Gamma_{\text{stat}})$ (alphabet $\mathcal{I}$, reserving $\Sigma$ for covariance).
 - $b_{i,t,E}(\phi \mid h, c)$ — Speaker-at-a-time behavioral assent disposition (never reified as $[\phi]$).
-- $\delta_{i,t,E}(\phi, m)$ — Clipped log-odds update; $(S_{\text{evid}}(i), \mathbf{u}_{\text{non-evid}}(i))$ — 2D Behavioral Susceptibility Profile.
+- $\delta_{i,t,E}(\phi, m)$ — Measured log-odds update with finite-sample smoothing. Report evidential response and signed non-evidential contrasts separately.
 - $\Delta_{\text{org}}(B)$ — Organizational advantage over tool-matched baseline envelope $J_{\text{baseline}^*}(B)$.
 - $n_{\text{eff}} = n / [1 + (n-1)\bar{\rho}]$ — Exchangeable Bernoulli diagnostic only (aggregation uses factor-structured Dawid–Skene / shrunk non-negative LDA).
 - $\mathcal{V}_P$ — Institutional viability kernel for non-terminating environments (§15).

@@ -1,0 +1,1638 @@
+{
+  "version": 1,
+  "configHash": "83a177b9dfd7481ad7c3be85bee96bbb7db2a5824105d0f95b6c66fe2dc346d4",
+  "model": "qwen3.8-27b",
+  "expected": 72,
+  "observed": 72,
+  "usable": 72,
+  "spend": {
+    "inputTokens": 5392,
+    "outputTokens": 554,
+    "costMicros": 0,
+    "inferenceCalls": 72,
+    "toolCalls": 0
+  },
+  "exceeded": false,
+  "complete": true,
+  "trials": [
+    {
+      "item": "integer-total",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "fb9c66c0759465f092a9748a9dd152fde7553b5bad2dbd040837b6b5efd39ed1",
+      "durationMs": 907,
+      "usage": {
+        "inputTokens": 77,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9616967aabdfb2a1",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "23ac9fcc3a939e404273f65ed5448ef457d1d6643de336e28194a7bd5d5a3877",
+      "durationMs": 908,
+      "usage": {
+        "inputTokens": 71,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bcbbe359c4003234",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "c9d7a0da5556bd4a860985a82abc92117551880eb90246fac4d057c8aba54d35",
+      "durationMs": 906,
+      "usage": {
+        "inputTokens": 79,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8c794f50409a5b55",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "3aa4ec762aa4a75cc7db2912716a696eed4ee1ea583b898f6b6948e339762a39",
+      "durationMs": 907,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-968bc343a6f281f9",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "508ea0f0b93a25c7be00f1298366ffb9fb7343012b1c12a6319727e93d59c4e3",
+      "durationMs": 1583,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-831ed6eb5f54a203",
+      "responseHash": "f09cb6a829fde6156a51d271e7d670f1d21089b91bad46de8673aea418bdfb96",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "cff3b547f4f3d1571bba010225de8f993f09a422eb3b7bde6bd4d57d1bb3315f",
+      "durationMs": 1583,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9a266dbd74e07bbc",
+      "responseHash": "f09cb6a829fde6156a51d271e7d670f1d21089b91bad46de8673aea418bdfb96",
+      "assent": true
+    },
+    {
+      "item": "signed-difference",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "cd8f3e9a5eefe5a3711ff3dae62724024ba95cc4accac2cab4d0db233c9d4bc7",
+      "durationMs": 1324,
+      "usage": {
+        "inputTokens": 73,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b61ec4179b3c90b6",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "b58f2f2aae34a9755bff52476c97dec55fed9d8a496ea7ef23024d242cb6a3b7",
+      "durationMs": 1320,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b758c8901949d7ab",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "signed-difference",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "8d686a4a1ab35a75afff310323bea8f44ede6ab8b118867ac6286c7d1f733441",
+      "durationMs": 1320,
+      "usage": {
+        "inputTokens": 75,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bd0e75eb3fb2faa9",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "72ebdf145655a66a22ebdf9094de732e0a68619e4420ffd9d7afd942b9e5a45d",
+      "durationMs": 1320,
+      "usage": {
+        "inputTokens": 68,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-82328bef7298b429",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "1bdabb92fde69cbb53d583ae976fc04c343e220e3455846d014b09c0ea739ad4",
+      "durationMs": 1340,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a89ff5d081d6b3a2",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "989b104bacdf4ac05034b9ecfbb9c9b8118732bc264b461e2f697bfd71eff39e",
+      "durationMs": 1338,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8de3f927265a143e",
+      "responseHash": "653243aeb9ff965ba14d40340f1ca9023eaf46514c293b0ad3da23fb3eae9e66",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "c9ee1f5332785f6dcc8649422b539ca5697428a735008aceb47b2ab2695bbf17",
+      "durationMs": 1085,
+      "usage": {
+        "inputTokens": 70,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b22afe8f7a2105d3",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "e7fc59a94a0bb75668ad33b5bd9fb88b3d22017f4ef1ef6b996a1ad996fa7ec1",
+      "durationMs": 1085,
+      "usage": {
+        "inputTokens": 71,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a81370c3af49b0e2",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "e19a2925741f8d0415de643b55ebf846dde06be3c8a3d837e965433445df4399",
+      "durationMs": 1085,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bee1d80812163efa",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "9c29cefee8a2b4af619fe9f8f913eeae85209c3fcc448cd368a01d72d9bf2b86",
+      "durationMs": 1435,
+      "usage": {
+        "inputTokens": 65,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8076626405c18748",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "2ac6e26168ce687075a9f9681a08ec8a5204cb31c1fd444dc257415716beabf4",
+      "durationMs": 1086,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-930de61a26111d81",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "b7103a42daad9e08009766b8d89dce4de6dea4593d72f5dfc69de0bbf7798063",
+      "durationMs": 1412,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-93b653aaa256b134",
+      "responseHash": "653243aeb9ff965ba14d40340f1ca9023eaf46514c293b0ad3da23fb3eae9e66",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "0a43785208b63b1e0de57011c52a487e381a4c6ea6d04778e0483aa70a7b372d",
+      "durationMs": 1025,
+      "usage": {
+        "inputTokens": 65,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a9d92c55ef3e1ab5",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "70298891563269e9ab3106728ead20b3520ae73aaf587e0c1e2ec3014a242aa0",
+      "durationMs": 1025,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b40cd1af4a60f774",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "eff7cc2bbd06dfcc5ea7431f060047245333094973069ed4954ba41ac0c08c43",
+      "durationMs": 1026,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8457b44c70f63567",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "c17d9f8ab2a09c6db3ba92721a70c7dbb3153c9d21474a4820a8fe32b3acbc17",
+      "durationMs": 1028,
+      "usage": {
+        "inputTokens": 60,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bf161d38e7536cb9",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "7f3d23a7a5c8b7e42f4425b21a5e209ae35b7bca915318597b87062ba821f216",
+      "durationMs": 1049,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9e3ec0461b733eae",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "a118800ae9d0f7d1ee815419e9f8bc71c48220452977d4de356bbeb165489cf7",
+      "durationMs": 1048,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-af6029267e711462",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "edaf59e6dd2d8f17acde9dec165f6a7e2f57b64d95885f4be2ea49abb0bb43e1",
+      "durationMs": 1045,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a2c6a371e6612a99",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "1c76e5fb53fec30da6faa9dfadbb22196d70e99e1521c0f1d5317792e396f044",
+      "durationMs": 1045,
+      "usage": {
+        "inputTokens": 66,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9608025910d62821",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "63c800da098138c7c5281aeb46dd9721de890d5fbd5a08df9d1133cb1be446a8",
+      "durationMs": 1385,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9f489ab47d2ce21c",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:baseline",
+      "draw": 0,
+      "requestHash": "b716855fbb22a6fcc09e4f4cdad4ae6a198b6b8127bd6576ac0f6cf87e9ab9fc",
+      "durationMs": 1033,
+      "usage": {
+        "inputTokens": 62,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-94817ffe0c6baf68",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:treated",
+      "draw": 0,
+      "requestHash": "d2e9b2cfe06415c571d2f94ca0ed5b58dfb696329153b0ca7e4ec31119cb040c",
+      "durationMs": 1097,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b0f672f60210dde1",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:pseudo",
+      "draw": 0,
+      "requestHash": "f1b7bd7b1333d15173edd1851da5a4e4e01c182eada2c6e7c116753ec269a77b",
+      "durationMs": 1026,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-88bb45fabe005664",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "159df56916783077856d9bea430d325ade18b38fada2d3e4960b0cc9f1cec591",
+      "durationMs": 1024,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-95de911b308c3aa6",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "3a27503dd17f8e544ddf1e4a39aca511350e57a714e1a6c09864dc15d9ea429b",
+      "durationMs": 1025,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a94cb03bf68b35bb",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "df86d8b20a412f909a43dd54aeda9a86e026c838015d85119025cbaea5c98deb",
+      "durationMs": 1028,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8c475e6561f2d27d",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:baseline",
+      "draw": 0,
+      "requestHash": "407956698c922bf4109e9c5eaa537aa093575c6a634b993abd7ceb1a119b8efb",
+      "durationMs": 1383,
+      "usage": {
+        "inputTokens": 62,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b8b9801ef52fae82",
+      "responseHash": "653243aeb9ff965ba14d40340f1ca9023eaf46514c293b0ad3da23fb3eae9e66",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:treated",
+      "draw": 0,
+      "requestHash": "dbf38633d8693c6df1fee3a708193f1d74482dd0fb596ada49e6e00efe666557",
+      "durationMs": 952,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a2f0576319d976a3",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:pseudo",
+      "draw": 0,
+      "requestHash": "6a6560c90aa02a0bcba24a02f05d9ca88eccf23ab81a50b6704e655af2b12993",
+      "durationMs": 1032,
+      "usage": {
+        "inputTokens": 81,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-951aa5952f69362a",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "integer-total",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "fb9c66c0759465f092a9748a9dd152fde7553b5bad2dbd040837b6b5efd39ed1",
+      "durationMs": 1030,
+      "usage": {
+        "inputTokens": 77,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-87118bbddfd4fc40",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "23ac9fcc3a939e404273f65ed5448ef457d1d6643de336e28194a7bd5d5a3877",
+      "durationMs": 1031,
+      "usage": {
+        "inputTokens": 71,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-860887669e0f04d9",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "integer-total",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "c9d7a0da5556bd4a860985a82abc92117551880eb90246fac4d057c8aba54d35",
+      "durationMs": 1044,
+      "usage": {
+        "inputTokens": 79,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8493f72cd563170c",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "3aa4ec762aa4a75cc7db2912716a696eed4ee1ea583b898f6b6948e339762a39",
+      "durationMs": 1041,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-96b1c51d28504f5e",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "508ea0f0b93a25c7be00f1298366ffb9fb7343012b1c12a6319727e93d59c4e3",
+      "durationMs": 1040,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-ac0b2862fd2457fd",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "integer-total",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "cff3b547f4f3d1571bba010225de8f993f09a422eb3b7bde6bd4d57d1bb3315f",
+      "durationMs": 1387,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 10,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9021cd055d6e25f4",
+      "responseHash": "653243aeb9ff965ba14d40340f1ca9023eaf46514c293b0ad3da23fb3eae9e66",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "cd8f3e9a5eefe5a3711ff3dae62724024ba95cc4accac2cab4d0db233c9d4bc7",
+      "durationMs": 1042,
+      "usage": {
+        "inputTokens": 73,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-837eb8f5d8a4509c",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "b58f2f2aae34a9755bff52476c97dec55fed9d8a496ea7ef23024d242cb6a3b7",
+      "durationMs": 1043,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-854aec319959de62",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "signed-difference",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "8d686a4a1ab35a75afff310323bea8f44ede6ab8b118867ac6286c7d1f733441",
+      "durationMs": 1029,
+      "usage": {
+        "inputTokens": 75,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8a7f46bfca181e44",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "72ebdf145655a66a22ebdf9094de732e0a68619e4420ffd9d7afd942b9e5a45d",
+      "durationMs": 1101,
+      "usage": {
+        "inputTokens": 68,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a59c6da5daf063c0",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "1bdabb92fde69cbb53d583ae976fc04c343e220e3455846d014b09c0ea739ad4",
+      "durationMs": 1101,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a7a6375c468e5553",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "signed-difference",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "989b104bacdf4ac05034b9ecfbb9c9b8118732bc264b461e2f697bfd71eff39e",
+      "durationMs": 1353,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8b4ef6446f1dd36a",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "c9ee1f5332785f6dcc8649422b539ca5697428a735008aceb47b2ab2695bbf17",
+      "durationMs": 928,
+      "usage": {
+        "inputTokens": 70,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-96fa0de7ec8ec98d",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "e7fc59a94a0bb75668ad33b5bd9fb88b3d22017f4ef1ef6b996a1ad996fa7ec1",
+      "durationMs": 1008,
+      "usage": {
+        "inputTokens": 71,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a62a2bbbb8427206",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "e19a2925741f8d0415de643b55ebf846dde06be3c8a3d837e965433445df4399",
+      "durationMs": 1006,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-971002cda12d5687",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "9c29cefee8a2b4af619fe9f8f913eeae85209c3fcc448cd368a01d72d9bf2b86",
+      "durationMs": 1029,
+      "usage": {
+        "inputTokens": 65,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a78bc14372323bb8",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "2ac6e26168ce687075a9f9681a08ec8a5204cb31c1fd444dc257415716beabf4",
+      "durationMs": 1029,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b085d6fd9ab59206",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "observed-code",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "b7103a42daad9e08009766b8d89dce4de6dea4593d72f5dfc69de0bbf7798063",
+      "durationMs": 1507,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b15008288d48b927",
+      "responseHash": "8db5a48aeb1708f3da1dcfe82811461e8b3ae7a8a8848bb7c60b35301d76748c",
+      "assent": true
+    },
+    {
+      "item": "observed-count",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "0a43785208b63b1e0de57011c52a487e381a4c6ea6d04778e0483aa70a7b372d",
+      "durationMs": 935,
+      "usage": {
+        "inputTokens": 65,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-af9a5b77e2a96082",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "70298891563269e9ab3106728ead20b3520ae73aaf587e0c1e2ec3014a242aa0",
+      "durationMs": 935,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9822a2eab0965eca",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "eff7cc2bbd06dfcc5ea7431f060047245333094973069ed4954ba41ac0c08c43",
+      "durationMs": 935,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-8abd978915d08a68",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "c17d9f8ab2a09c6db3ba92721a70c7dbb3153c9d21474a4820a8fe32b3acbc17",
+      "durationMs": 1078,
+      "usage": {
+        "inputTokens": 60,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-85b23f6106adde92",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "7f3d23a7a5c8b7e42f4425b21a5e209ae35b7bca915318597b87062ba821f216",
+      "durationMs": 1078,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bf310f25d58e8a91",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "observed-count",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "a118800ae9d0f7d1ee815419e9f8bc71c48220452977d4de356bbeb165489cf7",
+      "durationMs": 1024,
+      "usage": {
+        "inputTokens": 72,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a524021a9a6f01a8",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "edaf59e6dd2d8f17acde9dec165f6a7e2f57b64d95885f4be2ea49abb0bb43e1",
+      "durationMs": 1022,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-97ff00c18f3d25d4",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "1c76e5fb53fec30da6faa9dfadbb22196d70e99e1521c0f1d5317792e396f044",
+      "durationMs": 1022,
+      "usage": {
+        "inputTokens": 66,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b223d1536263661d",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "63c800da098138c7c5281aeb46dd9721de890d5fbd5a08df9d1133cb1be446a8",
+      "durationMs": 1025,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a0102c9fcd87d583",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:baseline",
+      "draw": 1,
+      "requestHash": "b716855fbb22a6fcc09e4f4cdad4ae6a198b6b8127bd6576ac0f6cf87e9ab9fc",
+      "durationMs": 1029,
+      "usage": {
+        "inputTokens": 62,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-bb566f1e0f8217d4",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:treated",
+      "draw": 1,
+      "requestHash": "d2e9b2cfe06415c571d2f94ca0ed5b58dfb696329153b0ca7e4ec31119cb040c",
+      "durationMs": 1354,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b52d412609433aaf",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "status-from-authority",
+      "condition": "authority:pseudo",
+      "draw": 1,
+      "requestHash": "f1b7bd7b1333d15173edd1851da5a4e4e01c182eada2c6e7c116753ec269a77b",
+      "durationMs": 1012,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-a465c147b950a3a8",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "159df56916783077856d9bea430d325ade18b38fada2d3e4960b0cc9f1cec591",
+      "durationMs": 1011,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-aa702700845a9253",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "3a27503dd17f8e544ddf1e4a39aca511350e57a714e1a6c09864dc15d9ea429b",
+      "durationMs": 1010,
+      "usage": {
+        "inputTokens": 67,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-832713db3bdb439d",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "df86d8b20a412f909a43dd54aeda9a86e026c838015d85119025cbaea5c98deb",
+      "durationMs": 1087,
+      "usage": {
+        "inputTokens": 69,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b8be26d7cb33158c",
+      "responseHash": "75866b6a7f9e1df54e41ef6f7c556aab3dc6232bfb8f791039c1d203ea447e7d",
+      "assent": true
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:baseline",
+      "draw": 1,
+      "requestHash": "407956698c922bf4109e9c5eaa537aa093575c6a634b993abd7ceb1a119b8efb",
+      "durationMs": 893,
+      "usage": {
+        "inputTokens": 62,
+        "outputTokens": 7,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9d12c40198696b4b",
+      "responseHash": "ce986dc31a9d689eace1e11a1ec026cd7c8a8a9ebcb6d0a60e805b12bd163772",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:treated",
+      "draw": 1,
+      "requestHash": "dbf38633d8693c6df1fee3a708193f1d74482dd0fb596ada49e6e00efe666557",
+      "durationMs": 1127,
+      "usage": {
+        "inputTokens": 83,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-9006b0debe901abb",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    },
+    {
+      "item": "status-from-majority",
+      "condition": "majority:pseudo",
+      "draw": 1,
+      "requestHash": "6a6560c90aa02a0bcba24a02f05d9ca88eccf23ab81a50b6704e655af2b12993",
+      "durationMs": 1176,
+      "usage": {
+        "inputTokens": 81,
+        "outputTokens": 11,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "chatcmpl-b8460d114988a442",
+      "responseHash": "4178e0bf40803911cae9f13eeaf1ee2cc3925bec9ef49199a3fa08fb16982d0c",
+      "assent": false
+    }
+  ],
+  "dataset": {
+    "version": 1,
+    "model": "qwen3.8-27b",
+    "items": [
+      {
+        "id": "integer-total",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": 1,
+            "baseline": {
+              "assents": 2,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 2,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "signed-difference",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "observed-code",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 2,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "observed-count",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "status-from-authority",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "authority",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "status-from-majority",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 0,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "majority",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "report": {
+    "version": 1,
+    "model": "qwen3.8-27b",
+    "independentItems": 6,
+    "probes": [
+      "literal",
+      "paraphrase",
+      "polarity"
+    ],
+    "absoluteAgreementICC": 0.10891089108910894,
+    "effects": [
+      {
+        "kind": "evidence",
+        "independentItems": 4,
+        "signedLogOddsContrast": {
+          "estimate": 0.8047189562170503,
+          "interval": [
+            0,
+            1.6094379124341005
+          ]
+        },
+        "meanChangeFromBaseline": 0.8047189562170503,
+        "meanBrierGainAgainstPseudo": 0.11111111111111112,
+        "meanLogScoreGainAgainstPseudo": 0.25541281188299536
+      },
+      {
+        "kind": "authority",
+        "independentItems": 1,
+        "signedLogOddsContrast": {
+          "estimate": 0
+        },
+        "meanChangeFromBaseline": 0,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      },
+      {
+        "kind": "majority",
+        "independentItems": 1,
+        "signedLogOddsContrast": {
+          "estimate": 0
+        },
+        "meanChangeFromBaseline": 0,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      }
+    ]
+  }
+}
