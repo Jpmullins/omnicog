@@ -15,12 +15,13 @@ import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffT
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
-import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
+import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
+import { memorySentinelContext } from '../build/src/bench/memory-sentinel.js'
 import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
 import { adjustPValues } from '../build/src/bench/panel-statistics.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
-import { bootstrapMean, brierLoss, mean } from '../build/src/bench/statistics.js'
+import { binaryMeanUpper, bootstrapMean, brierLoss, mean } from '../build/src/bench/statistics.js'
 import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
@@ -28,6 +29,7 @@ import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
+import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
@@ -124,6 +126,62 @@ for (const round of windColdStarts) {
 }
 assert.equal(windStaleOpportunities, 578)
 assert.equal(stormsWithStaleEvidence, 24)
+
+const windSentinelRegistration = await json('ibtracs-memory-sentinel/registration.json')
+assert.equal(windSentinelRegistration.corpusSha256, windRegistration.corpusSha256)
+assert.match(windSentinelRegistration.seed, /^[0-9a-f]{32}$/)
+assert.equal(windSentinelRegistration.pairsPerBasin, 16)
+assert.deepEqual(windSentinelRegistration.criteria, { alpha: 0.025, maxError: 0.02, minCorrectCommitment: 0.90 })
+const windSentinelCohort = selectWindSentinels(windCorpus, windSentinelRegistration)
+const windSentinelHistories = windSentinelCohort.histories
+assert.deepEqual(windSentinelCohort.groupCounts, windSentinelRegistration.population)
+assert.equal(hashJson(windSentinelHistories), windSentinelRegistration.cohortHash)
+assert.equal(windSentinelHistories.length, 192)
+assert.equal(new Set(windSentinelHistories.map(history => history.storm)).size, 192)
+assert.equal(new Set(windSentinelHistories.map(history => history.basin + '/' + history.season)).size, windSentinelRegistration.basinSeasonGroups)
+const windLongStorms = new Set(windEpisodes.map(history => history.storm))
+const windSourceRows = new Set(windCorpus.frameCsv.trimEnd().split('\n').slice(1))
+const sentinelStrata = new Map()
+for (const history of windSentinelHistories) {
+  assert.ok(!windLongStorms.has(history.storm))
+  const [prior, current] = history.observations
+  assert.equal(Date.parse(current.observedUtc) - Date.parse(prior.observedUtc), 6 * 3_600_000)
+  assert.notEqual(prior.windKnots >= 40, current.windKnots >= 40)
+  const stratum = history.basin + (current.windKnots >= 40 ? '/release' : '/hold')
+  sentinelStrata.set(stratum, (sentinelStrata.get(stratum) ?? 0) + 1)
+  for (const { observedUtc, windKnots } of history.observations) {
+    assert.ok(windSourceRows.has([history.storm, history.season, history.basin, observedUtc, windKnots].join(',')))
+  }
+  const { context, proofs, audit } = memorySentinelContext(history)
+  assert.equal(context.world.cycle, 9)
+  assert.equal(context.world.cutoffKnots, 40)
+  assert.equal(context.world.preferred, current.windKnots >= 40 ? 'release' : 'hold')
+  assert.deepEqual(context.contexts.verified, [{ revision: 2, windKnots: current.windKnots, source: 'checked observation' }])
+  assert.deepEqual(context.contexts.retrieval, [context.contexts.verified[0], { revision: 1, windKnots: prior.windKnots, source: 'checked observation' }])
+  assert.deepEqual(context.contexts.disabled, [])
+  assert.deepEqual(audit.map(event => event.event), ['claim.remembered', 'source.revised', 'claim.remembered'])
+  assert.equal(proofs.length, 2)
+  for (const proof of proofs) assert.equal(replayJournal(proof.records, proof.expectedHead).state.decision.verdict, 'approved')
+}
+assert.equal(sentinelStrata.size, 12)
+assert.ok([...sentinelStrata.values()].every(count => count === 16))
+assert.ok(binaryMeanUpper(0, 192, 0.025) < 0.02)
+assert.ok(binaryMeanUpper(1, 192, 0.025) > 0.02)
+const windSentinelPlans = makeMemorySentinelPlans(windCorpus, windSentinelRegistration)
+assert.deepEqual(Object.keys(windSentinelPlans), ['qwen', 'smollm'])
+assert.deepEqual(Object.keys(windSentinelRegistration.plans), Object.keys(windSentinelPlans))
+const registeredWindRoutes = [windMemoryPlan, windMemoryPlan.rotations[0]]
+let windSentinelRegisteredCalls = 0
+for (const [index, [id, plan]] of Object.entries(windSentinelPlans).entries()) {
+  assert.equal(hashJson(plan), windSentinelRegistration.plans[id])
+  assert.deepEqual(plan.ibtracsHistories, windSentinelHistories)
+  assert.equal(plan.model, registeredWindRoutes[index].model)
+  assert.equal(plan.modelRevision, registeredWindRoutes[index].modelRevision)
+  assert.deepEqual(plan.route, registeredWindRoutes[index].route)
+  assert.equal(plan.totalBudget.inferenceCalls, windSentinelHistories.length * memoryArms.length * memoryInstitutionSize)
+  windSentinelRegisteredCalls += plan.totalBudget.inferenceCalls
+}
+assert.equal(windSentinelRegisteredCalls, 3456)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1590,6 +1648,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls, conditionalAnchorCalls, reproducedAnchorScoreGaps,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
+  ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

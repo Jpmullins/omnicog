@@ -60,6 +60,27 @@ export function binomialUpper(events: number, trials: number, alpha = 0.05): num
   return upper
 }
 
+// Invert the lower-tail Chernoff bound for the mean of independent,
+// possibly heterogeneous binary outcomes.
+export function binaryMeanUpper(events: number, trials: number, alpha: number): number {
+  if (!Number.isSafeInteger(trials) || trials < 1 || !Number.isSafeInteger(events) || events < 0 || events > trials
+    || !(alpha > 0 && alpha < 1)) throw new Error('Invalid input for a binary-mean upper bound.')
+  if (events === trials) return 1
+  if (events === 0) return -Math.expm1(Math.log(alpha) / trials)
+
+  const observed = events / trials
+  const target = -Math.log(alpha) / trials
+  let lower = observed
+  let upper = 1
+  for (let step = 0; step < 52; step++) {
+    const mid = (lower + upper) / 2
+    const divergence = observed * Math.log(observed / mid) + (1 - observed) * (Math.log1p(-observed) - Math.log1p(-mid))
+    if (divergence < target) lower = mid
+    else upper = mid
+  }
+  return upper
+}
+
 export function exactPairedPValue(baseOnly: number, treatmentOnly: number): number {
   if (![baseOnly, treatmentOnly].every(value => Number.isSafeInteger(value) && value >= 0)) {
     throw new Error('Discordant-pair counts must be nonnegative integers.')

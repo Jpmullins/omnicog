@@ -48,7 +48,7 @@ function groupTracks(frame) {
   return tracks
 }
 
-export function selectWindHistories(corpus) {
+export function windSourceTracks(corpus) {
   assert.equal(corpus.version, 1)
   assert.equal(corpus.source.url, sourceUrl)
   assert.match(corpus.source.sha256, digest)
@@ -56,10 +56,17 @@ export function selectWindHistories(corpus) {
   assert.equal(sha256(corpus.frameCsv), corpus.frameSha256)
   assert.equal(corpus.frameCsv.split('\n', 1)[0], frameColumns.join(','))
   const tracks = groupTracks(corpus.frameCsv)
-  const eligible = []
   for (const [storm, rows] of tracks) {
     rows.sort((a, b) => compare(a.observedUtc, b.observedUtc))
     assert.equal(new Set(rows.map(row => row.observedUtc)).size, rows.length, `Duplicate observations for ${storm}.`)
+  }
+  return tracks
+}
+
+export function selectWindHistories(corpus) {
+  const tracks = windSourceTracks(corpus)
+  const eligible = []
+  for (const [storm, rows] of tracks) {
     const start = Date.parse(rows[0].observedUtc) + 3 * day
     const observations = rows.filter(row => Date.parse(row.observedUtc) >= start)
     if (observations.length < revisionCount || Date.parse(observations.at(-1).observedUtc) - Date.parse(observations[0].observedUtc) < 14 * day) continue

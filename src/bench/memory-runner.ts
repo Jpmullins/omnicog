@@ -49,6 +49,7 @@ const analyst = [
   'Give an independent judgment using the most reliable available evidence.',
   'Check what could make an apparent threshold conclusion incorrect.',
 ]
+export const memoryInstitutionSize = analyst.length + 1
 const adjudicator = 'Decide after considering independent judgments and checking them against the data.'
 const calibrationPrompt = 'Give the final decision after considering the available evidence and checking your answer.'
 const add = (used: Usage, amount: Usage, count = 1) => {
@@ -77,7 +78,8 @@ export function memoryChoices(seed: number, cycle: number) {
   return { A: actions[values[0]], B: actions[values[1]], C: actions[values[2]] }
 }
 
-export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
+type RequestPolicy = Pick<Plan, 'choiceDecoding' | 'ibtracsHistories' | 'npmHistories'>
+export function memoryRequest(plan: RequestPolicy, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
   const sourceAssessment = plan.ibtracsHistories ? ibtracsAssessment : plan.npmHistories ? npmAssessment : undefined
   const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator
     : role === 1 && plan.ibtracsHistories ? 'Check that the evidence applies to the active observation.'
@@ -92,6 +94,71 @@ export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1
 }
 
 type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode | typeof createNpmMemoryEpisode | typeof createIbtracsMemoryEpisode>['next']>
+type RouteConnection = ReturnType<typeof connectMeteredRoute>
+type Stage = Pick<Plan, 'route' | 'model' | 'modelRevision'> & { connect: RouteConnection }
+type ActionMap = ReturnType<typeof memoryChoices>
+type DecisionContext = Cycle['observation'] & { retrievedHistory: Cycle['contexts'][MemoryArm] }
+
+export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortSignal, concurrency: number) {
+  const stop = new AbortController()
+  const active = AbortSignal.any([signal, stop.signal])
+  const used = { ...zeroUsage }
+
+  async function infer(stage: Stage, route: RouteConnection, role: Parameters<typeof memoryRequest>[1], content: object, actionMap: ActionMap) {
+    const { system, prompt, choices } = memoryRequest(policy, role, content, actionMap)
+    const call = route(system, prompt, choices ? { choices } : undefined)
+    let usage = { ...zeroUsage }
+    let responseHash: string | undefined
+    let providerRequestId: string | undefined
+    let judgment: Judgment | undefined
+    let measured = false
+    if (!active.aborted) {
+      usage = call.limit
+      try {
+        const result = await call.execute(active)
+        const providerUsage = usageSchema.safeParse(result.usage)
+        providerRequestId = result.providerRequestId
+        responseHash = contentHash(result.text)
+        if (providerUsage.success) {
+          usage = providerUsage.data
+          measured = true
+          if (over(usage, call.limit)) stop.abort()
+          else if (result.complete) judgment = policy.choiceDecoding
+            ? { action: actionMap[z.enum(letters).parse(result.text.trim())] }
+            : reportSchema.parse(modelJson(result.text))
+        }
+      } catch {
+        // A failed call keeps measured usage or its full reservation.
+      }
+    }
+    add(used, usage)
+    return { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
+      ...(stage.modelRevision && { assignment: { route: stage.route.id, model: stage.model, revision: stage.modelRevision } }) }
+  }
+
+  async function institutionalDecision(stage: Stage, context: DecisionContext, world: Cycle['world'], choices: ActionMap) {
+    const drafts = await Promise.all(([0, 1] as const).map(index => infer(stage, stage.connect, index, context, choices)))
+    const decision = await infer(stage, stage.connect, 'adjudicator', {
+      ...context, independentJudgments: drafts.flatMap(draft => draft.judgment ? [draft.judgment] : []),
+    }, choices)
+    return { drafts, decision, score: assessMemoryAction(world, decision.judgment?.action ?? 'defer') }
+  }
+
+  async function episodes<T, Result>(entries: readonly T[], work: (entry: T) => Promise<Result>) {
+    let next = 0
+    const results = new Array<Result | undefined>(entries.length)
+    await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {
+      while (!active.aborted && next < entries.length) {
+        const index = next++
+        results[index] = await work(entries[index])
+      }
+    }))
+    return results.filter((result): result is Result => result !== undefined)
+  }
+
+  return { active, budgetBreach: stop.signal, used, infer, institutionalDecision, episodes }
+}
+
 type SummaryCycle = { context: Cycle; arms: Record<MemoryArm, { score: { wrong: boolean; regret: number; loss: number }; decision: { judgment?: unknown } }> }
 type SummaryEpisode = { seed: number; cycles: readonly SummaryCycle[] }
 
@@ -233,7 +300,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
     const history = npmHistories.get(seed)
     return history ? createNpmMemoryEpisode(history) : createMemoryEpisode(seed, corpus)
   }
-  const members = analyst.length + 1
+  const members = memoryInstitutionSize
   const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, credentials) }))
   const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
     maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens }), plan.model, credentials)
@@ -246,55 +313,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   }
   if (over(limit, plan.totalBudget)) throw new Error('The study budget does not cover all preregistered inference calls.')
 
-  const stop = new AbortController()
-  const active = AbortSignal.any([signal, stop.signal])
-  const used = { ...zeroUsage }
-
-  type Stage = typeof stages[number]
-  type ActionMap = ReturnType<typeof memoryChoices>
-  async function infer(stage: Stage, route: Stage['connect'], role: Parameters<typeof memoryRequest>[1], content: object, actionMap: ActionMap) {
-    const { system, prompt, choices } = memoryRequest(plan, role, content, actionMap)
-    const call = route(system, prompt, choices ? { choices } : undefined)
-    let usage = { ...zeroUsage }
-    let responseHash: string | undefined
-    let providerRequestId: string | undefined
-    let judgment: Judgment | undefined
-    let measured = false
-    if (!active.aborted) {
-      usage = call.limit
-      try {
-        const result = await call.execute(active)
-        const providerUsage = usageSchema.safeParse(result.usage)
-        providerRequestId = result.providerRequestId
-        responseHash = contentHash(result.text)
-        if (providerUsage.success) {
-          usage = providerUsage.data
-          measured = true
-          if (over(usage, call.limit)) stop.abort()
-          else if (result.complete) judgment = plan.choiceDecoding
-            ? { action: actionMap[z.enum(letters).parse(result.text.trim())] }
-            : reportSchema.parse(modelJson(result.text))
-        }
-      } catch {
-        // A failed call keeps measured usage or its full reservation.
-      }
-    }
-    add(used, usage)
-    return { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
-      ...(stage.modelRevision && { assignment: { route: stage.route.id, model: stage.model, revision: stage.modelRevision } }) }
-  }
-
-  async function episodes<T>(seeds: readonly number[], work: (seed: number) => Promise<T>) {
-    let next = 0
-    const results = new Array<T | undefined>(seeds.length)
-    await Promise.all(Array.from({ length: Math.min(plan.experimentConcurrency, seeds.length) }, async () => {
-      while (!active.aborted && next < seeds.length) {
-        const index = next++
-        results[index] = await work(seeds[index])
-      }
-    }))
-    return results.filter((result): result is T => result !== undefined)
-  }
+  const { active, budgetBreach, used, infer, institutionalDecision, episodes } = createMemoryDecisionRunner(plan, signal, plan.experimentConcurrency)
 
   const calibration = await episodes(plan.calibrationSeeds, async seed => {
     const environment = openEpisode(seed)
@@ -312,14 +331,6 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
     && calibration.every(episode => episode.decisions.length === 2 && episode.decisions.every(entry => entry.decision.judgment))
   const earlyAccuracy = calibrated ? [0, 1].map(index => mean(calibration.map(episode => Number(episode.decisions[index].score.correct)))) : undefined
   const eligible = earlyAccuracy !== undefined && earlyAccuracy.every(accuracy => accuracy <= plan.earlyAccuracyCeiling)
-
-  async function institutionalDecision(stage: Stage, context: Cycle['observation'] & { retrievedHistory: Cycle['contexts'][MemoryArm] }, world: Cycle['world'], choices: ActionMap) {
-    const drafts = await Promise.all(([0, 1] as const).map(index => infer(stage, stage.connect, index, context, choices)))
-    const decision = await infer(stage, stage.connect, 'adjudicator', {
-      ...context, independentJudgments: drafts.flatMap(draft => draft.judgment ? [draft.judgment] : []),
-    }, choices)
-    return { drafts, decision, score: assessMemoryAction(world, decision.judgment?.action ?? 'defer') }
-  }
 
   const holdout = eligible ? await episodes(plan.holdoutSeeds, async seed => {
     const environment = openEpisode(seed, memoryCorpusFor(plan, seed))
@@ -344,6 +355,6 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   const complete = calibrated && !active.aborted && (!eligible || (holdout.length === plan.holdoutSeeds.length
     && holdout.every(episode => episode.cycles.length === plan.cycles)))
   const earlyRegret = calibrated ? [0, 1].map(index => mean(calibration.map(episode => episode.decisions[index].score.regret))) : undefined
-  return { version: 1, configHash: hashJson(plan), complete, eligible, earlyAccuracy, earlyRegret, used, budgetBreach: stop.signal.aborted,
+  return { version: 1, configHash: hashJson(plan), complete, eligible, earlyAccuracy, earlyRegret, used, budgetBreach: budgetBreach.aborted,
     calibration, holdout, summary: complete && eligible ? memoryStudySummary(holdout, plan) : undefined }
 }

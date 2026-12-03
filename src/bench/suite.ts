@@ -11,6 +11,7 @@ import { continuingExperimentSchema, runContinuingExperiment } from './continuin
 import { handoffStudySchema, runHandoffStudy } from './handoff-study.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from './kernel-reorganization-study.js'
 import { memoryExperimentSchema, runMemoryExperiment } from './memory-runner.js'
+import { memorySentinelSchema, runMemorySentinels } from './memory-sentinel.js'
 import { analyzePanel, panelStudySchema } from './panel-statistics.js'
 import { probeExperimentSchema, runProbeExperiment } from './probe-runner.js'
 import { analyzeScaling, scalingStudySchema } from './scaling-analysis.js'
@@ -18,7 +19,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from './specialist-co
 import { evaluateSpecialists, specialistEvaluationSchema } from './specialist-evaluation.js'
 import { runSpecialistReference, specialistReferenceSchema } from './specialist-reference.js'
 
-const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'panel', 'scaling', 'compile', 'fit-compiler', 'compiler-study',
+const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'memory-sentinel', 'panel', 'scaling', 'compile', 'fit-compiler', 'compiler-study',
   'reorganization-study', 'specialist-corpus', 'specialist-reference', 'specialist-evaluation', 'handoff-study'])
 type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
@@ -44,6 +45,10 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     case 'compare-memory': {
       const plan = memoryExperimentSchema.parse(input)
       return () => runMemoryExperiment(plan, credentials, signal)
+    }
+    case 'memory-sentinel': {
+      const plan = memorySentinelSchema.parse(input)
+      return () => runMemorySentinels(plan, credentials, signal)
     }
     case 'panel': {
       const plan = panelStudySchema.parse(input)
