@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createPrivateKey, randomUUID } from 'node:crypto'
 import { link, open, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -18,6 +18,7 @@ import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { checkInput, csvTotalCheck } from './org-checks.js'
 import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
+import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
@@ -92,11 +93,42 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
+      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
       'omnicog org memory list|history|remember|challenge|revise-source|resolve --database memory.sqlite --organization identifier',
     ].join('\n'))
+    return
+  }
+  if (command === 'serve') {
+    const { values } = parseArgs({ args: flags, options: {
+      ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
+      workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' },
+    } })
+    const path = resolve(required(values.ledger, 'ledger'))
+    const routesPath = resolve(required(values.routes, 'routes'))
+    const signingKey = values['private-key'] && resolve(values['private-key'])
+    const memoryPath = values.memory && resolve(values.memory)
+    if ([routesPath, signingKey].includes(path) || (memoryPath && [routesPath, signingKey].includes(memoryPath))) {
+      throw new Error('Choose databases separate from the route and key files.')
+    }
+    const port = Number(values.port ?? 7450)
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Choose a valid loopback port.')
+    const routes = controlRoutesSchema.parse(JSON.parse(await readText(routesPath, configLimit)))
+    const signer = signingKey ? createPrivateKey(await readText(signingKey, 128 * 1024)) : undefined
+    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath,
+      token: process.env.OMNICOG_CIE_CONTROL_TOKEN ?? '', credentials: process.env })
+    const stop = () => { void service.close().catch(() => undefined) }
+    process.on('SIGINT', stop)
+    process.on('SIGTERM', stop)
+    try {
+      console.log(JSON.stringify({ url: service.url }))
+      await service.closed
+    } finally {
+      process.off('SIGINT', stop)
+      process.off('SIGTERM', stop)
+    }
     return
   }
   if (command === 'certify' || command === 'verify-certificate' || command === 'memory') {

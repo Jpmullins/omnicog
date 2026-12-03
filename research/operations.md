@@ -1,0 +1,28 @@
+# Operating the institutional control service
+
+Build Omnicog with `npm ci` and `npm run build` on Node 24. The service binds to `127.0.0.1`. Use a separate OS account for a dedicated service and limit the database and certificate key to that account. The API token grants access to every run and any enabled signing or memory endpoint.
+
+Run the following from the checkout. Provide a random token of at least 32 characters through the service environment as `OMNICOG_CIE_CONTROL_TOKEN`. Place the `routes` array from the [CSV configuration](experiments/csv-reproduction/organization.json) in `routes.json` and point it at your model service. Supply provider credentials using each route's configured environment variable.
+
+```sh
+umask 077
+mkdir -p org-state
+node build/src/daemon/cli.js org serve \
+  --ledger org-state/runs.sqlite --routes routes.json --port 7450 --workers 1
+```
+
+Send JSON containing the organization `spec`, pinned `artifact`, full `artifactText`, and `objective` to `POST /v1/runs`. Optional fields are `checks`, prior `evidence`, and role `concurrency`. Use `Authorization: Bearer <token>` on all requests. Set an `Idempotency-Key` header on submission and reuse it after a transport failure. The status endpoint reports the job ID, current state, journal head, completed decision, and resource use as they become available.
+
+| Method and path | Purpose |
+| :--- | :--- |
+| `GET /v1/runs/{id}` | Read status and capture the journal head. |
+| `POST /v1/runs/{id}/pause` | Pause queued or running work. |
+| `POST /v1/runs/{id}/resume` | Requeue a paused or failed run using its original configuration and routes. |
+| `POST /v1/runs/{id}/cancel` | Cancel queued or unfinished work. Running work first settles outstanding calls. |
+| `GET /v1/runs/{id}/events?head={sha256}` | Export the JSONL journal at the captured head. Retry status and export if the head changed. |
+| `GET /v1/runs/{id}/certificate` | Issue a completed decision certificate when the service has an Ed25519 private key supplied with `--private-key`. |
+| `GET /v1/organizations/{id}/memory?subject={subject}` | Read current facts from the optional evidence store configured with `--memory`. |
+
+On orderly shutdown the service settles active calls and pauses unfinished runs. After an unexpected exit it reconstructs job status from the journal. Review any paused job and resume it explicitly. Calls with unknown usage consume their reservation. A retried role must fit the remaining budget. Restart with the same route configuration to finish existing jobs.
+
+For a cold backup, stop the service and any other writers, then copy the SQLite files with any accompanying WAL files as a set. Keep the route configuration and a copy of the public certificate key with the backup. Store the private key separately. Recover into a fresh directory and start the service with the restored journal path and matching route configuration. Check a known run's status and head, export its journal, and verify it with `org verify --head`. Verify archived study results with `node scripts/verify-cie-evidence.mjs`.

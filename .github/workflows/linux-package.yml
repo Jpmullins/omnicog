@@ -8,6 +8,7 @@ on:
       - '.github/workflows/linux-package.yml'
       - 'index.html'
       - 'package*.json'
+      - 'research/experiments/**'
       - 'scripts/**'
       - 'src/**'
       - 'tests/**'
@@ -52,6 +53,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: node scripts/verify-cie-evidence.mjs
       - name: Build the Debian package
         run: npm run package -- --linux deb "--$OMNICOG_ARCH" '--config.deb.maintainer=Omnicog QA <qa@example.invalid>' --publish never
       - name: Install from the package on Ubuntu

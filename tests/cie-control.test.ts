@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import test from 'node:test'
+import { contentHash } from '../src/kernel/canonical.js'
+import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
+import { zeroUsage } from '../src/kernel/spec.js'
+import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
+import { controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
+
+const token = 'control-plane-token-that-is-long-enough-for-tests'
+const file = 'name,value\na,17\nb,25\n'
+const plan = {
+  artifact: { ref: 'fixture.csv', sha256: contentHash(file) },
+  artifactText: file, objective: 'Verify the total of 42.', concurrency: 2,
+  checks: [{ id: 'sum', kind: 'csv-integer-total', column: 'value', expected: '42' }],
+  spec: {
+    version: 1, id: 'research', name: 'Research review',
+    roles: [{ id: 'author', kind: 'author' }, { id: 'reviewer', kind: 'reviewer' }]
+      .map(role => ({ ...role, name: role.id, model: 'fixture', family: 'fixture', route: 'local', instruction: 'Evaluate the CSV.' })),
+    phases: [
+      { id: 'draft', kind: 'draft', visibility: 'self-only', participants: ['author'] },
+      { id: 'review', kind: 'review', visibility: 'evidence-only', participants: ['reviewer'] },
+    ],
+    budget: { ...zeroUsage, toolCalls: 1, inferenceCalls: 3, inputTokens: 12288, outputTokens: 768 },
+    adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
+  },
+}
+
+test('The control API authenticates, deduplicates, signs decisions, and preserves pause and cancel across restarts', { timeout: 12_000 }, async t => {
+  let inference = 0
+  let onBlocked: (() => void) | undefined
+  const model = createServer(async (request, reply) => {
+    const body = []
+    for await (const chunk of request) body.push(chunk)
+    const input = JSON.parse(Buffer.concat(body).toString())
+    const claim = input.messages[0].content.includes('kind "claim"')
+    const report = claim ? { kind: 'claim', text: 'The total is 42.', evidence: ['sum'] }
+      : { kind: 'assessment', verdict: 'approve', text: 'The independent check supports the claim.', evidence: ['sum'] }
+    inference++
+    if (onBlocked) {
+      onBlocked()
+      onBlocked = undefined
+      return
+    }
+    reply.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      id: 'fixture-' + inference, choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(report) } }],
+      usage: { prompt_tokens: 40, completion_tokens: 25 },
+    }))
+  })
+  await new Promise<void>(resolve => model.listen(0, '127.0.0.1', resolve))
+  t.after(() => { model.closeAllConnections(); model.close() })
+  const bind = model.address()
+  assert.ok(bind && typeof bind !== 'string')
+  const routes = controlRoutesSchema.parse([{ id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:' + bind.port + '/v1',
+    inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }])
+  const dir = await mkdtemp(join(tmpdir(), 'omnicog-org-service-'))
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const settings = { path: join(dir, 'service.sqlite'), routes, credentials: {}, token, workers: 1, port: 0, signer: privateKey }
+  let service = await startOrganizationControl(settings)
+  t.after(async () => { await service.close(); await rm(dir, { recursive: true, force: true }) })
+  const auth = { authorization: 'Bearer ' + token }
+  const read = async (id: string) => (await (await fetch(service.url + '/v1/runs/' + id, { headers: auth })).json())
+  const action = (id: string, name: string) => fetch(service.url + '/v1/runs/' + id + '/' + name, { method: 'POST', headers: auth })
+  const until = async (id: string, status: string) => {
+    let state = await read(id)
+    for (let attempts = 0; state.status !== status && attempts < 80; attempts++) {
+      await delay(25)
+      state = await read(id)
+    }
+    assert.equal(state.status, status)
+    return state
+  }
+  const submit = (configuration: unknown, key = 'one-run') => fetch(service.url + '/v1/runs', {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(configuration),
+  })
+  assert.equal((await fetch(service.url + '/v1/runs/missing')).status, 401)
+  assert.equal((await fetch(service.url + '/v1/runs/missing', { headers: { ...auth, origin: 'https://example.test' } })).status, 403)
+  assert.equal((await submit({ ...plan, artifactText: 'different input' }, 'invalid')).status, 400)
+  assert.equal(inference, 0)
+  const admission = await submit(plan)
+  assert.equal(admission.status, 202)
+  const { id } = await admission.json()
+  const repeat = await submit(plan)
+  assert.equal(repeat.status, 200)
+  assert.equal((await repeat.json()).id, id)
+  assert.equal((await submit({ ...plan, objective: 'Do something different.' })).status, 409)
+  const state = await until(id, 'complete')
+  assert.equal(state.decision.verdict, 'approved')
+  assert.equal(inference, 2)
+  const events = service.url + '/v1/runs/' + id + '/events?head='
+  const archive = await fetch(events + state.head, { headers: auth })
+  assert.equal(replayJournal(readJournalLines(await archive.text()), state.head).state.decision?.verdict, 'approved')
+  assert.equal((await fetch(events + 'a'.repeat(64), { headers: auth })).status, 409)
+  const certificate = await (await fetch(service.url + '/v1/runs/' + id + '/certificate', { headers: auth })).json()
+  assert.equal(verifyOrganizationCertificate(certificate, { key: publicKey, now: Date.now(), expectedHead: state.head }).decision.verdict, 'approved')
+  await service.close()
+  service = await startOrganizationControl(settings)
+  assert.equal((await read(id)).head, state.head)
+  assert.equal((await submit(plan)).status, 200)
+  assert.equal(inference, 2)
+
+  const blocked = new Promise<void>(resolve => { onBlocked = resolve })
+  const pause = await (await submit(plan, 'pause-run')).json()
+  await blocked
+  const queued = await (await submit(plan, 'queued-run')).json()
+  assert.equal(queued.status, 'queued')
+  assert.equal((await action(queued.id, 'cancel')).status, 202)
+  assert.equal((await action(pause.id, 'pause')).status, 202)
+  const paused = await until(pause.id, 'paused')
+  assert.equal(paused.spent.inferenceCalls, 1)
+  await service.close()
+  service = await startOrganizationControl(settings)
+  assert.equal((await read(pause.id)).head, paused.head)
+  assert.equal((await until(queued.id, 'canceled')).head, undefined)
+  assert.equal((await action(pause.id, 'resume')).status, 202)
+  const resumed = await until(pause.id, 'complete')
+  assert.equal(resumed.spent.inferenceCalls, 3)
+  assert.equal(resumed.decision.verdict, 'approved')
+
+  const nextBlocked = new Promise<void>(resolve => { onBlocked = resolve })
+  const cancel = await (await submit(plan, 'cancel-run')).json()
+  await nextBlocked
+  assert.equal((await action(cancel.id, 'cancel')).status, 202)
+  const canceled = await until(cancel.id, 'canceled')
+  assert.equal(canceled.spent.inferenceCalls, 1)
+  const canceledArchive = await fetch(service.url + '/v1/runs/' + cancel.id + '/events?head=' + canceled.head, { headers: auth })
+  assert.equal(replayJournal(readJournalLines(await canceledArchive.text()), canceled.head).state.status, 'canceled')
+  assert.equal((await action(cancel.id, 'resume')).status, 409)
+  await service.close()
+  service = await startOrganizationControl(settings)
+  assert.equal((await until(cancel.id, 'canceled')).head, canceled.head)
+})

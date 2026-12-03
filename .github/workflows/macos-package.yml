@@ -8,6 +8,7 @@ on:
       - '.github/workflows/macos-package.yml'
       - 'index.html'
       - 'package*.json'
+      - 'research/experiments/**'
       - 'scripts/**'
       - 'src/**'
       - 'tests/**'
@@ -49,6 +50,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - run: node scripts/verify-cie-evidence.mjs
       - name: Build the ad hoc signed ZIP
         run: npm run package -- --mac zip "--$OMNICOG_ARCH" --config.mac.identity=- --config.mac.notarize=false --publish never
       - name: Verify the extracted app on macOS

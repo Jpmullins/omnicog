@@ -135,6 +135,8 @@ Use `org memory remember` with the verified journal, its head hash, and the orig
 
 Use `org probe` for behavioral measurement, `org compare` for paired verification, `org viability` for continuing environments with weak early single-agent performance, and `org compile` for budget- and calibration-gated configuration selection. Run `omnicog org --help` for file and command options.
 
+For local automation, run [the institutional control service](research/operations.md). It queues runs in a durable ledger and serves status, journals pinned to a captured head, and signed decisions.
+
 ## Swarms from CSV files
 
 Choose **Add CSV** in **New swarm**, then describe what the swarm should do with each row. The app creates one assignment per data row. The coordinator uses the objective and column names to write the worker and review briefs. Each worker receives its own row. Batch reviewers compare reports with their source rows, and the final verifier reviews the batch results. The coordinator can group the map by a relevant column with up to eight distinct values. Use **Configure → Execution pool** if you want paired workers to execute the assignments.
