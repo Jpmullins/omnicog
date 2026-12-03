@@ -299,6 +299,24 @@ try {
   institution.memoryReplay = { reportHash: sentinel.reportHash, measuredCalls: sentinel.measuredCalls,
     passedQualification: sentinel.summary.verifiedGate.passed }
 
+  const viabilitySource = new URL('../research/experiments/mirrored-viability/', import.meta.url)
+  const [viabilityPlan, savedViability, viabilityProof] = await Promise.all([
+    readFile(new URL('plan.json', viabilitySource)), readFile(new URL('run.json.gz', viabilitySource)),
+    readFile(new URL('summary.json', viabilitySource), 'utf8').then(JSON.parse),
+  ])
+  assert.equal(contentHash(viabilityPlan), viabilityProof.planSha256)
+  assert.equal(contentHash(savedViability), viabilityProof.reportSha256)
+  const viabilityInput = join(root, 'viability-input.json')
+  const viabilityReport = join(root, 'viability-report.json')
+  await Promise.all([writeFile(viabilityInput, viabilityPlan), writeFile(viabilityReport, gunzipSync(savedViability))])
+  const replayedViability = await packagedOrg('verify-viability', '--input', viabilityInput, '--report', viabilityReport)
+  assert.equal(replayedViability.reportHash, viabilityProof.reportHash)
+  assert.equal(replayedViability.measuredCalls, viabilityProof.inferenceCalls)
+  assert.equal(replayedViability.legacyResponses, 0)
+  assert.equal(replayedViability.acceptedEnvironments, viabilityProof.acceptedEnvironments)
+  institution.viabilityReplay = { reportHash: replayedViability.reportHash, measuredCalls: replayedViability.measuredCalls,
+    acceptedEnvironments: replayedViability.acceptedEnvironments }
+
   const checkpointPath = join(root, 'charter-progress.sqlite')
   const checkpointPlan = contentHash('packaged charter checkpoint fixture')
   const checkpoint = openReorganizationCheckpoint(checkpointPath, checkpointPlan)

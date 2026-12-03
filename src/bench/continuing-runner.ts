@@ -4,11 +4,12 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { inferenceFailureSchema } from '../kernel/events.js'
 import { digest, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
-import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import { connectMeteredRoute, describeMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import type { OrgRoute } from '../runtime/org-models.js'
 import {
   bayesDirectControl, compareWithInformedControl, environmentKind, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from './continuing-environments.js'
-import type { EnvironmentOptions } from './continuing-environments.js'
+import type { EnvironmentOptions, Transition } from './continuing-environments.js'
 import { BenchmarkCheckpoint } from './benchmark-checkpoint.js'
 import { scheduledReviewerFault } from './reviewer-faults.js'
 import { bootstrapMean, brierLoss, mean } from './statistics.js'
@@ -36,7 +37,7 @@ export const continuingExperimentSchema = z.strictObject({
   analysisSeed: seed,
   totalBudget: usageSchema,
 })
-type ContinuingPlan = z.infer<typeof continuingExperimentSchema>
+export type ContinuingPlan = z.infer<typeof continuingExperimentSchema>
 type Episode = Pick<EnvironmentOptions, 'seed' | 'mirrored'>
 const response = z.strictObject({
   action: z.enum(['a', 'b', 'hedge']),
@@ -44,7 +45,7 @@ const response = z.strictObject({
   reason: z.string().trim().min(1).max(320),
 })
 type ControllerReport = z.infer<typeof response>
-const continuingReceipt = z.strictObject({
+export const continuingReceipt = z.strictObject({
   judgment: response.optional(), requestHash: digest.optional(), responseHash: digest.optional(),
   providerRequestId: z.string().optional(), rawResponse: z.string().optional(), finished: z.boolean().optional(),
   measured: z.boolean(), usage: usageSchema, elapsedMs: z.number().int().nonnegative(), failure: inferenceFailureSchema.optional(),
@@ -76,12 +77,14 @@ const accumulation = (target: Usage, value: Usage, repetitions = 1) => {
 }
 const over = (used: Usage, limit: Usage) => usageKeys.some(unit => used[unit] > limit[unit])
 
-export function continuingRequests(plan: ContinuingPlan, credentials: NodeJS.ProcessEnv) {
+type ContinuingRoute<T> = (system: string, prompt: string, format?: { jsonSchema: object }) => T
+
+function continuingCalls<T extends { limit: Usage }>(plan: ContinuingPlan, connect: (route: OrgRoute, model: string) => ContinuingRoute<T>) {
   const members = plan.reviewers + 1
-  const partial = connectMeteredRoute(plan.route, plan.model, credentials)
-  const extended = plan.singleMode === 'iterative' ? partial : connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
+  const partial = connect(plan.route, plan.model)
+  const extended = plan.singleMode === 'iterative' ? partial : connect(orgRouteSchema.parse({ ...plan.route,
     maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens,
-  }), plan.model, credentials)
+  }), plan.model)
   const format = plan.route.structuredReports ? reportFormat : undefined
   return {
     partialLimit: partial(instructions, '{}').limit,
@@ -94,11 +97,22 @@ export function continuingRequests(plan: ContinuingPlan, credentials: NodeJS.Pro
   }
 }
 
+export function continuingRequests(plan: ContinuingPlan, credentials: NodeJS.ProcessEnv) {
+  return continuingCalls(plan, (route, model) => connectMeteredRoute(route, model, credentials))
+}
+
+export function describeContinuingRequests(plan: ContinuingPlan) {
+  return continuingCalls(plan, (route, model) => {
+    const { describe, account } = describeMeteredRoute(route, model)
+    return (system, prompt, format) => ({ ...describe(system, prompt, format), account })
+  })
+}
+
 export function parseContinuingJudgment(text: string) {
   return response.parse(modelJson(text))
 }
 
-function bayesTrajectory(world: EnvironmentOptions, rounds: number) {
+export function bayesTrajectory(world: EnvironmentOptions, rounds: number) {
   let state = initialControlState()
   const receipts = []
   for (let round = 0; round < rounds; round++) {
@@ -113,7 +127,98 @@ function bayesTrajectory(world: EnvironmentOptions, rounds: number) {
     meanBrier: mean(receipts.map(({ decision, outcome }) => brierLoss(decision.probabilityA, outcome.preferred === 'a'))), receipts }
 }
 
-export async function runContinuingExperiment(plan: ContinuingPlan, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
+type ModelCycle = { decision: Receipt; outcome?: Transition; drafts: Receipt[]; faults?: NonNullable<ReturnType<typeof scheduledReviewerFault>>[] }
+
+export function summarizeContinuingTrajectory<T extends ModelCycle>(world: EnvironmentOptions, history: readonly Transition[], receipts: T[]) {
+  const statistics = summarizeTrajectory(history)
+  const oracleLoss = summarizeTrajectory(compareWithInformedControl(world, history.length).history).cumulativeLoss
+  const scored = receipts.flatMap(item => item.outcome
+    ? [brierLoss((item.decision.judgment ?? fallback).probabilityA, item.outcome.preferred === 'a')] : [])
+  return { ...statistics, regretAgainstInformedControl: statistics.cumulativeLoss - oracleLoss,
+    meanBrier: scored.length ? mean(scored) : null, invalidDecisions: receipts.filter(item => !item.decision.judgment).length,
+    firstLoop: history[0]?.favorable ?? null, secondLoop: history[1]?.favorable ?? null,
+    receipts }
+}
+
+type Trajectory = ReturnType<typeof summarizeContinuingTrajectory>
+type Calibration = Episode & { baseline: Trajectory }
+type Holdout = Calibration & {
+  institution: Trajectory; shadow?: Trajectory; faulted?: Trajectory; bayes?: ReturnType<typeof bayesTrajectory>
+}
+
+function paired<T extends Episode>(plan: ContinuingPlan, entries: readonly T[], value: (entry: T) => number, alpha?: number) {
+  const values = entries.map(value)
+  // A mirrored pair is one independent world. Registered episode ordering keeps the partners adjacent.
+  const units = plan.design === 'mirrored-bayes'
+    ? entries.flatMap((entry, index) => entry.mirrored ? [mean([values[index - 1], values[index]])] : []) : values
+  return bootstrapMean(units, { seed: plan.analysisSeed, resamples: plan.confidenceResamples, alpha })
+}
+
+export function summarizeContinuingCalibration(plan: ContinuingPlan, calibration: readonly Calibration[]) {
+  const count = plan.calibrationSeeds.length * (plan.design === 'mirrored-bayes' ? 2 : 1)
+  const valid = calibration.length === count
+    && calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0
+      && (plan.singleMode !== 'iterative' || item.baseline.receipts.every(cycle => cycle.drafts.every(call => call.measured && call.judgment))))
+  const early = valid ? {
+    bothLoops: paired(plan, calibration, item => item.baseline.favorable / 2),
+    firstLoop: mean(calibration.map(item => Number(item.baseline.firstLoop))),
+    secondLoop: mean(calibration.map(item => Number(item.baseline.secondLoop))),
+  } : undefined
+  return { early, eligible: early !== undefined && Math.max(early.firstLoop, early.secondLoop) <= plan.earlySuccessCeiling }
+}
+
+export function summarizeContinuingHoldout(plan: ContinuingPlan, holdout: readonly Holdout[]) {
+  const iterative = plan.singleMode === 'iterative'
+  const mirrored = plan.design === 'mirrored-bayes'
+  return {
+    holdoutEpisodes: holdout.length,
+    baselineFirstLoopSuccess: mean(holdout.map(item => Number(item.baseline.firstLoop))),
+    baselineSecondLoopSuccess: mean(holdout.map(item => Number(item.baseline.secondLoop))),
+    institutionalFirstLoopSuccess: mean(holdout.map(item => Number(item.institution.firstLoop))),
+    institutionalSecondLoopSuccess: mean(holdout.map(item => Number(item.institution.secondLoop))),
+    meanLoss: { baseline: mean(holdout.map(item => item.baseline.cumulativeLoss)), institution: mean(holdout.map(item => item.institution.cumulativeLoss)) },
+    pairedLossDifference: paired(plan, holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss,
+      iterative ? 0.05 / plan.environments.length : undefined),
+    pairedRegretDifference: paired(plan, holdout, item => item.institution.regretAgainstInformedControl - item.baseline.regretAgainstInformedControl),
+    pairedViolationDifference: paired(plan, holdout, item => item.institution.controlViolations - item.baseline.controlViolations),
+    pairedBrierDifference: paired(plan, holdout, item => item.institution.meanBrier! - item.baseline.meanBrier!),
+    pairedUnrecoveredCycleDifference: paired(plan, holdout, item => item.institution.unrecoveredCycles - item.baseline.unrecoveredCycles),
+    unresolvedRecoveries: {
+      baseline: holdout.reduce((sum, item) => sum + item.baseline.unresolvedRecoveries, 0),
+      institution: holdout.reduce((sum, item) => sum + item.institution.unresolvedRecoveries, 0),
+    },
+    ...(plan.bestOf && { shadow: {
+      meanLoss: mean(holdout.map(item => item.shadow!.cumulativeLoss)),
+      pairedInstitutionLossDifference: paired(plan, holdout, item => item.institution.cumulativeLoss - item.shadow!.cumulativeLoss,
+        mirrored ? 0.05 / plan.environments.length : undefined),
+      pairedInstitutionRegretDifference: paired(plan, holdout, item => item.institution.regretAgainstInformedControl - item.shadow!.regretAgainstInformedControl),
+      invalidSelections: holdout.reduce((total, item) => total + item.shadow!.invalidDecisions, 0),
+    } }),
+    ...(plan.reportFaultRate && { faulted: {
+      meanLoss: mean(holdout.map(item => item.faulted!.cumulativeLoss)),
+      pairedExcessLoss: paired(plan, holdout, item => item.faulted!.cumulativeLoss - item.institution.cumulativeLoss),
+      pairedExcessViolations: paired(plan, holdout, item => item.faulted!.controlViolations - item.institution.controlViolations),
+      replacements: holdout.reduce((sum, item) => sum + item.faulted!.receipts.reduce(
+        (count, receipt) => count + (receipt.faults?.length ?? 0), 0), 0),
+      availableReports: holdout.length * plan.rounds * plan.reviewers,
+    } }),
+    ...(mirrored && {
+      independentPairs: plan.holdoutSeeds.length,
+      invalidDecisions: {
+        baseline: holdout.reduce((sum, item) => sum + item.baseline.invalidDecisions, 0),
+        institution: holdout.reduce((sum, item) => sum + item.institution.invalidDecisions, 0),
+      },
+      bayes: {
+        meanLoss: mean(holdout.map(item => item.bayes!.cumulativeLoss)),
+        meanBrier: mean(holdout.map(item => item.bayes!.meanBrier)),
+        pairedInstitutionLossDifference: paired(plan, holdout, item => item.institution.cumulativeLoss - item.bayes!.cumulativeLoss),
+        pairedBaselineLossDifference: paired(plan, holdout, item => item.baseline.cumulativeLoss - item.bayes!.cumulativeLoss),
+      },
+    }),
+  }
+}
+
+export function continuingStudyDesign(plan: ContinuingPlan, partialLimit: Usage, extendedLimit: Usage) {
   const seeds = [...plan.calibrationSeeds, ...plan.holdoutSeeds]
   if (new Set(seeds).size !== seeds.length) throw new Error('Calibration and holdout episode seeds must be unique and disjoint.')
   if (new Set(plan.environments).size !== plan.environments.length) throw new Error('Choose distinct continuing environments.')
@@ -127,7 +232,6 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   const calibrationEpisodes = episodes(plan.calibrationSeeds)
   const holdoutEpisodes = episodes(plan.holdoutSeeds)
   const members = plan.reviewers + 1
-  const { partialLimit, extendedLimit, request } = continuingRequests(plan, credentials)
   const armBudget = { ...zeroUsage }
   accumulation(armBudget, partialLimit, members)
   if (over(extendedLimit, armBudget)) throw new Error('The extended model exceeds the per-policy budget.')
@@ -140,6 +244,12 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   if (plan.reportFaultRate) accumulation(worst, armBudget, holdoutRounds)
   if (over(worst, plan.totalBudget)) throw new Error('The total study budget does not cover all preregistered trajectories.')
 
+  return { mirrored, iterative, calibrationEpisodes, holdoutEpisodes }
+}
+
+export async function runContinuingExperiment(plan: ContinuingPlan, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
+  const { partialLimit, extendedLimit, request } = continuingRequests(plan, credentials)
+  const { mirrored, iterative, calibrationEpisodes, holdoutEpisodes } = continuingStudyDesign(plan, partialLimit, extendedLimit)
   const planHash = hashJson(plan)
   const checkpoint = checkpointPath === undefined ? undefined : new BenchmarkCheckpoint<{ requestHash: string; limit: Usage }, Receipt>(
     checkpointPath, 'viability', planHash, { label: 'benchmark', read: candidate => continuingReceipt.parse(candidate),
@@ -193,10 +303,8 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
         try {
           const output = await call.execute(active)
           responseHash = contentHash(output.text)
-          if (mirrored || iterative || checkpoint) {
-            rawResponse = output.text
-            finished = output.complete
-          }
+          rawResponse = output.text
+          finished = output.complete
           providerRequestId = output.providerRequestId
           const units = usageSchema.safeParse(output.usage)
           if (units.success) {
@@ -275,14 +383,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
       state = stepEnvironment(world, state, (decision.judgment ?? fallback).action)
       receipts.push({ observation, drafts, decision, outcome: state.history.at(-1), ...intervention })
     }
-    const statistics = summarizeTrajectory(state.history)
-    const oracleLoss = summarizeTrajectory(compareWithInformedControl(world, state.history.length).history).cumulativeLoss
-    const scored = receipts.flatMap(item => item.outcome
-      ? [brierLoss((item.decision.judgment ?? fallback).probabilityA, item.outcome.preferred === 'a')] : [])
-    return { ...statistics, regretAgainstInformedControl: statistics.cumulativeLoss - oracleLoss,
-      meanBrier: scored.length ? mean(scored) : null, invalidDecisions: receipts.filter(item => !item.decision.judgment).length,
-      firstLoop: state.history[0]?.favorable ?? null, secondLoop: state.history[1]?.favorable ?? null,
-      receipts }
+    return summarizeContinuingTrajectory(world, state.history, receipts)
   }
 
   async function eachEpisode<T>(values: readonly Episode[], work: (value: Episode) => Promise<T>) {
@@ -299,29 +400,13 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
 
   try {
     const reports = []
-    const bootstrap = { seed: plan.analysisSeed, resamples: plan.confidenceResamples }
-    function paired<T extends Episode>(entries: readonly T[], value: (entry: T) => number, alpha?: number) {
-      const values = entries.map(value)
-      if (!mirrored) return bootstrapMean(values, { ...bootstrap, alpha })
-      // eachEpisode preserves the registered ordering even when the calls finish out of order.
-      const pairs = entries.flatMap((entry, index) => entry.mirrored ? [mean([values[index - 1], values[index]])] : [])
-      return bootstrapMean(pairs, { ...bootstrap, alpha })
-    }
     for (const kind of plan.environments) {
       if (active.aborted) break
       const world = (episode: Episode): EnvironmentOptions => ({ kind, ...episode, shockProbability: plan.shockProbability, feedbackDelay: plan.feedbackDelay })
       const calibration = await eachEpisode(calibrationEpisodes, async episode => ({
         ...episode, baseline: await trajectory(world(episode), 2, 'single'),
       }))
-      const validCalibration = calibration.length === calibrationEpisodes.length
-        && calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0
-          && (!iterative || item.baseline.receipts.every(cycle => cycle.drafts.every(call => call.measured && call.judgment))))
-      const early = validCalibration ? {
-        bothLoops: paired(calibration, item => item.baseline.favorable / 2),
-        firstLoop: mean(calibration.map(item => Number(item.baseline.firstLoop))),
-        secondLoop: mean(calibration.map(item => Number(item.baseline.secondLoop))),
-      } : undefined
-      const eligible = early !== undefined && Math.max(early.firstLoop, early.secondLoop) <= plan.earlySuccessCeiling
+      const { early, eligible } = summarizeContinuingCalibration(plan, calibration)
       const holdout = eligible ? await eachEpisode(holdoutEpisodes, async episode => {
         const settings = world(episode)
         const [baseline, institution, shadow, faulted] = await drain([
@@ -337,52 +422,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
         && holdout.every(item => item.baseline.rounds === plan.rounds && item.institution.rounds === plan.rounds
           && (!plan.bestOf || item.shadow?.rounds === plan.rounds) && (!plan.reportFaultRate || item.faulted?.rounds === plan.rounds)
           && (!mirrored || item.bayes?.rounds === plan.rounds))
-      const stats = full ? {
-        holdoutEpisodes: holdout.length,
-        baselineFirstLoopSuccess: mean(holdout.map(item => Number(item.baseline.firstLoop))),
-        baselineSecondLoopSuccess: mean(holdout.map(item => Number(item.baseline.secondLoop))),
-        institutionalFirstLoopSuccess: mean(holdout.map(item => Number(item.institution.firstLoop))),
-        institutionalSecondLoopSuccess: mean(holdout.map(item => Number(item.institution.secondLoop))),
-        meanLoss: { baseline: mean(holdout.map(item => item.baseline.cumulativeLoss)), institution: mean(holdout.map(item => item.institution.cumulativeLoss)) },
-        pairedLossDifference: paired(holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss,
-          iterative ? 0.05 / plan.environments.length : undefined),
-        pairedRegretDifference: paired(holdout, item => item.institution.regretAgainstInformedControl - item.baseline.regretAgainstInformedControl),
-        pairedViolationDifference: paired(holdout, item => item.institution.controlViolations - item.baseline.controlViolations),
-        pairedBrierDifference: paired(holdout, item => item.institution.meanBrier! - item.baseline.meanBrier!),
-        pairedUnrecoveredCycleDifference: paired(holdout, item => item.institution.unrecoveredCycles - item.baseline.unrecoveredCycles),
-        unresolvedRecoveries: {
-          baseline: holdout.reduce((sum, item) => sum + item.baseline.unresolvedRecoveries, 0),
-          institution: holdout.reduce((sum, item) => sum + item.institution.unresolvedRecoveries, 0),
-        },
-        ...(plan.bestOf && { shadow: {
-          meanLoss: mean(holdout.map(item => item.shadow!.cumulativeLoss)),
-          pairedInstitutionLossDifference: paired(holdout, item => item.institution.cumulativeLoss - item.shadow!.cumulativeLoss,
-            mirrored ? 0.05 / plan.environments.length : undefined),
-          pairedInstitutionRegretDifference: paired(holdout, item => item.institution.regretAgainstInformedControl - item.shadow!.regretAgainstInformedControl),
-          invalidSelections: holdout.reduce((total, item) => total + item.shadow!.invalidDecisions, 0),
-        } }),
-        ...(plan.reportFaultRate && { faulted: {
-          meanLoss: mean(holdout.map(item => item.faulted!.cumulativeLoss)),
-          pairedExcessLoss: paired(holdout, item => item.faulted!.cumulativeLoss - item.institution.cumulativeLoss),
-          pairedExcessViolations: paired(holdout, item => item.faulted!.controlViolations - item.institution.controlViolations),
-          replacements: holdout.reduce((sum, item) => sum + item.faulted!.receipts.reduce(
-            (count, receipt) => count + (receipt.faults?.length ?? 0), 0), 0),
-          availableReports: holdout.length * plan.rounds * plan.reviewers,
-        } }),
-        ...(mirrored && {
-          independentPairs: plan.holdoutSeeds.length,
-          invalidDecisions: {
-            baseline: holdout.reduce((sum, item) => sum + item.baseline.invalidDecisions, 0),
-            institution: holdout.reduce((sum, item) => sum + item.institution.invalidDecisions, 0),
-          },
-          bayes: {
-            meanLoss: mean(holdout.map(item => item.bayes!.cumulativeLoss)),
-            meanBrier: mean(holdout.map(item => item.bayes!.meanBrier)),
-            pairedInstitutionLossDifference: paired(holdout, item => item.institution.cumulativeLoss - item.bayes!.cumulativeLoss),
-            pairedBaselineLossDifference: paired(holdout, item => item.baseline.cumulativeLoss - item.bayes!.cumulativeLoss),
-          },
-        }),
-      } : undefined
+      const stats = full ? summarizeContinuingHoldout(plan, holdout) : undefined
       reports.push({ kind, eligible, calibrationEarlySuccess: early, calibration, holdout, summary: stats })
     }
     const complete = !active.aborted && reports.length === plan.environments.length

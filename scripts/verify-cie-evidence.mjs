@@ -7,9 +7,10 @@ import { gunzipSync } from 'node:zlib'
 import { comparisonPlanSchema, prepareComparisonCase } from '../build/src/bench/comparison-runner.js'
 import { verifyComparisonReport } from '../build/src/bench/comparison-report.js'
 import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
-import { continuingExperimentSchema, continuingRequests, parseContinuingJudgment } from '../build/src/bench/continuing-runner.js'
+import { verifyContinuingReport } from '../build/src/bench/continuing-report.js'
+import { continuingExperimentSchema } from '../build/src/bench/continuing-runner.js'
 import {
-  bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
+  initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
 import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff, verifiedHandoff } from '../build/src/bench/handoff-corpus.js'
 import { generateStudyHandoffs, handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
@@ -22,8 +23,7 @@ import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryReq
 import { memorySentinelContext } from '../build/src/bench/memory-sentinel.js'
 import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
-import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
-import { binaryMeanUpper, bootstrapMean, brierLoss, mean } from '../build/src/bench/statistics.js'
+import { binaryMeanUpper, bootstrapMean, mean } from '../build/src/bench/statistics.js'
 import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
@@ -1246,96 +1246,6 @@ assert.equal(forkResult.state.forkedFrom.sequence, 5)
 assert.equal(forkResult.state.spent.inferenceCalls, 3)
 assert.equal(forkResult.state.decision.verdict, 'approved')
 
-function verifyTrajectory(world, trajectory, usage, plan, mode, requests) {
-  let state = initialControlState()
-  const selfReview = mode === 'single' && plan.singleMode === 'iterative'
-  for (const [index, receipt] of trajectory.receipts.entries()) {
-    const observation = observeEnvironment(world, state)
-    assert.deepEqual(regular(observation), receipt.observation)
-    const slots = mode === 'single' && !selfReview ? 0 : mode === 'shadow' ? plan.bestOf : plan.reviewers
-    assert.equal(receipt.drafts.length, slots)
-    if (mode === 'faulted') {
-      const expected = receipt.drafts.flatMap((_call, reviewer) => scheduledReviewerFault(world, index + 1, reviewer, plan.reportFaultRate) ?? [])
-      assert.deepEqual(receipt.faults, expected)
-      assert.ok(receipt.faults.every(fault => fault.replacement.action !== receipt.outcome.preferred))
-    } else assert.equal(receipt.faults, undefined)
-    const independentJudgments = receipt.drafts.flatMap((draft, reviewer) => {
-      const judge = receipt.faults?.find(fault => fault.reviewer === reviewer)?.replacement ?? draft.judgment
-      return judge ? [judge] : []
-    })
-    if (requests) {
-      const priorJudgments = receipt.drafts.map(draft => draft.judgment ?? null)
-      const calls = receipt.drafts.map((_draft, reviewer) => selfReview && reviewer > 0
-        ? requests.request('refine', { ...observation, priorJudgments: priorJudgments.slice(0, reviewer) })
-        : requests.request(reviewer, observation))
-      calls.push(selfReview ? requests.request('finalize', { ...observation, priorJudgments })
-        : mode === 'single' ? requests.request('single', observation)
-          : requests.request(mode === 'shadow' ? 'shadow' : 'institution', { ...observation, independentJudgments }))
-      for (const [position, call] of [...receipt.drafts, receipt.decision].entries()) {
-        const expected = calls[position]
-        assert.equal(call.requestHash, expected.requestHash)
-        for (const unit of usageKeys) assert.ok(call.usage[unit] <= expected.limit[unit])
-        if (!call.measured) assert.deepEqual(call.usage, expected.limit)
-        if (call.responseHash) {
-          assert.equal(contentHash(call.rawResponse), call.responseHash)
-          assert.equal(typeof call.finished, 'boolean')
-        }
-        let judgment
-        if (call.measured && call.finished) {
-          try { judgment = parseContinuingJudgment(call.rawResponse) } catch { /* A malformed judgment uses the fallback. */ }
-        }
-        if (judgment && mode === 'shadow' && position === slots) {
-          const admissible = independentJudgments.length ? independentJudgments.some(item => item.action === judgment.action) : judgment.action === 'hedge'
-          if (!admissible) judgment = undefined
-        }
-        assert.deepEqual(call.judgment, judgment)
-      }
-    }
-    if (mode === 'shadow' && receipt.decision.judgment) {
-      const candidates = independentJudgments.map(judgment => judgment.action)
-      assert.ok(candidates.length ? candidates.includes(receipt.decision.judgment.action) : receipt.decision.judgment.action === 'hedge')
-    }
-    for (const call of [...receipt.drafts, receipt.decision]) {
-      if (call.measured) assert.match(call.responseHash, /^[0-9a-f]{64}$/)
-      for (const unit of usageKeys) usage[unit] += call.usage[unit]
-    }
-    state = stepEnvironment(world, state, receipt.decision.judgment?.action ?? 'hedge')
-    assert.deepEqual(state.history.at(-1), receipt.outcome)
-  }
-  const stats = summarizeTrajectory(state.history)
-  const oracle = summarizeTrajectory(compareWithInformedControl(world, stats.rounds).history)
-  for (const [name, value] of Object.entries(stats)) assert.deepEqual(trajectory[name], value)
-  assert.equal(stats.cumulativeLoss - oracle.cumulativeLoss, trajectory.regretAgainstInformedControl)
-  if (requests) {
-    assert.equal(trajectory.firstLoop, state.history[0]?.favorable ?? null)
-    assert.equal(trajectory.secondLoop, state.history[1]?.favorable ?? null)
-    assert.equal(trajectory.invalidDecisions, trajectory.receipts.filter(item => !item.decision.judgment).length)
-    verifyDerivedScore({ meanBrier: mean(trajectory.receipts.map(item => brierLoss(item.decision.judgment?.probabilityA ?? 0.5,
-      item.outcome.preferred === 'a'))) }, trajectory, 'meanBrier')
-  }
-}
-
-function verifyBayesTrajectory(world, trajectory, rounds) {
-  let state = initialControlState()
-  const brier = []
-  assert.equal(trajectory.receipts.length, rounds)
-  for (const receipt of trajectory.receipts) {
-    const observation = observeEnvironment(world, state)
-    assert.deepEqual(receipt.observation, regular(observation))
-    const decision = bayesDirectControl(observation)
-    verifyDerivedScore(decision, receipt.decision, 'probabilityA')
-    assert.deepEqual(receipt.decision, decision)
-    state = stepEnvironment(world, state, decision.action)
-    assert.deepEqual(receipt.outcome, state.history.at(-1))
-    brier.push(brierLoss(decision.probabilityA, receipt.outcome.preferred === 'a'))
-  }
-  const stats = summarizeTrajectory(state.history)
-  for (const [name, value] of Object.entries(stats)) assert.deepEqual(trajectory[name], value)
-  const oracleLoss = summarizeTrajectory(compareWithInformedControl(world, rounds).history).cumulativeLoss
-  assert.equal(trajectory.regretAgainstInformedControl, stats.cumulativeLoss - oracleLoss)
-  verifyDerivedScore({ meanBrier: mean(brier) }, trajectory, 'meanBrier')
-}
-
 function verifyMirrorPairs(episodes) {
   for (let index = 0; index < episodes.length; index += 2) {
     const [left, right] = episodes.slice(index, index + 2)
@@ -1359,88 +1269,25 @@ function verifyMirrorPairs(episodes) {
   }
 }
 
-async function verifyContinuingStudy(folder, filename) {
+async function verifyContinuingStudy(folder, filename, legacySha256) {
   const plan = continuingExperimentSchema.parse(await json(folder + '/plan.json'))
-  const study = await compressed(folder + '/' + filename)
-  assert.equal(hashJson(plan), study.configHash)
-  assert.equal(study.complete, true)
-  assert.equal(study.budgetBreach, false)
-  if (plan.design === 'mirrored-bayes' || study.promptAllowanceFailures !== undefined) assert.equal(study.promptAllowanceFailures, 0)
-  assert.equal(study.noSureWin.finiteHorizonZeroShockUpperBound, (1 - plan.shockProbability) ** plan.rounds)
-  assert.deepEqual(study.reports.map(report => report.kind), plan.environments)
-  const usage = { ...zeroUsage }
-  const mirrored = plan.design === 'mirrored-bayes'
-  const iterative = plan.singleMode === 'iterative'
-  const requests = mirrored || iterative ? continuingRequests(plan, {}) : undefined
-  const bootstrap = (episodes, score, alpha) => {
-    const groups = new Map()
-    for (const item of episodes) groups.set(item.seed, [...(groups.get(item.seed) ?? []), score(item)])
-    return bootstrapMean([...groups.values()].map(mean), { seed: plan.analysisSeed, resamples: plan.confidenceResamples, alpha })
+  const raw = gunzipSync(await bytes(folder + '/' + filename))
+  if (legacySha256) assert.equal(contentHash(raw), legacySha256)
+  const study = JSON.parse(raw)
+  const replayed = verifyContinuingReport(plan, study, { trustedLegacy: Boolean(legacySha256) })
+  assert.equal(replayed.legacyResponses, legacySha256 ? study.used.inferenceCalls : 0)
+  if (plan.design === 'mirrored-bayes') for (const report of study.reports) {
+    verifyMirrorPairs(report.calibration)
+    verifyMirrorPairs(report.holdout)
   }
-  const assignments = seeds => seeds.flatMap(seed => mirrored ? [[seed, undefined], [seed, true]] : [[seed, undefined]])
-  for (const report of study.reports) {
-    const world = ({ seed, mirrored }) => ({ kind: report.kind, seed, mirrored, shockProbability: plan.shockProbability, feedbackDelay: plan.feedbackDelay })
-    assert.deepEqual(report.calibration.map(item => [item.seed, item.mirrored]), assignments(plan.calibrationSeeds))
-    for (const item of report.calibration) verifyTrajectory(world(item), item.baseline, usage, plan, 'single', requests)
-    if (mirrored) verifyMirrorPairs(report.calibration)
-    const valid = report.calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0
-      && (!iterative || item.baseline.receipts.every(cycle => cycle.drafts.every(call => call.measured && call.judgment))))
-    const first = report.calibration.filter(item => item.baseline.firstLoop).length / report.calibration.length
-    const second = report.calibration.filter(item => item.baseline.secondLoop).length / report.calibration.length
-    assert.equal(report.eligible, valid && Math.max(first, second) <= plan.earlySuccessCeiling)
-    if (valid) {
-      assert.equal(report.calibrationEarlySuccess.firstLoop, first)
-      assert.equal(report.calibrationEarlySuccess.secondLoop, second)
-      assert.deepEqual(bootstrap(report.calibration, item => item.baseline.favorable / 2), report.calibrationEarlySuccess.bothLoops)
-    }
-    assert.deepEqual(report.holdout.map(item => [item.seed, item.mirrored]), report.eligible ? assignments(plan.holdoutSeeds) : [])
-    if (!report.eligible) continue
-    for (const item of report.holdout) {
-      verifyTrajectory(world(item), item.baseline, usage, plan, 'single', requests)
-      verifyTrajectory(world(item), item.institution, usage, plan, 'institution', requests)
-      if (plan.bestOf) verifyTrajectory(world(item), item.shadow, usage, plan, 'shadow', requests)
-      if (plan.reportFaultRate) verifyTrajectory(world(item), item.faulted, usage, plan, 'faulted', requests)
-    }
-    assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss,
-      iterative ? 0.05 / plan.environments.length : undefined), report.summary.pairedLossDifference)
-    if (plan.bestOf) {
-      assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.shadow.cumulativeLoss,
-        mirrored ? 0.05 / plan.environments.length : undefined),
-        report.summary.shadow.pairedInstitutionLossDifference)
-    }
-    if (mirrored) {
-      verifyMirrorPairs(report.holdout)
-      assert.equal(report.summary.independentPairs, plan.holdoutSeeds.length)
-      assert.equal(report.summary.holdoutEpisodes, 2 * plan.holdoutSeeds.length)
-      for (const role of ['baseline', 'institution']) {
-        const prefix = role === 'institution' ? 'institutional' : role
-        assert.equal(report.summary.meanLoss[role], mean(report.holdout.map(item => item[role].cumulativeLoss)))
-        assert.equal(report.summary[prefix + 'FirstLoopSuccess'], mean(report.holdout.map(item => Number(item[role].firstLoop))))
-        assert.equal(report.summary[prefix + 'SecondLoopSuccess'], mean(report.holdout.map(item => Number(item[role].secondLoop))))
-      }
-      if (plan.bestOf) assert.equal(report.summary.shadow.meanLoss, mean(report.holdout.map(item => item.shadow.cumulativeLoss)))
-      for (const item of report.holdout) verifyBayesTrajectory(world(item), item.bayes, plan.rounds)
-      assert.equal(report.summary.bayes.meanLoss, mean(report.holdout.map(item => item.bayes.cumulativeLoss)))
-      verifyDerivedScore({ meanBrier: mean(report.holdout.map(item => item.bayes.meanBrier)) }, report.summary.bayes, 'meanBrier')
-      assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.bayes.cumulativeLoss),
-        report.summary.bayes.pairedInstitutionLossDifference)
-      assert.deepEqual(bootstrap(report.holdout, item => item.baseline.cumulativeLoss - item.bayes.cumulativeLoss),
-        report.summary.bayes.pairedBaselineLossDifference)
-    }
-    if (plan.reportFaultRate) {
-      assert.deepEqual(bootstrap(report.holdout, item => item.faulted.cumulativeLoss - item.institution.cumulativeLoss), report.summary.faulted.pairedExcessLoss)
-      const replacements = report.holdout.reduce((sum, item) => sum + item.faulted.receipts.reduce((count, receipt) => count + receipt.faults.length, 0), 0)
-      assert.equal(report.summary.faulted.replacements, replacements)
-      assert.equal(report.summary.faulted.availableReports, report.holdout.length * plan.rounds * plan.reviewers)
-    }
-  }
-  assert.deepEqual(usage, study.used)
-  assert.equal(study.acceptedEnvironments, study.reports.filter(report => report.eligible).length)
   return study
 }
-const viability = await verifyContinuingStudy('continuing-viability', 'viability-run.json.gz')
-const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz')
-const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
+const viability = await verifyContinuingStudy('continuing-viability', 'viability-run.json.gz',
+  '539d5b8f138c41f66a4e3640e6470140d31979b186f8c74727e4483054819f0c')
+const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz',
+  '951eda297ef6e1a6780a9066ace2211bbcc5ff9ed48166219c1cefb72967a6d0')
+const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz',
+  'c7a245a00bcaa74d4cbe29cfa0d1737c3a338133bf9b16ab6ee160a9e107ebc3')
 const mirrorFolder = 'mirrored-viability'
 const mirror = await verifyContinuingStudy(mirrorFolder, 'run.json.gz')
 const iterativeFolder = 'iterative-single-viability'

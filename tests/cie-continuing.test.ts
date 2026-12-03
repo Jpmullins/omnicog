@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { inspectBenchmarkCheckpoint } from '../src/bench/benchmark-checkpoint.js'
+import { verifyContinuingReport } from '../src/bench/continuing-report.js'
 import { continuingExperimentSchema, runContinuingExperiment } from '../src/bench/continuing-runner.js'
 import {
   bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, preferredAction, stepEnvironment,
 } from '../src/bench/continuing-environments.js'
 import { zeroUsage } from '../src/kernel/spec.js'
+import { contentHash } from '../src/kernel/canonical.js'
 
 const common = { kind: 'service-capacity' as const, seed: 25001, shockProbability: 0.12, feedbackDelay: 2 }
 
@@ -117,6 +120,7 @@ test('A continuing comparison gates weak early controls on calibration and pairs
   const declined = await runContinuingExperiment({ ...plan, earlySuccessCeiling: 0 }, {}, signal)
   assert.equal(declined.acceptedEnvironments, 0)
   assert.equal(declined.reports[0].holdout.length, 0)
+  assert.equal(verifyContinuingReport({ ...plan, earlySuccessCeiling: 0 }, declined).acceptedEnvironments, 0)
   assert.equal(requests, 8)
   const result = await runContinuingExperiment(plan, {}, signal)
   assert.equal(result.complete, true)
@@ -138,6 +142,40 @@ test('A continuing comparison gates weak early controls on calibration and pairs
       assert.ok(cycle.faults?.every(fault => fault.replacement.action !== cycle.outcome?.preferred))
     }
   }
+  const offline = verifyContinuingReport(plan, result)
+  assert.deepEqual(offline.used, result.used)
+  assert.equal(offline.legacyResponses, 0)
+  assert.equal(offline.usableJudgments, result.used.inferenceCalls)
+  const mispriced = structuredClone(result)
+  mispriced.reports[0].holdout[0].institution.receipts[0].decision.usage.costMicros++
+  mispriced.used.costMicros++
+  assert.throws(() => verifyContinuingReport(plan, mispriced), /costMicros/)
+  const falseInterval = structuredClone(result)
+  const paired = falseInterval.reports[0].summary!.pairedLossDifference
+  const [lower, upper] = paired.interval!
+  paired.interval = [lower - 1, upper]
+  assert.throws(() => verifyContinuingReport(plan, falseInterval), /Paired holdout metrics/)
+  const withoutText = structuredClone(result)
+  const legacy = withoutText.reports[0].calibration[0].baseline.receipts[0].decision
+  delete legacy.rawResponse
+  delete legacy.finished
+  assert.throws(() => verifyContinuingReport(plan, withoutText), /trusted report SHA-256/)
+  assert.equal(verifyContinuingReport(plan, withoutText, { trustedLegacy: true }).legacyResponses, 1)
+
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-verify-viability-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const planPath = join(folder, 'plan.json')
+  const reportPath = join(folder, 'report.json')
+  const reportText = JSON.stringify(withoutText)
+  await Promise.all([writeFile(planPath, JSON.stringify(plan)), writeFile(reportPath, reportText)])
+  const argv = [new URL('../src/daemon/cli.js', import.meta.url).pathname, 'org', 'verify-viability',
+    '--input', planPath, '--report', reportPath]
+  assert.throws(() => execFileSync(process.execPath, [...argv, '--sha256', '0'.repeat(64)],
+    { encoding: 'utf8', stdio: 'pipe' }), /does not match the supplied SHA-256/)
+  const checked = JSON.parse(execFileSync(process.execPath, [...argv, '--sha256', contentHash(reportText)], { encoding: 'utf8' }))
+  assert.equal(checked.reportHash, verifyContinuingReport(plan, withoutText, { trustedLegacy: true }).reportHash)
+  assert.equal(checked.legacyResponses, 1)
+
   const tooShort = await runContinuingExperiment({ ...plan, route: { ...plan.route, maxInputTokens: 650 } }, {}, signal)
   assert.equal(tooShort.complete, false)
   assert.ok(tooShort.promptAllowanceFailures > 0)
@@ -197,6 +235,13 @@ test('Mirrored studies count pairs, request structured judgments and charge no i
   const refined = await runContinuingExperiment(iterative, {}, signal, checkpoint)
   assert.equal(refined.complete, true)
   assert.equal(refined.used.inferenceCalls, 252)
+  assert.equal(verifyContinuingReport(iterative, refined).measuredCalls, 252)
+  const alteredDraft = structuredClone(refined)
+  alteredDraft.reports[0].holdout[0].baseline.receipts[0].drafts[1].requestHash = '0'.repeat(64)
+  assert.throws(() => verifyContinuingReport(iterative, alteredDraft), /continuing request differs/)
+  const alteredResponse = structuredClone(refined)
+  alteredResponse.reports[0].holdout[0].baseline.receipts[0].drafts[0].rawResponse = '{}'
+  assert.throws(() => verifyContinuingReport(iterative, alteredResponse), /continuing response differs/)
   assert.deepEqual(refined.reports[0].calibrationEarlySuccess, report.calibrationEarlySuccess)
   for (const row of refined.reports[0].holdout) {
     for (const cycle of row.baseline.receipts) {

@@ -149,6 +149,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compare --input comparison-plan.json --report comparison-run.json [--checkpoint progress.sqlite]',
       'omnicog org verify-comparison --input comparison-plan.json --report saved-report.json [--sha256 digest]',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json [--checkpoint progress.sqlite]',
+      'omnicog org verify-viability --input continuing-plan.json --report saved-report.json [--sha256 digest]',
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog bench --status progress.sqlite',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json [--checkpoint progress.sqlite]',
@@ -377,7 +378,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     else await certificateCommand(command, flags, files)
     return
   }
-  if (command === 'verify-memory' || command === 'verify-reorganization-study' || command === 'verify-comparison') {
+  if (command === 'verify-memory' || command === 'verify-reorganization-study' || command === 'verify-comparison' || command === 'verify-viability') {
     const { values } = parseArgs({ args: flags, options: {
       ...(command === 'verify-memory' ? { kind: { type: 'string' } as const } : {}),
       input: { type: 'string' }, report: { type: 'string' }, sha256: { type: 'string' },
@@ -390,6 +391,11 @@ export async function runOrgCli(args: string[]): Promise<void> {
     if (command === 'verify-comparison') {
       const { verifyComparisonReport } = await import('../bench/comparison-report.js')
       console.log(JSON.stringify({ sha256, ...verifyComparisonReport(input, JSON.parse(report), { trustedLegacy: Boolean(values.sha256) }) }))
+      return
+    }
+    if (command === 'verify-viability') {
+      const { verifyContinuingReport } = await import('../bench/continuing-report.js')
+      console.log(JSON.stringify({ sha256, ...verifyContinuingReport(input, JSON.parse(report), { trustedLegacy: Boolean(values.sha256) }) }))
       return
     }
     if (command === 'verify-reorganization-study') {
