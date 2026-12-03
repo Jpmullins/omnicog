@@ -29,7 +29,7 @@ The archive verifier reconstructs the registration, checks the raw observations 
 
 ## Qwen results
 
-Qwen completed and metered all 1,728 calls. Every recorded judgment matched a permitted literal response digest. Verified memory improved correct commitments in this sample and missed both registered gates. Its adverse-rate upper bound was 37.4% and its correct-commitment lower bound was 50.7%. The SmolLM2 run is pending. [Receipts](qwen-run.json.gz) · [Digests and input binding](qwen-evidence.json)
+Qwen completed and metered all 1,728 calls. Every recorded judgment matched a permitted literal response digest. Verified memory improved correct commitments in this sample and missed both registered gates. Its adverse-rate upper bound was 37.4% and its correct-commitment lower bound was 50.7%. [Receipts](qwen-run.json.gz) · [Digests and input binding](qwen-evidence.json)
 
 | Evidence view | Correct commitments | Wrong commitments | Deferrals |
 | :--- | ---: | ---: | ---: |
@@ -38,3 +38,15 @@ Qwen completed and metered all 1,728 calls. Every recorded judgment matched a pe
 | Disabled memory | 31 | 29 | 132 |
 
 An exploratory breakdown of the verified arm found zero correct commitments in 66 cases when `A` encoded the correct action, 69 of 69 when `B` did, and 47 of 57 when `C` did. The committed actions and their digests replayed against each case's map. The follow-up isolates the effect of changing the adjudicator's answer representation and measures both formats on a fresh cohort. [Answer representation study](../ibtracs-choice-format/README.md)
+
+## SmolLM2 results
+
+The original letter-format route accounted for all 1,728 planned slots, with 1,274 measured responses and 454 full reservations for unavailable calls. Every measured judgment matched its permitted response digest. The unavailable calls predate typed failure receipts, so replay can verify their charges and unavailable outcomes. Their causes remain unclassified. [Receipts](smollm-run.json.gz) · [Digests and input binding](smollm-evidence.json)
+
+| Evidence view | Correct commitments | Wrong commitments | Deferrals | Unavailable final decisions |
+| :--- | ---: | ---: | ---: | ---: |
+| Verified memory | 58 | 62 | 21 | 51 |
+| Ordinary retrieval | 46 | 48 | 46 | 52 |
+| Disabled memory | 44 | 47 | 51 | 50 |
+
+Verified memory missed both registered gates. Its adverse-rate upper bound was 68.2% and its correct-commitment lower bound was 21.8%. This result includes the registered adverse outcome for missing final decisions. The fresh SmolLM2 comparison uses the separate letter and action-word plans on an independent storm cohort. [Paired format study](../ibtracs-choice-format/README.md)

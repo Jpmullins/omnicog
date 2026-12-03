@@ -216,6 +216,34 @@ const qwenWindLetters = Object.fromEntries(['A', 'B', 'C'].map(letter => {
 }))
 assert.deepEqual(qwenWindLetters, qwenWindProof.correctLetter)
 
+const smolWindProof = await json(qwenWindFolder + '/smollm-evidence.json')
+const smolWindArchive = await bytes(qwenWindFolder + '/smollm-run.json.gz')
+const smolWindRaw = gunzipSync(smolWindArchive)
+const smolWindRun = JSON.parse(smolWindRaw)
+const smolWindPlan = windSentinelPlans.smollm
+const smolWindReplay = verifyMemorySentinel(smolWindPlan, smolWindRun)
+assert.equal(smolWindProof.sourceCommit, qwenWindProof.sourceCommit)
+assert.equal(smolWindProof.archiveSha256, contentHash(smolWindArchive))
+assert.equal(smolWindProof.rawSha256, contentHash(smolWindRaw))
+assert.equal(smolWindProof.planSha256, contentHash(JSON.stringify(smolWindPlan, null, 2) + '\n'))
+assert.equal(smolWindProof.configHash, smolWindReplay.configHash)
+assert.equal(smolWindProof.reportHash, smolWindReplay.reportHash)
+assert.equal(smolWindProof.manifestHash, hashJson({ version: 1, stages: [
+  { id: 'wind-sentinel-smollm', kind: 'memory-sentinel', input: 'smollm-input.json', report: 'smollm-run.json' },
+] }))
+assert.deepEqual(smolWindProof.providerModels, { data: [{ id: smolWindPlan.model, revision: smolWindPlan.modelRevision }] })
+assert.equal(smolWindProof.inferenceCalls, smolWindReplay.inferenceCalls)
+assert.equal(smolWindProof.measuredCalls, smolWindReplay.measuredCalls)
+assert.equal(smolWindProof.unusableCalls, smolWindReplay.unusableCalls)
+assert.deepEqual(smolWindProof.failureCounts, smolWindReplay.failureCounts)
+assert.equal(smolWindReplay.inferenceCalls, 1728)
+assert.equal(smolWindReplay.measuredCalls, 1274)
+assert.equal(smolWindReplay.unresolvedChoiceDigests, 0)
+assert.deepEqual(smolWindReplay.failureCounts, { unclassified: 454 })
+assert.deepEqual(smolWindReplay.summary.verifiedGate, { safety: false, coverage: false, passed: false })
+assert.deepEqual(smolWindReplay.summary.byArm.map(arm => [arm.correct, arm.wrong, arm.deferred, arm.unavailable]),
+  [[58, 62, 21, 51], [46, 48, 46, 52], [44, 47, 51, 50]])
+
 const choiceFormatRegistration = await json('ibtracs-choice-format/registration.json')
 assert.equal(choiceFormatRegistration.corpusSha256, windSentinelRegistration.corpusSha256)
 assert.equal(choiceFormatRegistration.diagnostic.priorReportSha256, qwenWindProof.rawSha256)
