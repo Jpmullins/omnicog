@@ -59,6 +59,10 @@ The [paired verification comparison](../experiments/paired-verification/README.m
 
 In the [reviewer-fault pilot](../experiments/reviewer-faults/README.md), 10 of 48 candidate reports were replaced by seeded incorrect recommendations. The mean loss increase was 2.61 on a six-cycle holdout, with a paired interval of [−1.05, 8.89]. This gives a measured perturbation effect with substantial uncertainty.
 
+The [eight-cycle shadow comparison](../experiments/viability-shadow/README.md) ran 688 model calls in two qualified environments. The institution and best-of-two selected the same action in every holdout cycle. Both averaged lower loss than the extended single-call policy in these samples. The paired intervals against the extended policy reached zero.
+
+The [paired context metrology study](../experiments/paired-context-probes/README.md) archived 220 valid responses. It measured an order effect and a paired accuracy change with an incorrect peer. The literal-versus-polarity ICC was zero on four panels, so the instrument retains its calibration gate.
+
 The [evidence memory check](../experiments/verified-memory/README.md) reproduced a source update across two model-backed decisions, then verified the conflict and operator resolution. A deterministic 100-revision check covers stale-state exclusion. In the [matched memory pilot](../experiments/diachronic-memory/README.md), checked memory reduced mean twelve-cycle regret by 12 units versus ordinary retrieval and by 17 units versus disabled memory. The four paired episodes and one model family leave the long-run adaptation and error-rate gates open.
 
 The [continuing viability pilot](../experiments/continuing-viability/README.md) met the early baseline identification gate in both environments. With four independent held-out episodes each, institutional cumulative loss was higher in service capacity and lower in evidence continuity. Both paired intervals touched zero. The wider viability and scaling claims remain open.

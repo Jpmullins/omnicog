@@ -13,3 +13,16 @@ node build/src/daemon/cli.js org viability \
   --input research/experiments/viability-shadow/plan.json \
   --report /tmp/omnicog-viability-shadow.json
 ```
+
+## Local model results
+
+Both environments qualified. The extended single agent chose to hedge in the first and second calibration decisions across all eight calibration trajectories. The same held on the first two decisions of every extended single-agent holdout episode. All 688 model calls were metered and consumed 330,708 input and 39,701 output tokens.
+
+| Mean eight-cycle loss | Extended single agent | Best-of-two and verifier | Institution |
+| :--- | ---: | ---: | ---: |
+| Service capacity | 22.76 | 21.26 | 21.26 |
+| Evidence continuity | 16.67 | 16.18 | 16.18 |
+
+The institution and best-of-two selected identical actions across all 96 paired holdout cycles. Their observed paired differences in cumulative loss were zero. Against the extended single agent, the institution's paired differences were −1.50 with a percentile interval of [−4.50, 0.00] for service capacity and −0.48 with an interval of [−1.20, 0.00] for evidence continuity. The holdout experienced seven common disturbances in service capacity and three in evidence continuity. Six episodes per environment and one model family leave broader equivalence and any institutional advantage open.
+
+The [archive](shadow-run.json.gz) records the two model analyses per decision, both final decisions, the common disturbances, and measured usage. The evidence verifier reconstructs the environment and recomputes the paired estimates.

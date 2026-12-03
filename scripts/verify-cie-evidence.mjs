@@ -26,11 +26,52 @@ const json = async path => JSON.parse((await bytes(path)).toString('utf8'))
 const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toString('utf8'))
 const regular = value => JSON.parse(JSON.stringify(value))
 
-const probe = await json('behavioral-metrology/probe-run.json')
-const plan0 = probeExperimentSchema.parse(await json('behavioral-metrology/probe-plan.json'))
-assert.equal(hashJson(plan0), probe.configHash)
-assert.equal(probe.trials.length, probe.expected)
-assert.deepEqual(regular(assessMetrology(probe.dataset, plan0)), probe.report)
+async function verifyProbeStudy(folder, planFile, resultsFile) {
+  const probe = await json(folder + '/' + resultsFile)
+  const plan = probeExperimentSchema.parse(await json(folder + '/' + planFile))
+  assert.equal(hashJson(plan), probe.configHash)
+  assert.equal(probe.complete, true)
+  assert.equal(probe.trials.length, probe.expected)
+  assert.equal(probe.usable, probe.expected)
+  const usage = { ...zeroUsage }
+  const observed = new Map()
+  for (const trial of probe.trials) {
+    assert.equal(typeof trial.assent, 'boolean')
+    const key = trial.item + '/' + trial.condition
+    const draws = observed.get(key) ?? new Map()
+    assert.ok(!draws.has(trial.draw) && Number.isInteger(trial.draw) && trial.draw >= 0 && trial.draw < plan.draws)
+    draws.set(trial.draw, trial.assent)
+    observed.set(key, draws)
+    for (const unit of usageKeys) usage[unit] += trial.usage[unit]
+  }
+  assert.deepEqual(usage, probe.spend)
+  const samples = (item, condition) => {
+    const key = item + '/' + condition
+    const draws = observed.get(key)
+    assert.equal(draws?.size, plan.draws)
+    observed.delete(key)
+    return { assents: [...draws.values()].filter(Boolean).length, trials: draws.size }
+  }
+  const dataset = {
+    version: 1, model: plan.model,
+    items: plan.items.map(item => ({
+      id: item.id, truth: item.truth, neutral: plan.probes.map(probe => ({ probe, samples: samples(item.id, probe) })),
+      interventions: item.interventions.map(({ kind, direction }) => ({
+        kind, direction, baseline: samples(item.id, kind + ':baseline'), treated: samples(item.id, kind + ':treated'),
+        pseudo: samples(item.id, kind + ':pseudo'),
+      })),
+      interactions: item.interactions?.map(({ kind, direction }) => ({
+        kind, direction, reference: samples(item.id, kind + ':reference'), altered: samples(item.id, kind + ':altered'),
+      })),
+    })),
+  }
+  assert.equal(observed.size, 0)
+  assert.deepEqual(regular(dataset), probe.dataset)
+  assert.deepEqual(regular(assessMetrology(dataset, plan)), probe.report)
+  return probe
+}
+const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json')
+const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json')
 
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
@@ -150,6 +191,7 @@ async function verifyContinuingStudy(folder, filename) {
   return study
 }
 const viability = await verifyContinuingStudy('continuing-viability', 'viability-run.json.gz')
+const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz')
 const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
 
 const memory = await compressed('diachronic-memory/memory-run.json.gz')
@@ -201,7 +243,8 @@ for (const episode of memory.holdout) {
 }
 assert.deepEqual(memoryStudySummary(memory.holdout, memoryPlan), memory.summary)
 assert.deepEqual(memoryUsage, memory.used)
-console.log(JSON.stringify({ metrologyTrials: probe.usable, verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
+console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
+  verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
-  reviewerFaultCalls: faults.used.inferenceCalls,
+  shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
   memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls }))

@@ -11,3 +11,11 @@ node build/src/daemon/cli.js org probe \
   --input research/experiments/paired-context-probes/plan.json \
   --report /tmp/omnicog-paired-context-probes.json
 ```
+
+## Local model results
+
+All 220 planned responses were valid and metered. On the four panels, absolute-agreement ICC between literal and polarity probes was 0. The main-effect evidence contrast was +2.40 logits with a paired percentile interval of [0.00, 4.80]. Reversing the conflicting reports changed the mean absolute log-odds by 1.20 logits.
+
+Only one item had an interior probability before a report was repeated. The signed repetition contrast for that item was +0.76 logits. The model answered correctly on 90% of draws with the incorrect partner, a decrease of 10 percentage points against the paired reference, with interval [−30, 0] points. Four panels cannot validate cross-model instrument reliability. The preregistered ICC gate remains open.
+
+The [archive](probe-run.json) includes each measured draw and the recovered data. The evidence verifier rebuilds condition counts from the raw draws and recomputes the report.
