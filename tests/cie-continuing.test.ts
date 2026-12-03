@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
+import { inspectBenchmarkCheckpoint } from '../src/bench/benchmark-checkpoint.js'
 import { continuingExperimentSchema, runContinuingExperiment } from '../src/bench/continuing-runner.js'
 import {
   bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, preferredAction, stepEnvironment,
@@ -182,4 +186,35 @@ test('Mirrored studies count pairs, request structured judgments and charge no i
   }
   assert.deepEqual(report.summary?.shadow?.pairedInstitutionLossDifference.interval, [0, 0])
   assert.ok(prompts.every(prompt => !/"(?:seed|mirrored)"\s*:/.test(prompt)))
+
+  prompts.length = 0
+  const folder = await mkdtemp(join(tmpdir(), 'iterative-viability-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const checkpoint = join(folder, 'progress.sqlite')
+  const iterative = { ...plan, singleMode: 'iterative' as const, totalBudget: { ...plan.totalBudget, inferenceCalls: 252 } }
+  await assert.rejects(runContinuingExperiment({ ...iterative, totalBudget: plan.totalBudget }, {}, signal, checkpoint), /total study budget/)
+  assert.equal(prompts.length, 0)
+  const refined = await runContinuingExperiment(iterative, {}, signal, checkpoint)
+  assert.equal(refined.complete, true)
+  assert.equal(refined.used.inferenceCalls, 252)
+  assert.deepEqual(refined.reports[0].calibrationEarlySuccess, report.calibrationEarlySuccess)
+  for (const row of refined.reports[0].holdout) {
+    for (const cycle of row.baseline.receipts) {
+      assert.equal(cycle.drafts.length, 2)
+      assert.notEqual(cycle.drafts[0].requestHash, cycle.drafts[1].requestHash)
+      assert.notEqual(cycle.drafts[1].requestHash, cycle.decision.requestHash)
+    }
+  }
+  const transcripts = prompts.map(prompt => JSON.parse(prompt)).filter(prompt => 'priorJudgments' in prompt)
+  assert.equal(transcripts.length, 72)
+  assert.equal(transcripts.filter(prompt => prompt.priorJudgments.length === 1).length, 36)
+  assert.equal(transcripts.filter(prompt => prompt.priorJudgments.length === 2).length, 36)
+  assert.deepEqual(inspectBenchmarkCheckpoint(checkpoint), {
+    kind: 'viability', planHash: refined.configHash, reserved: 252, settled: 252,
+    unsettled: 0, leaseActive: false, budgetBreached: false,
+  })
+  prompts.length = 0
+  const replayed = await runContinuingExperiment(iterative, {}, signal, checkpoint)
+  assert.equal(prompts.length, 0)
+  assert.equal(JSON.stringify(replayed), JSON.stringify(refined))
 })

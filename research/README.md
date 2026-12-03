@@ -25,6 +25,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Published browser handoffs](./experiments/published-browser-handoff/README.md) measures generated packets and source-verified augmentation on a separate browser-report revision.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
+- [Iterative single-agent comparison](./experiments/iterative-single-viability/README.md) registers the same number of model calls per cycle for an iterative agent, a blind review panel, and a best-of-two selector.
 - [Controlled reviewer report faults](./experiments/reviewer-faults/README.md) records the 20% report intervention and matched model trajectories.
 - [Best-of-two shadow benchmark](./experiments/viability-shadow/README.md) defines the stronger baseline and amended input allowances.
 - [Adaptive compiler transfer study](./experiments/adaptive-compiler/README.md) compares a frozen contextual selector with three fixed resource allocations on a separate continuing workload.

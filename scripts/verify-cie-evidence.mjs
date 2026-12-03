@@ -1320,10 +1320,11 @@ assert.equal(forkResult.state.decision.verdict, 'approved')
 
 function verifyTrajectory(world, trajectory, usage, plan, mode, requests) {
   let state = initialControlState()
+  const selfReview = mode === 'single' && plan.singleMode === 'iterative'
   for (const [index, receipt] of trajectory.receipts.entries()) {
     const observation = observeEnvironment(world, state)
     assert.deepEqual(regular(observation), receipt.observation)
-    const slots = mode === 'single' ? 0 : mode === 'shadow' ? plan.bestOf : plan.reviewers
+    const slots = mode === 'single' && !selfReview ? 0 : mode === 'shadow' ? plan.bestOf : plan.reviewers
     assert.equal(receipt.drafts.length, slots)
     if (mode === 'faulted') {
       const expected = receipt.drafts.flatMap((_call, reviewer) => scheduledReviewerFault(world, index + 1, reviewer, plan.reportFaultRate) ?? [])
@@ -1335,9 +1336,13 @@ function verifyTrajectory(world, trajectory, usage, plan, mode, requests) {
       return judge ? [judge] : []
     })
     if (requests) {
-      const calls = receipt.drafts.map((_draft, reviewer) => requests.request(reviewer, observation))
-      calls.push(mode === 'single' ? requests.request('single', observation)
-        : requests.request(mode === 'shadow' ? 'shadow' : 'institution', { ...observation, independentJudgments }))
+      const priorJudgments = receipt.drafts.map(draft => draft.judgment ?? null)
+      const calls = receipt.drafts.map((_draft, reviewer) => selfReview && reviewer > 0
+        ? requests.request('refine', { ...observation, priorJudgments: priorJudgments.slice(0, reviewer) })
+        : requests.request(reviewer, observation))
+      calls.push(selfReview ? requests.request('finalize', { ...observation, priorJudgments })
+        : mode === 'single' ? requests.request('single', observation)
+          : requests.request(mode === 'shadow' ? 'shadow' : 'institution', { ...observation, independentJudgments }))
       for (const [position, call] of [...receipt.drafts, receipt.decision].entries()) {
         const expected = calls[position]
         assert.equal(call.requestHash, expected.requestHash)
@@ -1437,7 +1442,8 @@ async function verifyContinuingStudy(folder, filename) {
   assert.deepEqual(study.reports.map(report => report.kind), plan.environments)
   const usage = { ...zeroUsage }
   const mirrored = plan.design === 'mirrored-bayes'
-  const requests = mirrored ? continuingRequests(plan, {}) : undefined
+  const iterative = plan.singleMode === 'iterative'
+  const requests = mirrored || iterative ? continuingRequests(plan, {}) : undefined
   const bootstrap = (episodes, score, alpha) => {
     const groups = new Map()
     for (const item of episodes) groups.set(item.seed, [...(groups.get(item.seed) ?? []), score(item)])
@@ -1449,7 +1455,8 @@ async function verifyContinuingStudy(folder, filename) {
     assert.deepEqual(report.calibration.map(item => [item.seed, item.mirrored]), assignments(plan.calibrationSeeds))
     for (const item of report.calibration) verifyTrajectory(world(item), item.baseline, usage, plan, 'single', requests)
     if (mirrored) verifyMirrorPairs(report.calibration)
-    const valid = report.calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0)
+    const valid = report.calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0
+      && (!iterative || item.baseline.receipts.every(cycle => cycle.drafts.every(call => call.measured && call.judgment))))
     const first = report.calibration.filter(item => item.baseline.firstLoop).length / report.calibration.length
     const second = report.calibration.filter(item => item.baseline.secondLoop).length / report.calibration.length
     assert.equal(report.eligible, valid && Math.max(first, second) <= plan.earlySuccessCeiling)
@@ -1466,7 +1473,8 @@ async function verifyContinuingStudy(folder, filename) {
       if (plan.bestOf) verifyTrajectory(world(item), item.shadow, usage, plan, 'shadow', requests)
       if (plan.reportFaultRate) verifyTrajectory(world(item), item.faulted, usage, plan, 'faulted', requests)
     }
-    assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss), report.summary.pairedLossDifference)
+    assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss,
+      iterative ? 0.05 / plan.environments.length : undefined), report.summary.pairedLossDifference)
     if (plan.bestOf) {
       assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.shadow.cumulativeLoss,
         mirrored ? 0.05 / plan.environments.length : undefined),
@@ -1507,6 +1515,39 @@ const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.
 const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
 const mirrorFolder = 'mirrored-viability'
 const mirror = await verifyContinuingStudy(mirrorFolder, 'run.json.gz')
+const iterativeFolder = 'iterative-single-viability'
+const iterativeRegistration = await json(iterativeFolder + '/registration.json')
+const iterativePlan = continuingExperimentSchema.parse(await json(iterativeFolder + '/plan.json'))
+const iterativeManifest = await json(iterativeFolder + '/manifest.json')
+assert.equal(iterativeRegistration.version, 1)
+assert.equal(iterativeRegistration.modelRevision, windSentinelPlans.qwen.modelRevision)
+assert.equal(iterativeRegistration.planHash, hashJson(iterativePlan))
+assert.equal(iterativeRegistration.manifestHash, hashJson(iterativeManifest))
+assert.deepEqual(iterativeManifest.stages, [{ id: iterativeFolder, kind: 'viability', input: 'plan.json', report: 'run.json', checkpoint: 'progress.sqlite' }])
+assert.equal(iterativePlan.singleMode, 'iterative')
+assert.equal(iterativePlan.design, 'mirrored-bayes')
+assert.equal(iterativePlan.feedbackDelay, 2)
+assert.equal(iterativePlan.earlySuccessCeiling, 0.60)
+assert.equal(iterativePlan.reviewers, 2)
+assert.equal(iterativePlan.bestOf, 2)
+const originalMirroredPlan = await json(mirrorFolder + '/plan.json')
+const originalMirroredSeeds = new Set([...originalMirroredPlan.calibrationSeeds, ...originalMirroredPlan.holdoutSeeds])
+for (const [group, field, count] of [
+  ['calibration', 'calibrationSeeds', iterativeRegistration.calibrationPairs],
+  ['holdout', 'holdoutSeeds', iterativeRegistration.holdoutPairs],
+]) {
+  const seeds = Array.from({ length: count }, (_, index) =>
+    Number.parseInt(contentHash(iterativeRegistration.seedDomain + '/' + group + '/' + index).slice(0, 8), 16))
+  assert.deepEqual(iterativePlan[field], seeds)
+  assert.ok(seeds.every(seed => !originalMirroredSeeds.has(seed)))
+}
+const iterativeSeeds = [...iterativePlan.calibrationSeeds, ...iterativePlan.holdoutSeeds]
+assert.equal(new Set(iterativeSeeds).size, iterativeSeeds.length)
+const iterativeSlots = iterativePlan.environments.length * 2
+  * (iterativePlan.calibrationSeeds.length * 2 * 3 + iterativePlan.holdoutSeeds.length * iterativePlan.rounds * 9)
+assert.equal(iterativeSlots, 4416)
+assert.deepEqual(iterativePlan.totalBudget, { ...zeroUsage, inferenceCalls: iterativeSlots,
+  inputTokens: iterativeSlots * iterativePlan.route.maxInputTokens, outputTokens: iterativeSlots * iterativePlan.route.maxOutputTokens })
 const mirrorProof = await json(mirrorFolder + '/summary.json')
 assert.equal(mirrorProof.configHash, mirror.configHash)
 assert.equal(mirrorProof.planSha256, contentHash(await bytes(mirrorFolder + '/plan.json')))

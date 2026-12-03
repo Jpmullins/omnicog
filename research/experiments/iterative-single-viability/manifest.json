@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "iterative-single-viability",
+      "kind": "viability",
+      "input": "plan.json",
+      "report": "run.json",
+      "checkpoint": "progress.sqlite"
+    }
+  ]
+}
