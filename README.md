@@ -110,6 +110,27 @@ Select an assignment and choose **Ask coordinator** to request a change to its t
 
 Expand **Lane models** in the plan to choose a model for the workers in a named lane. With a paired execution pool, choose an executor from that pool. An assignment’s explicit choice takes precedence. Verifiers and the deliverable assignment keep their existing routes. Retries and agents recruited into that lane inherit its model.
 
+## Institutional runs and replay
+
+The headless organization runtime takes a versioned specification, a pinned input artifact, model routes, and a run budget. It records blind draft and review phases, independent checks, measured provider usage, and the adjudication decision in a SQLite journal. Export the journal for verification or open the associated recording in the Observatory.
+
+From a built checkout, point the [CSV reproduction example](research/experiments/csv-reproduction/organization.json) at your local compatible model endpoint and set its role model names. Run it with a fresh run ID and output directory.
+
+```sh
+mkdir -p /tmp/omnicog-org
+node build/src/daemon/cli.js org run \
+  --input research/experiments/csv-reproduction/organization.json \
+  --artifact research/experiments/csv-reproduction/measurements.csv \
+  --ledger /tmp/omnicog-org/ledger.sqlite --run csv-total \
+  --archive /tmp/omnicog-org/csv-total.jsonl \
+  --recording /tmp/omnicog-org/csv-total.swarm-recording.json
+node build/src/daemon/cli.js org verify --archive /tmp/omnicog-org/csv-total.jsonl
+```
+
+Use **Open recording** in Omnicog to inspect the exported result, and `org project` to create a new recording from a saved journal. Pass the reported hash as `--head` to verify an archive against a previously captured head. To continue an interrupted run, supply the original input and run ID with `--resume`. Use fresh export paths when the resumed run has new events.
+
+OpenAI, Anthropic, Gemini, and compatible routes use the configured price per million tokens to account for the approved budget. Set API credentials through the route's `OMNICOG_CIE_…` environment variable. The journal records request and response digests, provider usage, and the model's submitted claim or assessment. Choose inputs that are authorized for the connected model routes.
+
 ## Swarms from CSV files
 
 Choose **Add CSV** in **New swarm**, then describe what the swarm should do with each row. The app creates one assignment per data row. The coordinator uses the objective and column names to write the worker and review briefs. Each worker receives its own row. Batch reviewers compare reports with their source rows, and the final verifier reviews the batch results. The coordinator can group the map by a relevant column with up to eight distinct values. Use **Configure → Execution pool** if you want paired workers to execute the assignments.

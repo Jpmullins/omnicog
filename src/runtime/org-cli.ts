@@ -1,0 +1,139 @@
+import { randomUUID } from 'node:crypto'
+import { link, open, unlink, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { z } from 'zod'
+import { hashJson } from '../kernel/canonical.js'
+import { evidenceSchema } from '../kernel/events.js'
+import { parseRecord, readJournalLines, replayJournal } from '../kernel/journal.js'
+import type { JournalRecord } from '../kernel/journal.js'
+import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
+import { recordingBytes, swarmRecording } from '../shared/recording.js'
+import { checkInput, csvTotalCheck } from './org-checks.js'
+import { OrgLedger } from './org-ledger.js'
+import { modelRouter, orgRouteSchema } from './org-models.js'
+import { projectOrganization } from './org-observation.js'
+import { runOrganization } from './org-runner.js'
+
+const runConfig = z.strictObject({
+  spec: orgSpecSchema,
+  artifact: artifactSchema,
+  objective: summary,
+  evidence: z.array(evidenceSchema).max(1024).default([]),
+  checks: z.array(csvTotalCheck).max(128).default([]),
+  routes: z.array(orgRouteSchema).min(1).max(1024),
+  concurrency: z.number().int().min(1).max(64).default(4),
+})
+const archiveLimit = 128 * 1024 * 1024
+const configLimit = 4 * 1024 * 1024
+
+async function readText(path: string, limit: number) {
+  const handle = await open(path, 'r')
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile() || stat.size > limit) throw new Error('Choose a regular input file within the size limit.')
+    const buffer = Buffer.alloc(stat.size + 1)
+    let size = 0
+    while (size < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, size, buffer.length - size, size)
+      if (!bytesRead) break
+      size += bytesRead
+    }
+    if (size !== stat.size) throw new Error('An input file changed while it was being read.')
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size))
+  } finally {
+    await handle.close()
+  }
+}
+
+async function saveOutput(path: string, text: string) {
+  const temporary = path + '.tmp-' + randomUUID()
+  try {
+    await writeFile(temporary, text, { flag: 'wx', mode: 0o600, flush: true })
+    try {
+      await link(temporary, path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      if (await readText(path, Buffer.byteLength(text)) !== text) throw new Error('An output file already exists with different contents.')
+    }
+  } finally {
+    await unlink(temporary).catch(() => undefined)
+  }
+}
+
+function required(value: string | undefined, option: string) {
+  if (!value) throw new Error('Supply --' + option + '.')
+  return value
+}
+
+async function recording(path: string, records: JournalRecord[], head?: string) {
+  const output = JSON.stringify(swarmRecording(projectOrganization(records, head)), null, 2) + '\n'
+  if (Buffer.byteLength(output) > recordingBytes) throw new Error('This run is too large for an Observatory recording.')
+  await saveOutput(path, output)
+}
+
+export async function runOrgCli(args: string[]): Promise<void> {
+  const [command, ...flags] = args
+  if (command === undefined || command === '--help') {
+    console.log([
+      'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json]',
+      'omnicog org verify --archive events.jsonl [--head sha256]',
+      'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
+    ].join('\n'))
+    return
+  }
+  const outputOptions = { archive: { type: 'string' }, recording: { type: 'string' } } as const
+  if (command === 'verify' || command === 'project') {
+    const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' } } })
+    if (command === 'verify' && values.recording) throw new Error('Use org project to create an Observatory recording.')
+    const path = resolve(required(values.archive, 'archive'))
+    const head = values.head === undefined ? undefined : digest.parse(values.head)
+    const records = [...readJournalLines(await readText(path, archiveLimit))].map(parseRecord)
+    const snapshot = replayJournal(records, head)
+    if (command === 'project') {
+      const output = resolve(required(values.recording, 'recording'))
+      if (output === path) throw new Error('Choose a recording path different from the source journal.')
+      await recording(output, records, head)
+    }
+    console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status, decision: snapshot.state.decision }))
+    return
+  }
+  if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
+  const { values } = parseArgs({ args: flags, options: {
+    ...outputOptions, input: { type: 'string' }, artifact: { type: 'string' }, ledger: { type: 'string' },
+    run: { type: 'string' }, resume: { type: 'boolean' },
+  } })
+  const input = resolve(required(values.input, 'input'))
+  const artifact = resolve(required(values.artifact, 'artifact'))
+  const database = resolve(required(values.ledger, 'ledger'))
+  const run = identifier.parse(required(values.run, 'run'))
+  const archive = values.archive && resolve(values.archive)
+  const recordingOutput = values.recording && resolve(values.recording)
+  const paths = [input, artifact, database, archive, recordingOutput].filter(Boolean)
+  if (new Set(paths).size !== paths.length) throw new Error('Choose separate paths for each input and output.')
+  const config = runConfig.parse(JSON.parse(await readText(input, configLimit)))
+  const artifactText = await readText(artifact, configLimit)
+  const ids = [...config.evidence, ...config.checks].map(item => item.id)
+  if (new Set(ids).size !== ids.length) throw new Error('Receipt and check IDs must be unique.')
+  if (config.checks.length > config.spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
+  const checks = checkInput(config.artifact, artifactText, config.checks)
+  const models = modelRouter(config.routes, config.spec.roles, process.env)
+  const ledger = new OrgLedger(database)
+  const controller = new AbortController()
+  const interrupt = () => controller.abort(new Error('Execution was interrupted.'))
+  process.on('SIGINT', interrupt)
+  process.on('SIGTERM', interrupt)
+  try {
+    const { head, state } = await runOrganization(ledger, { ...config, run, artifactText, checks, configurationHash: hashJson(config),
+      models, resume: values.resume, signal: controller.signal })
+    if (archive) await saveOutput(archive, ledger.export(run, head.hash))
+    if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
+    console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, spent: state.spent }))
+    if (state.status === 'paused') process.exitCode = 130
+    if (state.status === 'budget-breached') process.exitCode = 2
+  } finally {
+    process.off('SIGINT', interrupt)
+    process.off('SIGTERM', interrupt)
+    ledger.close()
+  }
+}

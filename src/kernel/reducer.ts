@@ -5,7 +5,7 @@ import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
 type Outcome = Submission | { kind: 'failure'; reason: string }
 type RoleOutcome = { phase: number; role: string; outcome: Outcome }
-type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt }
+type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt; checked?: true }
 type Reservation = { role: string; limit: Usage; settled: boolean }
 export type Decision = {
   verdict: 'approved' | 'rejected' | 'inconclusive'
@@ -21,6 +21,7 @@ export type OrgState = {
   specHash: string
   artifact: ArtifactPin
   objective: string
+  configurationHash?: string
   phase: number
   outcomes: readonly RoleOutcome[]
   evidence: ReadonlyMap<string, RecordedEvidence>
@@ -48,6 +49,11 @@ const subtract = (left: Usage, right: Usage): Usage => ({
 })
 const fits = (usage: Usage, limit: Usage) => usageKeys.every(key => usage[key] <= limit[key])
 const sameUsage = (left: Usage, right: Usage) => usageKeys.every(key => left[key] === right[key])
+
+export function canReserve(state: OrgState, limit: Usage): boolean {
+  return state.status === 'running' && state.reservations.size < reservationLimit
+    && fits(sum(state.spent, sum(state.reserved, limit)), state.spec.budget)
+}
 
 function currentRole(state: OrgState, id: string) {
   const phase = state.spec.phases[state.phase]
@@ -109,9 +115,6 @@ function recordOutcome(state: OrgState, roleId: string, outcome: Outcome): OrgSt
 }
 
 function adjudicate(state: OrgState): Decision {
-  if (!state.outcomes.some(({ outcome }) => outcome.kind === 'claim')) {
-    return { verdict: 'inconclusive', reason: 'no-claim', approvals: 0, families: 0, evidence: [] }
-  }
   const latest = new Map(state.outcomes.map(({ role, outcome }) => [role, outcome]))
   const approvers = state.spec.roles.filter(role => {
     const outcome = latest.get(role.id)
@@ -122,8 +125,14 @@ function adjudicate(state: OrgState): Decision {
     outcome.kind === 'assessment' && outcome.verdict === 'reject'
       ? outcome.evidence.filter(id => state.evidence.get(id)?.receipt.finding === 'contradicts')
       : []))
+  for (const { receipt, checked } of state.evidence.values()) {
+    if (checked && receipt.finding === 'contradicts') counterexamples.add(receipt.id)
+  }
   if (counterexamples.size) {
     return { verdict: 'rejected', reason: 'counterexample', approvals: approvers.length, families, evidence: [...counterexamples] }
+  }
+  if (!state.outcomes.some(({ outcome }) => outcome.kind === 'claim')) {
+    return { verdict: 'inconclusive', reason: 'no-claim', approvals: 0, families: 0, evidence: [] }
   }
   const quorum = approvers.length >= state.spec.adjudication.minimumApprovals && families >= state.spec.adjudication.minimumFamilies
   const evidence = new Set(approvers.flatMap(role => {
@@ -139,11 +148,12 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (state) throw new Error('The run is already open.')
     return {
       status: 'running', spec: event.spec, specHash: hashJson(event.spec), artifact: event.artifact, objective: event.objective,
+      configurationHash: event.configurationHash,
       phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
     }
   }
   if (!state) throw new Error('Open the run before recording another event.')
-  if (event.type === 'budget.settled') {
+  if (event.type === 'budget.settled' || event.type === 'inference.completed') {
     const reservation = state.reservations.get(event.id)
     if (!reservation || reservation.settled) throw new Error('The reservation is absent or already settled.')
     if ((event.accounting === 'conservative' && !sameUsage(event.usage, reservation.limit))
@@ -154,9 +164,22 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     const reserved = subtract(state.reserved, reservation.limit)
     const reservations = new Map(state.reservations).set(event.id, { ...reservation, settled: true })
     const breach = !fits(event.usage, reservation.limit)
-    return { ...state, spent, reserved, reservations, ...(breach ? {
+    const settled: OrgState = { ...state, spent, reserved, reservations, ...(breach ? {
       status: 'budget-breached', reason: 'Measured usage exceeded its reservation.',
     } : {}) }
+    if (event.type === 'budget.settled') return settled
+    const role = state.spec.roles.find(role => role.id === reservation.role)
+    if (!role || event.receipt.provider !== role.route || event.receipt.model !== role.model || reservation.limit.inferenceCalls !== 1
+      || reservation.limit.toolCalls !== 0 || (event.accounting === 'measured' && (event.usage.inferenceCalls !== 1 || event.usage.toolCalls !== 0))) {
+      throw new Error('The inference receipt does not match its reserved model and operation.')
+    }
+    if (settled.status !== 'running' || event.result.kind === 'interrupted') return settled
+    if (event.result.kind === 'failure') return recordOutcome(settled, role.id, event.result)
+    try {
+      return recordOutcome(settled, role.id, event.result.submission)
+    } catch {
+      return recordOutcome(settled, role.id, { kind: 'failure', reason: 'The model report did not satisfy the institutional rules.' })
+    }
   }
   if (event.type === 'run.resumed') {
     if (state.status !== 'paused') throw new Error('Only a paused run can resume.')
@@ -170,17 +193,22 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
   switch (event.type) {
     case 'run.paused':
       return { ...state, status: 'paused', reason: event.reason }
+    case 'input.checked':
     case 'evidence.recorded': {
-      if (event.role) requireOpenRole(state, event.role)
+      const role = event.type === 'evidence.recorded' ? event.role : undefined
+      if (role) requireOpenRole(state, role)
       else if (state.phase !== 0 || state.outcomes.length || state.reservations.size) {
         throw new Error('Record shared input evidence before the first assignment starts.')
       }
       if (event.receipt.artifactHash !== state.artifact.sha256) throw new Error('Evidence refers to a different artifact revision.')
       if (state.evidence.has(event.receipt.id)) throw new Error('This evidence receipt has already been recorded.')
+      const checked = event.type === 'input.checked'
+      const spent = checked ? { ...state.spent, toolCalls: state.spent.toolCalls + 1 } : state.spent
+      if (!fits(spent, state.spec.budget)) throw new Error('The check exceeds the remaining tool-call budget.')
       const evidence = new Map(state.evidence).set(event.receipt.id, {
-        role: event.role, phase: state.phase, receipt: event.receipt,
+        role, phase: state.phase, receipt: event.receipt, ...(checked ? { checked: true } : {}),
       })
-      return { ...state, evidence }
+      return { ...state, evidence, spent }
     }
     case 'role.submitted':
       return recordOutcome(state, event.role, event.submission)

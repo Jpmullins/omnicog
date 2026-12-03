@@ -51,7 +51,7 @@
 
 ## 4. Experimental Results
 
-*None run yet.* (Blocked on `UQ-01` clean-room IP clearance and Phase 0 clean-room CLI / multi-path telemetry instrumentation.)
+The [CSV reproduction execution check](../experiments/csv-reproduction/README.md) records two local Qwen runs with measured model usage, a deterministic check, a decision, and a replayable journal. The six experiments in the canonical registry retain their own evidence requirements.
 
 ---
 

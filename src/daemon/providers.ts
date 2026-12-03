@@ -160,6 +160,94 @@ export async function generate(provider: Provider, key: string | undefined, prom
   return answer
 }
 
+type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number }
+export type MeteredCompletion = {
+  text: string
+  complete: boolean
+  requestId?: string
+  usage?: { inputTokens: number; outputTokens: number; reasoningTokens?: number; cachedTokens?: number }
+}
+const meteredCount = z.number().int().min(0).max(100_000_000_000)
+const meteredId = z.string().min(1).max(256)
+const completionPart = z.object({ text: z.string().optional(), thought: z.boolean().optional() })
+const chatMetered = z.object({
+  id: meteredId.optional(),
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }), finish_reason: z.string().nullish() })).default([]),
+  usage: z.object({ prompt_tokens: meteredCount, completion_tokens: meteredCount,
+    completion_tokens_details: z.object({ reasoning_tokens: meteredCount.optional() }).nullish(),
+    prompt_tokens_details: z.object({ cached_tokens: meteredCount.optional() }).nullish() }).nullish(),
+})
+const claudeMetered = z.object({
+  id: meteredId.optional(),
+  content: z.array(z.object({ type: z.string(), text: z.string().optional() })).default([]),
+  stop_reason: z.string().nullish(),
+  usage: z.object({ input_tokens: meteredCount, output_tokens: meteredCount,
+    cache_read_input_tokens: meteredCount.nullish(), cache_creation_input_tokens: meteredCount.nullish() }).nullish(),
+})
+const geminiMetered = z.object({
+  responseId: meteredId.optional(),
+  candidates: z.array(z.object({ content: z.object({ parts: z.array(completionPart) }).optional(), finishReason: z.string().optional() })).default([]),
+  usageMetadata: z.object({ promptTokenCount: meteredCount, candidatesTokenCount: meteredCount.default(0),
+    thoughtsTokenCount: meteredCount.optional(), cachedContentTokenCount: meteredCount.optional() }).nullish(),
+})
+
+export async function generateMetered(provider: Provider, key: string | undefined, input: MeteredInput,
+  signal: AbortSignal, timeoutMs?: number): Promise<MeteredCompletion> {
+  if (provider.kind === 'openai-plan') throw new Error('Metered organization runs require an API or local model route.')
+  validateKey(provider, key)
+  if (provider.kind !== 'compatible' && !key) throw new Error('Configure an API credential for this model route.')
+  const baseUrl = providerUrl(provider)
+  const headers = { 'content-type': 'application/json', ...modelHeaders(provider.kind, key) }
+  const temperature = input.temperature === undefined ? {} : { temperature: input.temperature }
+  const send = (suffix: string, body: object) => request(baseUrl + suffix, signal, {
+    method: 'POST', headers, body: JSON.stringify(body),
+  }, timeoutMs)
+  if (provider.kind === 'anthropic') {
+    const result = claudeMetered.parse(await send('/messages', {
+      model: provider.model, system: input.system, messages: [{ role: 'user', content: input.prompt }],
+      max_tokens: input.maxOutputTokens, ...temperature,
+    }))
+    const usage = result.usage
+    return {
+      text: result.content.filter(part => part.type === 'text').map(part => part.text ?? '').join('\n'),
+      complete: result.stop_reason === 'end_turn' || result.stop_reason === 'stop_sequence', requestId: result.id,
+      usage: usage ? {
+        inputTokens: usage.input_tokens + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0),
+        outputTokens: usage.output_tokens, cachedTokens: usage.cache_read_input_tokens ?? undefined,
+      } : undefined,
+    }
+  }
+  if (provider.kind === 'gemini') {
+    const model = encodeURIComponent(provider.model.replace(/^models\//, ''))
+    const result = geminiMetered.parse(await send('/models/' + model + ':generateContent', {
+      systemInstruction: { parts: [{ text: input.system }] },
+      contents: [{ role: 'user', parts: [{ text: input.prompt }] }],
+      generationConfig: { maxOutputTokens: input.maxOutputTokens, responseMimeType: 'application/json', ...temperature },
+    }))
+    const candidate = result.candidates[0]
+    const usage = result.usageMetadata
+    return {
+      text: candidate?.content?.parts.filter(part => !part.thought).map(part => part.text ?? '').join('') ?? '',
+      complete: candidate?.finishReason === 'STOP', requestId: result.responseId,
+      usage: usage ? { inputTokens: usage.promptTokenCount, outputTokens: usage.candidatesTokenCount + (usage.thoughtsTokenCount ?? 0),
+        reasoningTokens: usage.thoughtsTokenCount, cachedTokens: usage.cachedContentTokenCount } : undefined,
+    }
+  }
+  const result = chatMetered.parse(await send('/chat/completions', {
+    model: provider.model, messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.prompt }],
+    ...(provider.kind === 'openai' ? { max_completion_tokens: input.maxOutputTokens } : { max_tokens: input.maxOutputTokens }),
+    ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+    ...temperature,
+  }))
+  const choice = result.choices[0]
+  const usage = result.usage
+  return {
+    text: choice?.message.content ?? '', complete: choice?.finish_reason === 'stop', requestId: result.id,
+    usage: usage ? { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
+      reasoningTokens: usage.completion_tokens_details?.reasoning_tokens, cachedTokens: usage.prompt_tokens_details?.cached_tokens } : undefined,
+  }
+}
+
 export async function generateResponseObject(provider: Provider, key: string | undefined, prompt: string, schema: object, signal: AbortSignal): Promise<string> {
   validateKey(provider, key)
   const format = { type: 'json_schema', name: 'omnicog_coding_report', schema, strict: true }

@@ -22,14 +22,35 @@ const assessmentSchema = z.strictObject({
 export const submissionSchema = z.discriminatedUnion('kind', [claimSchema, assessmentSchema])
 export type Submission = z.infer<typeof submissionSchema>
 
+const measuredCounter = z.number().int().min(0).max(100_000_000_000)
+export const inferenceReceiptSchema = z.strictObject({
+  provider: identifier,
+  model: z.string().trim().min(1).max(256),
+  providerRequestId: z.string().min(1).max(256).optional(),
+  requestHash: digest,
+  responseHash: digest.optional(),
+  durationMs: measuredCounter,
+  reasoningTokens: measuredCounter.optional(),
+  cachedTokens: measuredCounter.optional(),
+})
+export type InferenceReceipt = z.infer<typeof inferenceReceiptSchema>
+const inferenceResult = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('report'), submission: submissionSchema }),
+  z.strictObject({ kind: z.literal('failure'), reason: summary }),
+  z.strictObject({ kind: z.literal('interrupted') }),
+])
+
 export const orgEventSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('run.opened'), spec: orgSpecSchema, artifact: artifactSchema, objective: summary }),
+  z.strictObject({ type: z.literal('run.opened'), spec: orgSpecSchema, artifact: artifactSchema, objective: summary, configurationHash: digest.optional() }),
   z.strictObject({ type: z.literal('evidence.recorded'), receipt: evidenceSchema, role: identifier.optional() }),
+  z.strictObject({ type: z.literal('input.checked'), receipt: evidenceSchema }),
   z.strictObject({ type: z.literal('role.submitted'), role: identifier, submission: submissionSchema }),
   z.strictObject({ type: z.literal('role.failed'), role: identifier, reason: summary }),
   z.strictObject({ type: z.literal('phase.closed'), phase: identifier }),
   z.strictObject({ type: z.literal('budget.reserved'), id: identifier, role: identifier, limit: usageSchema }),
   z.strictObject({ type: z.literal('budget.settled'), id: identifier, usage: usageSchema, accounting: z.enum(['measured', 'conservative', 'unstarted']) }),
+  z.strictObject({ type: z.literal('inference.completed'), id: identifier, usage: usageSchema,
+    accounting: z.enum(['measured', 'conservative', 'unstarted']), receipt: inferenceReceiptSchema, result: inferenceResult }),
   z.strictObject({ type: z.literal('run.paused'), reason: summary }),
   z.strictObject({ type: z.literal('run.resumed') }),
   z.strictObject({ type: z.literal('run.canceled'), reason: summary }),

@@ -5,7 +5,9 @@ import { applyRecord, makeRecord, parseRecord, replayJournal } from '../kernel/j
 import type { JournalRecord, JournalSnapshot } from '../kernel/journal.js'
 import { identifier, timestamp } from '../kernel/spec.js'
 
-type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number }
+type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number; owner?: string }
+
+export const orgExecutionLeaseMs = 30_000
 
 export class OrgLedger {
   private readonly database: DatabaseSync
@@ -27,6 +29,11 @@ export class OrgLedger {
           PRIMARY KEY (run_id, sequence),
           UNIQUE (run_id, command)
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS org_executors (
+          run_id TEXT PRIMARY KEY,
+          owner TEXT NOT NULL,
+          expires_at INTEGER NOT NULL
+        ) STRICT;
       `)
     } catch (error) {
       this.database.close()
@@ -39,6 +46,24 @@ export class OrgLedger {
     this.database.close()
   }
 
+  acquire(run: string, owner: string): boolean {
+    const now = Date.now()
+    return this.database.prepare(`
+      INSERT INTO org_executors VALUES (?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
+        owner = excluded.owner, expires_at = excluded.expires_at WHERE org_executors.expires_at <= ?
+    `).run(identifier.parse(run), identifier.parse(owner), now + orgExecutionLeaseMs, now).changes === 1
+  }
+
+  renew(run: string, owner: string): boolean {
+    const now = Date.now()
+    return this.database.prepare('UPDATE org_executors SET expires_at = ? WHERE run_id = ? AND owner = ? AND expires_at > ?')
+      .run(now + orgExecutionLeaseMs, run, owner, now).changes === 1
+  }
+
+  release(run: string, owner: string): void {
+    this.database.prepare('DELETE FROM org_executors WHERE run_id = ? AND owner = ?').run(run, owner)
+  }
+
   append(options: AppendOptions): JournalRecord {
     const run = identifier.parse(options.run)
     const id = identifier.parse(options.command)
@@ -46,6 +71,9 @@ export class OrgLedger {
     const at = timestamp.parse(options.at ?? Date.now())
     this.database.exec('BEGIN IMMEDIATE')
     try {
+      const lease = this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?')
+        .get(run, Date.now())
+      if (lease?.owner !== options.owner) throw new Error('This writer does not hold the execution lease.')
       const existing = this.database.prepare('SELECT record FROM org_events WHERE run_id = ? AND command = ?').get(run, id)
       if (existing) {
         const record = parseRecord(JSON.parse(String(existing.record)))
