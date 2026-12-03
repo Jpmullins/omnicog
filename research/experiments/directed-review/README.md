@@ -1,0 +1,9 @@
+# Live directed review and report-format check
+
+The charter permits the source reviewer to receive a checked packet from the analyst and gives the calculation reviewer an independent view. Both reviewers receive the independently checked total of 42, and two supporting approvals are required. The same local Qwen3.8-27B endpoint served both runs at revision `017b9c7af6b5689d5dd426a76e0bc077eb5ca20a`. [Pinned measurements](measurements.csv) · [Run heads and metering](summary.json)
+
+The first run used prompt-only formatting. The calculation assignment returned a measured response that failed the report contract. A separate replay of the same request during diagnosis returned an approval and correct arithmetic inside an `assessment` wrapper, which the flat report schema rejects. The run settled all work and recorded an inconclusive verdict with one approval. [Plain configuration](plain.json) · [Plain journal](plain.jsonl)
+
+The second run enabled JSON-schema decoding on the same compatible route. Both reviewers returned valid assessments and cited the shared check. The kernel recorded two approvals and an approved verdict. The independent reviewer still received an empty draft packet list. Each run took three model calls and one check. The two single-run outcomes exercise the contract and evidence path. Estimating an effect on error rates would require repeated trials. [Schema configuration](schema.json) · [Schema journal](schema.jsonl)
+
+The archive verifier reconstructs the evidence check and every model request from the two head-pinned journals. It checks the receiver's view, request hashes, measured usage, and decision. To repeat a run on a compatible endpoint, use `org run --input plain.json --artifact measurements.csv --ledger <fresh-database> --run <id> --archive <fresh-journal>`, or supply `schema.json` for constrained decoding.

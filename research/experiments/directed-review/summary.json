@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "runs": [
+    {
+      "id": "plain",
+      "config": "plain.json",
+      "archive": "plain.jsonl",
+      "revision": "303b2e69dead302a9fa880fc76511b5ce61de914",
+      "run": "directed-real",
+      "head": "1b31e34d9e094ae8ba513c4a12953f2d37ae0a82bea4f6b4e217fbfc9a15015a",
+      "status": "complete",
+      "decision": {
+        "verdict": "inconclusive",
+        "reason": "insufficient-quorum",
+        "approvals": 1,
+        "families": 1,
+        "evidence": [
+          "independent-total"
+        ]
+      },
+      "spent": {
+        "inputTokens": 1423,
+        "outputTokens": 249,
+        "costMicros": 0,
+        "inferenceCalls": 3,
+        "toolCalls": 1
+      }
+    },
+    {
+      "id": "schema",
+      "config": "schema.json",
+      "archive": "schema.jsonl",
+      "revision": "eadfdaa74a6f484ff575c6a452ed1d207d314010",
+      "run": "directed-schema",
+      "head": "0dd72ad888945a0b43dbd22a86a6d677e5babcd9ee41126c4df561b3ba5ecd41",
+      "status": "complete",
+      "decision": {
+        "verdict": "approved",
+        "reason": "quorum",
+        "approvals": 2,
+        "families": 1,
+        "evidence": [
+          "independent-total"
+        ]
+      },
+      "spent": {
+        "inputTokens": 1423,
+        "outputTokens": 228,
+        "costMicros": 0,
+        "inferenceCalls": 3,
+        "toolCalls": 1
+      }
+    }
+  ]
+}

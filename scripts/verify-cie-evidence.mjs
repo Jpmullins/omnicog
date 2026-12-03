@@ -201,6 +201,56 @@ assert.equal(repairedSmollm.discrimination.pooled.auroc, smollmLiteral.auroc)
 assert.equal(repairedSmollm.discrimination.pooled.correct, smollmLiteral.correct)
 assert.ok(Math.abs(repairedSmollm.discrimination.pooled.brier - smollmLiteral.brier) <= 1e-12)
 
+const directedFolder = 'directed-review/'
+const directed = await json(directedFolder + 'summary.json')
+const directedArtifact = (await bytes(directedFolder + 'measurements.csv')).toString('utf8')
+const directedConfigs = []
+let directedCalls = 0
+for (const run of directed.runs) {
+  const config = await json(directedFolder + run.config)
+  const routes = controlRoutesSchema.parse(config.routes)
+  const router = modelRouter(routes, config.spec.roles, {})
+  const requests = new Map()
+  const receipts = []
+  const reports = new Map()
+  const journal = readJournalLines((await bytes(directedFolder + run.archive)).toString('utf8'))
+  const replay = replayJournal(journal, run.head, (prior, frame) => {
+    const { event } = frame.head
+    if (event.type === 'run.opened') assert.equal(event.configurationHash, hashJson({ ...config, routes, evidence: [] }))
+    if (event.type === 'input.checked') receipts.push(event.receipt)
+    if (event.type === 'budget.reserved') {
+      const role = prior.state.spec.roles.find(role => role.id === event.role)
+      const input = { ...peerView(prior.state, role.id), artifactText: directedArtifact }
+      if (role.kind === 'reviewer') {
+        assert.deepEqual(input.packets.map(packet => packet.receiptId), role.id === 'reader' ? ['independent-total'] : [])
+        assert.deepEqual(input.evidence.map(receipt => receipt.id), ['independent-total'])
+      }
+      const { requestHash, limit } = router(role, input)
+      assert.deepEqual(event.limit, limit)
+      requests.set(event.id, { requestHash, role: role.id })
+    }
+    if (event.type === 'inference.completed') {
+      const request = requests.get(event.id)
+      assert.equal(event.receipt.requestHash, request.requestHash)
+      assert.equal(event.accounting, 'measured')
+      assert.match(event.receipt.responseHash, /^[a-f0-9]{64}$/)
+      assert.ok(!reports.has(request.role))
+      reports.set(request.role, event.result.kind)
+      directedCalls++
+    }
+  })
+  assert.deepEqual(receipts, checkInput(config.artifact, directedArtifact, config.checks))
+  assert.deepEqual(Object.fromEntries(reports), { analyst: 'report', reader: 'report', calculator: run.id === 'plain' ? 'failure' : 'report' })
+  assert.equal(replay.head.run, run.run)
+  assert.equal(replay.state.status, run.status)
+  assert.deepEqual(replay.state.decision, run.decision)
+  assert.equal(run.decision.verdict, run.id === 'plain' ? 'inconclusive' : 'approved')
+  assert.deepEqual(replay.state.spent, run.spent)
+  directedConfigs.push(config)
+}
+assert.equal(directedConfigs[1].routes[0].structuredReports, 'json-schema')
+assert.deepEqual(regular({ ...directedConfigs[1], routes: [{ ...directedConfigs[1].routes[0], structuredReports: undefined }] }), directedConfigs[0])
+
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
 assert.equal(hashJson(plan123), comparison.configHash)
@@ -629,6 +679,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
+  directedReviewCalls: directedCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
