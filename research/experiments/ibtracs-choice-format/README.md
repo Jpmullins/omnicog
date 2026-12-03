@@ -8,6 +8,19 @@ Replay the 192 original Qwen cases with verified evidence. Keep the two saved dr
 
 Report correctness by the letter assigned to the true action and the number of cases with more than one decoded action across the six maps. Use the paired case bootstrap for correctness when the answer is `A` minus mean correctness when it is `B` or `C`, and for action-word correctness minus mean letter-map correctness. Unavailable judgments count as incorrect. This diagnosis measures the effect of remapping the adjudicator alone on previously observed cases.
 
+### Qwen results
+
+All 1,344 registered calls completed with measured usage and a valid literal answer. Remapping the letters changed the decoded action on 165 of 192 storms. Each letter represented the correct answer twice per storm. [Raw receipts](diagnostic.json.gz) · [Archive digests](diagnostic-evidence.json)
+
+| Correct response format | Correct / calls |
+| :--- | ---: |
+| `A` | 95 / 384 |
+| `B` | 383 / 384 |
+| `C` | 270 / 384 |
+| Action words | 191 / 192 |
+
+Correctness with `A` was 60.3 percentage points below the average of `B` and `C` (paired 95% interval −64.7 to −55.9 points). Action words improved correctness by 34.5 points over the average of all six letter mappings (paired 95% interval 31.4 to 37.8 points). The remaining action-word error was a wrong commitment. This result applies to adjudication with the two original drafts held fixed. Qualification uses the independent cohort below, where both drafts also use the assigned format.
+
 ## Independent institutional comparison
 
 Freeze a second 192-storm cohort, excluding all storms used in the first 192-case study and the 36 histories in the long study. Keep the original six-basin balance and one genuine six-hour crossing per storm. Run both choice formats with both pinned models. All three agents in an institution use its assigned format. Match the case order, model, route settings, evidence views, and the total budget across formats. Retain both sets of receipts. Reserve 1,728 calls per model-format plan.

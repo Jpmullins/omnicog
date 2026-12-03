@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "sourceCommit": "5008ab0dc966feaba735d91a5f15c198604984ba",
+  "providerVersion": "0.20.1+7124b12a.dev",
+  "registrationHash": "92959754d39663299e7b23c11706a4265d43bead3217fa24670f36e03485d3a1",
+  "rawSha256": "ca1f2c2a51295877f331b595505d1edf9229c969fa8b820a3e34285a776741aa",
+  "archiveSha256": "7268743ab908256847387ab1df8f2f54519105129dc20ad205d47db95af3653a",
+  "reportHash": "c29a1addf370ca966931246cdb2ac51fefa4debcb8de866bd009d14b01bd2ea5",
+  "inferenceCalls": 1344
+}

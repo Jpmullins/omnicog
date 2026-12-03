@@ -4,13 +4,13 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync } from 'node:zlib'
 import { contentHash, hashJson } from '../../../build/src/kernel/canonical.js'
-import { usageKeys } from '../../../build/src/kernel/spec.js'
+import { usageKeys, zeroUsage } from '../../../build/src/kernel/spec.js'
 import { verifyMemorySentinel } from '../../../build/src/bench/memory-report.js'
 import { memoryArms } from '../../../build/src/bench/memory-environment.js'
 import { createMemoryDecisionRunner, memoryChoicePermutations, memoryRequest } from '../../../build/src/bench/memory-runner.js'
 import { memorySentinelContext, memorySentinelCycle } from '../../../build/src/bench/memory-sentinel.js'
 import { bootstrapMean, mean } from '../../../build/src/bench/statistics.js'
-import { connectMeteredRoute } from '../../../build/src/runtime/org-models.js'
+import { connectMeteredRoute, describeMeteredRoute } from '../../../build/src/runtime/org-models.js'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../ibtracs-memory-sentinel/corpus.mjs'
 
 const source = new URL('../ibtracs-memory-history/corpus.json.gz', import.meta.url)
@@ -32,6 +32,51 @@ export function formatStudyPlans(corpus, original, registration) {
 export function choiceFormatVariants(policy) {
   const letter = memoryChoicePermutations().map((map, index) => ({ id: 'map-' + (index + 1), map, policy }))
   return [...letter, { id: 'action-words', map: letter[0].map, policy: { ...policy, choiceDecoding: 'action-words' } }]
+}
+
+function diagnosticInput(context, priorCase) {
+  return { ...context.observation, retrievedHistory: context.contexts.verified,
+    independentJudgments: priorCase.arms.verified.drafts.map(draft => draft.judgment) }
+}
+
+export function replayChoiceDiagnostic(plan, prior, registration, report) {
+  assert.equal(report.registrationHash, hashJson(registration))
+  assert.equal(report.priorReportHash, registration.diagnostic.priorReportHash)
+  assert.equal(hashJson(prior), report.priorReportHash)
+  assert.equal(report.complete, true)
+  assert.equal(report.budgetBreach, false)
+  const variants = choiceFormatVariants(plan)
+  const usage = { ...zeroUsage }
+  const route = describeMeteredRoute(plan.route, plan.model)
+  const assignment = { route: plan.route.id, model: plan.model, revision: plan.modelRevision }
+  assert.deepEqual(report.rows.map(row => row.seed), plan.ibtracsHistories.map(history => history.seed))
+  for (const [index, row] of report.rows.entries()) {
+    const { context } = memorySentinelContext(plan.ibtracsHistories[index])
+    const input = diagnosticInput(context, prior.cases[index])
+    assert.equal(row.preferred, context.world.preferred)
+    assert.equal(row.trials.length, variants.length)
+    for (const [slot, { id, receipt }] of row.trials.entries()) {
+      const { id: expectedId, policy, map } = variants[(slot + row.seed) % variants.length]
+      assert.equal(id, expectedId)
+      const { system, prompt, choices } = memoryRequest(policy, 'adjudicator', input, map)
+      const { requestHash, limit } = route.describe(system, prompt, { choices })
+      assert.equal(receipt.requestHash, requestHash)
+      assert.deepEqual(receipt.assignment, assignment)
+      assert.equal(receipt.measured, true)
+      const response = choices.find(choice => contentHash(choice) === receipt.responseHash)
+      assert.ok(response, 'The archived diagnostic must retain the digest of a permitted response.')
+      assert.deepEqual(receipt.judgment, { action: policy.choiceDecoding === 'constrained' ? map[response] : response })
+      assert.deepEqual(receipt.usage, route.account(receipt.usage.inputTokens, receipt.usage.outputTokens))
+      for (const unit of usageKeys) {
+        assert.ok(Number.isSafeInteger(receipt.usage[unit]) && receipt.usage[unit] >= 0 && receipt.usage[unit] <= limit[unit])
+        usage[unit] += receipt.usage[unit]
+      }
+    }
+  }
+  assert.deepEqual(usage, report.used)
+  assert.equal(usage.inferenceCalls, registration.diagnostic.calls)
+  assert.ok(usageKeys.every(unit => usage[unit] <= registration.diagnostic.totalBudget[unit]))
+  return summarizeChoiceFormat(report.rows, variants, registration.diagnostic.bootstrap)
 }
 
 export function summarizeChoiceFormat(rows, variants, bootstrap) {
@@ -135,8 +180,7 @@ async function diagnose(corpus, original, registration, output) {
   assert.equal(calls, registration.diagnostic.calls)
   const prepared = plan.ibtracsHistories.map((history, index) => {
     const { context } = memorySentinelContext(history)
-    const input = { ...context.observation, retrievedHistory: context.contexts.verified,
-      independentJudgments: prior.cases[index].arms.verified.drafts.map(draft => draft.judgment) }
+    const input = diagnosticInput(context, prior.cases[index])
     for (const { policy, map } of variants) {
       const { system, prompt, choices } = memoryRequest(policy, 'adjudicator', input, map)
       const { limit } = connect(system, prompt, { choices })

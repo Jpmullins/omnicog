@@ -30,7 +30,7 @@ import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
-import { choiceFormatVariants, formatStudyPlans, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
+import { choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -249,6 +249,23 @@ const formatFixture = [{ preferred: 'release', trials: choiceFormatMaps.map(({ i
 const formatFixtureResult = summarizeChoiceFormat(formatFixture, choiceFormatMaps, choiceFormatRegistration.diagnostic.bootstrap)
 assert.deepEqual(formatFixtureResult.correctByFormat, { A: 0, B: 1, C: 1, actionWord: 1 })
 assert.equal(formatFixtureResult.aMinusOtherLetters.estimate, -1)
+const choiceFormatDiagnosticBytes = await bytes('ibtracs-choice-format/diagnostic.json.gz')
+const choiceFormatDiagnosticRaw = gunzipSync(choiceFormatDiagnosticBytes)
+const choiceFormatDiagnostic = JSON.parse(choiceFormatDiagnosticRaw)
+const choiceFormatProof = await json('ibtracs-choice-format/diagnostic-evidence.json')
+assert.equal(choiceFormatProof.sourceCommit, '5008ab0dc966feaba735d91a5f15c198604984ba')
+assert.equal(choiceFormatProof.providerVersion, qwenWindProof.providerVersion)
+assert.equal(choiceFormatProof.registrationHash, hashJson(choiceFormatRegistration))
+assert.equal(choiceFormatProof.rawSha256, contentHash(choiceFormatDiagnosticRaw))
+assert.equal(choiceFormatProof.archiveSha256, contentHash(choiceFormatDiagnosticBytes))
+assert.equal(choiceFormatProof.reportHash, hashJson(choiceFormatDiagnostic))
+assert.equal(choiceFormatProof.inferenceCalls, choiceFormatRegistration.diagnostic.calls)
+const diagnosticReplay = replayChoiceDiagnostic(windSentinelPlans.qwen, qwenWindRun, choiceFormatRegistration, choiceFormatDiagnostic)
+verifyMetrologySummary(diagnosticReplay, choiceFormatDiagnostic.summary)
+assert.equal(diagnosticReplay.correctByFormat.actionWord * 192, 191)
+assert.equal(diagnosticReplay.unstableAcrossMaps, 165)
+assert.ok(diagnosticReplay.actionWordsMinusLetters.interval[0] > 0)
+assert.ok(diagnosticReplay.aMinusOtherLetters.interval[1] < 0)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1673,7 +1690,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,
   ibtracsQwenSentinelCalls: qwenWindReplay.measuredCalls,
-  ibtracsChoiceFormatFreshCalls: choiceFormatFreshCalls, ibtracsChoiceFormatDiagnosticCalls: choiceFormatRegistration.diagnostic.calls,
+  ibtracsChoiceFormatFreshCalls: choiceFormatFreshCalls, ibtracsChoiceFormatDiagnosticCalls: choiceFormatDiagnostic.used.inferenceCalls,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
