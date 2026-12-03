@@ -1,3 +1,4 @@
+import { isSubstantiatingRefutationReceipt } from './adjudicator.js'
 import { sha256Hex } from './spec.js'
 import type {
   AdjudicationDocketItem,
@@ -10,9 +11,28 @@ import type {
   RoleKind,
 } from './types.js'
 
+export function normalizeScopeRef(scope: string): string {
+  return scope
+    .trim()
+    .replace(/\\/g, '/')
+    .replace(/^\.\//, '')
+    .replace(/\/+$/, '')
+    .toLowerCase()
+}
+
+export function scopesOverlap(a: string, b: string): boolean {
+  const na = normalizeScopeRef(a)
+  const nb = normalizeScopeRef(b)
+  if (!na || !nb) return false
+  if (na === nb) return true
+  const isPrefixBoundary = (prefix: string, full: string) =>
+    full.startsWith(prefix + '/') || full.startsWith(prefix + ':') || full.startsWith(prefix + '#')
+  return isPrefixBoundary(na, nb) || isPrefixBoundary(nb, na)
+}
+
 /**
- * Mints a verification-gated Knowledge Crystal.
- * Enforces the core memory write-gate: raw unverified LLM prose without at least one EvidenceReceipt is rejected.
+ * Mints a verification-gated Knowledge Crystal with deterministic cross-run ID deduplication
+ * keyed by (orgId, normalizedScopeRef, normalizedPredicate).
  */
 export function mintCrystal(params: {
   orgId: string
@@ -26,12 +46,14 @@ export function mintCrystal(params: {
   if (params.evidenceReceiptIds.length === 0) {
     throw new Error('Memory write-gate violation: KnowledgeCrystal requires at least one verified EvidenceReceipt.')
   }
-  const id = 'crystal-' + sha256Hex(params.orgId + '|' + params.scopeRef + '|' + params.claimPredicate + '|' + params.at).slice(0, 12)
+  const trimmedPredicate = params.claimPredicate.trim()
+  const normScope = normalizeScopeRef(params.scopeRef)
+  const id = 'crystal-' + sha256Hex(params.orgId + '|' + normScope + '|' + trimmedPredicate.toLowerCase()).slice(0, 12)
   return {
     id,
     orgId: params.orgId,
-    scopeRef: params.scopeRef,
-    claimPredicate: params.claimPredicate.trim(),
+    scopeRef: params.scopeRef.trim(),
+    claimPredicate: trimmedPredicate,
     status: 'valid',
     pinnedArtifactHashes: { ...params.pinnedArtifactHashes },
     evidenceReceiptIds: [...new Set(params.evidenceReceiptIds)],
@@ -46,20 +68,23 @@ export function mintCrystal(params: {
 
 /**
  * Dual Invalidation Path 1 (Bit-Level Mutation):
- * Amber-cracks any valid Crystal whose pinned artifact hash (e.g., Git file SHA or document digest) has mutated.
+ * Amber-cracks any valid Crystal whose pinned artifact hash has mutated (or was deleted when fullSnapshot=true).
  */
 export function evaluateArtifactMutations(
   crystals: readonly KnowledgeCrystal[],
   currentHashes: Record<string, string>,
   at: number,
+  options: { fullSnapshot?: boolean } = {},
 ): { crystals: KnowledgeCrystal[]; crackedIds: string[] } {
   const crackedIds: string[] = []
   const next = crystals.map(crystal => {
     if (crystal.status !== 'valid') return crystal
     const mutatedKeys: string[] = []
     for (const [artifact, pinnedHash] of Object.entries(crystal.pinnedArtifactHashes)) {
-      if (Object.hasOwn(currentHashes, artifact) && currentHashes[artifact] !== pinnedHash) {
-        mutatedKeys.push(artifact)
+      if (Object.hasOwn(currentHashes, artifact)) {
+        if (currentHashes[artifact] !== pinnedHash) mutatedKeys.push(artifact)
+      } else if (options.fullSnapshot) {
+        mutatedKeys.push(artifact + ' (deleted)')
       }
     }
     if (mutatedKeys.length === 0) return crystal
@@ -77,7 +102,8 @@ export function evaluateArtifactMutations(
 /**
  * Dual Invalidation Path 2 (Epistemic Contradiction / Supersession):
  * Non-code documents (papers, 10-Ks, clinical studies) do not mutate their file hash when retracted or contradicted.
- * Amber-cracks any valid Crystal on an overlapping scopeRef when a new receipt-backed refuting claim arrives.
+ * Amber-cracks valid Crystals on an overlapping scopeRef when a new refuting claim backed by a
+ * substantiating non-flagged receipt arrives.
  */
 export function evaluateEpistemicContradictions(
   crystals: readonly KnowledgeCrystal[],
@@ -85,22 +111,19 @@ export function evaluateEpistemicContradictions(
   newReceipts: readonly EvidenceReceipt[],
   at: number,
 ): { crystals: KnowledgeCrystal[]; crackedIds: string[] } {
-  if (newClaim.stance !== 'refute' || newReceipts.length === 0) {
+  const validRefutingReceipts = newReceipts.filter(isSubstantiatingRefutationReceipt)
+  if (newClaim.stance !== 'refute' || validRefutingReceipts.length === 0) {
     return { crystals: [...crystals], crackedIds: [] }
   }
-  const receiptIds = newReceipts.map(r => r.id)
-  const targetScope = newClaim.scopeRef.toLowerCase()
+  const receiptIds = validRefutingReceipts.map(r => r.id)
   const crackedIds: string[] = []
 
   const next = crystals.map(crystal => {
     if (crystal.status !== 'valid') return crystal
-    const crystalScope = crystal.scopeRef.toLowerCase()
-    const scopeOverlaps =
-      crystalScope === targetScope ||
-      crystalScope.startsWith(targetScope + '/') ||
-      targetScope.startsWith(crystalScope + '/') ||
+    const overlap =
+      scopesOverlap(crystal.scopeRef, newClaim.scopeRef) ||
       (newClaim.targetClaimId !== undefined && crystal.id === newClaim.targetClaimId)
-    if (!scopeOverlaps) return crystal
+    if (!overlap) return crystal
     crackedIds.push(crystal.id)
     return {
       ...crystal,
@@ -181,7 +204,7 @@ export function updateReliabilityMatrix(
         taskClass,
         correct: nextCorrect,
         total: 1,
-        empiricalAccuracy: (nextCorrect + 0.5) / 2, // Jeffreys-smoothed empirical accuracy
+        empiricalAccuracy: (nextCorrect + 0.5) / 2,
       },
     ]
   }

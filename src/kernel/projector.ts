@@ -3,7 +3,7 @@ import type { LedgerEntry } from './ledger.js'
 import type { OrgSpec } from './types.js'
 
 /**
- * Pure ~120-line projector turning any hash-chained institutional event stream
+ * Pure projector turning any hash-chained institutional event stream
  * into Omnicog's native 3D/2D Observatory + time-travel Replay Observation contract.
  */
 export function eventsToObservation(
@@ -100,6 +100,18 @@ export function eventsToObservation(
         })
         break
 
+      case 'barrier_revealed':
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Quarantine Curtain',
+          channel: ev.phaseId,
+          to: 'all',
+          text: '[Barrier Revealed · Round ' + ev.round + '] Disclosed ' + ev.disclosedCount + ' anonymized claim(s) across ' + ev.distinctFamilies.length + ' model family(ies).',
+        })
+        break
+
       case 'claim_submitted':
         totalCost += ev.inference.costUsd
         pushState(entry.at, ev.claim.authorAgentId, 'complete', ev.inference.modelSnapshot)
@@ -128,6 +140,7 @@ export function eventsToObservation(
         break
 
       case 'role_failed':
+        totalCost += ev.costUsd ?? 0
         pushState(entry.at, ev.roleId, 'blocked', agents.get(ev.roleId)?.model)
         alerts.push('Role degraded (' + ev.roleId + '): ' + ev.error)
         messages.push({
@@ -177,6 +190,69 @@ export function eventsToObservation(
           channel: 'dissent',
           to: 'institution-kernel',
           text: '[Precedent · ' + ev.ruling + '] ' + ev.rationale,
+        })
+        break
+
+      case 'crystal_minted':
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Crystal Vault',
+          channel: 'evidence',
+          text: '[Crystal Minted · ' + ev.crystal.scopeRef + '] ' + ev.crystal.claimPredicate,
+        })
+        break
+
+      case 'crystal_cracked':
+        alerts.push('Crystal cracked (' + ev.crystalId + '): ' + ev.reason)
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Crystal Vault',
+          channel: 'evidence',
+          text: '[Crystal Amber-Cracked · ' + ev.crystalId + '] ' + ev.reason,
+        })
+        break
+
+      case 'artifact_mutated':
+        alerts.push('TOCTOU abort: ' + ev.artifactRef + ' mutated (' + ev.expectedPin + ' -> ' + ev.observedPin + ')')
+        pushState(entry.at, 'institution-kernel', 'blocked')
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'TOCTOU Guard',
+          channel: 'institution',
+          to: 'all',
+          text: '⚠ ARTIFACT MUTATED: ' + ev.artifactRef + ' drifted from ' + ev.expectedPin + ' to ' + ev.observedPin,
+        })
+        break
+
+      case 'chaos_fault_injected':
+        alerts.push('Chaos drill (' + ev.roleId + ' · ' + ev.faultKind + '): ' + ev.detail)
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Chaos Harness',
+          channel: 'institution',
+          text: '[Chaos Drill · ' + ev.roleId + ' · ' + ev.faultKind + '] ' + ev.detail,
+        })
+        break
+
+      case 'run_canceled':
+        alerts.push('Run canceled: ' + ev.reason)
+        pushState(entry.at, 'institution-kernel', 'blocked')
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Coordination Kernel',
+          channel: 'institution',
+          to: 'all',
+          text: 'Run canceled: ' + ev.reason,
         })
         break
 

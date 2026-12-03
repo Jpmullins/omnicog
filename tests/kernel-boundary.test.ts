@@ -8,20 +8,34 @@ test('src/kernel enforces strict clean-room import boundaries (zero UI/Electron/
   const files = readdirSync(kernelDir).filter(name => name.endsWith('.ts'))
   assert.ok(files.length >= 9, 'Expected all core kernel modules in src/kernel/')
 
-  const importPattern = /^\s*import\s+(type\s+)?(?:[\s\S]*?)\s+from\s+['"]([^'"]+)['"]/gm
+  const staticFromPattern = /^\s*(?:import|export)\s+(type\s+)?(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]*\}|[A-Za-z_$][\w$]*(?:\s*,\s*(?:\*\s+as\s+[A-Za-z_$][\w$]*|\{[^}]*\}))?)\s+from\s+['"]([^'"]+)['"]/gm
+  const sideEffectImportPattern = /^\s*import\s+['"]([^'"]+)['"]/gm
+  const dynamicImportPattern = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+  const requirePattern = /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g
+
+  const assertAllowed = (file: string, specifier: string, isTypeOnly: boolean) => {
+    if (specifier.startsWith('node:') || specifier === 'zod' || specifier.startsWith('./')) {
+      return
+    }
+    if (file === 'projector.ts' && isTypeOnly && specifier === '../shared/observation.js') {
+      return
+    }
+    assert.fail(`Clean-room boundary violation in src/kernel/${file}: disallowed dependency "${specifier}" (typeOnly=${isTypeOnly})`)
+  }
+
   for (const file of files) {
     const content = readFileSync(join(kernelDir, file), 'utf8')
-    for (const match of content.matchAll(importPattern)) {
-      const isTypeOnly = Boolean(match[1])
-      const specifier = match[2]
-
-      if (specifier.startsWith('node:') || specifier === 'zod' || specifier.startsWith('./')) {
-        continue
-      }
-      if (file === 'projector.ts' && isTypeOnly && specifier === '../shared/observation.js') {
-        continue
-      }
-      assert.fail(`Clean-room boundary violation in src/kernel/${file}: disallowed import "${specifier}" (typeOnly=${isTypeOnly})`)
+    for (const match of content.matchAll(staticFromPattern)) {
+      assertAllowed(file, match[2], Boolean(match[1]))
+    }
+    for (const match of content.matchAll(sideEffectImportPattern)) {
+      assertAllowed(file, match[1], false)
+    }
+    for (const match of content.matchAll(dynamicImportPattern)) {
+      assertAllowed(file, match[1], false)
+    }
+    for (const match of content.matchAll(requirePattern)) {
+      assertAllowed(file, match[1], false)
     }
   }
 })

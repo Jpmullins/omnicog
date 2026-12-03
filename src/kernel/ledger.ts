@@ -21,9 +21,13 @@ export function computeEntryHash(runId: string, seq: number, prevHash: string, e
 
 export function verifyLedgerChain(entries: readonly LedgerEntry[]): { valid: boolean; brokenAtSeq?: number; reason?: string } {
   let expectedPrev = GENESIS_HASH
+  const expectedRunId = entries[0]?.runId
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]
     const expectedSeq = i + 1
+    if (entry.runId !== expectedRunId) {
+      return { valid: false, brokenAtSeq: entry.seq, reason: 'Mismatched runId at seq ' + entry.seq + ': expected ' + expectedRunId + ', got ' + entry.runId }
+    }
     if (entry.seq !== expectedSeq) {
       return { valid: false, brokenAtSeq: entry.seq, reason: 'Sequence gap: expected ' + expectedSeq + ', got ' + entry.seq }
     }
@@ -71,8 +75,9 @@ export function exportOtelGenAi(entries: readonly LedgerEntry[]): OtelGenAiRecor
       attrs['cie.certificate.n_eff'] = entry.event.certificate.effectiveIndependentVotes
       attrs['cie.certificate.usd'] = entry.event.certificate.totalUsage.usd
     }
+    const safeMs = Number.isFinite(entry.at) ? Math.trunc(entry.at) : 0
     return {
-      timestampUnixNano: String(BigInt(entry.at) * 1_000_000n),
+      timestampUnixNano: String(BigInt(safeMs) * 1_000_000n),
       eventName: 'cie.' + entry.event.type,
       attributes: attrs,
     }
@@ -92,7 +97,7 @@ export class HashChainedLedger {
     if (options.sqlitePath) {
       mkdirSync(dirname(options.sqlitePath), { recursive: true })
       this.db = new DatabaseSync(options.sqlitePath)
-      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;')
+      this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS org_events (
           run_id TEXT NOT NULL,
@@ -109,19 +114,33 @@ export class HashChainedLedger {
   }
 
   append(runId: string, event: OrgEvent): LedgerEntry {
-    const existing = this.readRun(runId)
-    const last = existing.at(-1)
-    const seq = (last?.seq ?? 0) + 1
-    const prevHash = last?.entryHash ?? GENESIS_HASH
-    const entryHash = computeEntryHash(runId, seq, prevHash, event)
-    const entry: LedgerEntry = { seq, runId, at: event.at, prevHash, entryHash, event }
+    let entry: LedgerEntry
 
     if (this.db) {
-      this.db
-        .prepare('INSERT INTO org_events (run_id, seq, at, prev_hash, entry_hash, event_json) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(entry.runId, entry.seq, entry.at, entry.prevHash, entry.entryHash, JSON.stringify(entry.event))
+      this.db.exec('BEGIN IMMEDIATE')
+      try {
+        const last = this.db
+          .prepare('SELECT seq, entry_hash FROM org_events WHERE run_id = ? ORDER BY seq DESC LIMIT 1')
+          .get(runId) as { seq: number; entry_hash: string } | undefined
+        const seq = (last?.seq ?? 0) + 1
+        const prevHash = last?.entry_hash ?? GENESIS_HASH
+        const entryHash = computeEntryHash(runId, seq, prevHash, event)
+        entry = { seq, runId, at: Math.trunc(event.at), prevHash, entryHash, event }
+        this.db
+          .prepare('INSERT INTO org_events (run_id, seq, at, prev_hash, entry_hash, event_json) VALUES (?, ?, ?, ?, ?, ?)')
+          .run(entry.runId, entry.seq, entry.at, entry.prevHash, entry.entryHash, JSON.stringify(entry.event))
+        this.db.exec('COMMIT')
+      } catch (err) {
+        this.db.exec('ROLLBACK')
+        throw err
+      }
     } else {
       const list = this.memoryEntries.get(runId) ?? []
+      const last = list.at(-1)
+      const seq = (last?.seq ?? 0) + 1
+      const prevHash = last?.entryHash ?? GENESIS_HASH
+      const entryHash = computeEntryHash(runId, seq, prevHash, event)
+      entry = { seq, runId, at: Math.trunc(event.at), prevHash, entryHash, event }
       list.push(entry)
       this.memoryEntries.set(runId, list)
     }
@@ -149,12 +168,22 @@ export class HashChainedLedger {
     return [...(this.memoryEntries.get(runId) ?? [])]
   }
 
-  static readJsonl(jsonlPath: string, runId?: string): LedgerEntry[] {
+  static readJsonl(jsonlPath: string, runId?: string, options: { tolerateTrailingPartial?: boolean } = {}): LedgerEntry[] {
     if (!existsSync(jsonlPath)) return []
-    const raw = readFileSync(jsonlPath, 'utf8').trim()
-    if (!raw) return []
-    const entries = raw.split('\n').filter(Boolean).map(line => JSON.parse(line) as LedgerEntry)
-    return runId ? entries.filter(e => e.runId === runId) : entries
+    const raw = readFileSync(jsonlPath, 'utf8')
+    const lines = raw.split('\n').filter(line => line.trim().length > 0)
+    const entries: LedgerEntry[] = []
+    for (let i = 0; i < lines.length; i++) {
+      try {
+        const parsed = JSON.parse(lines[i]) as LedgerEntry
+        if (!runId || parsed.runId === runId) entries.push(parsed)
+      } catch (err) {
+        const isLastLine = i === lines.length - 1
+        if (options.tolerateTrailingPartial && isLastLine) break
+        throw err
+      }
+    }
+    return entries
   }
 
   close(): void {

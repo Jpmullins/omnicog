@@ -34,6 +34,11 @@ export type ReservationOutcome =
   | { ok: true; reservation: BudgetReservation; reservations: Record<string, BudgetReservation> }
   | { ok: false; reason: string }
 
+function assertFiniteNonNegative(value: number, label: string): string | undefined {
+  if (!Number.isFinite(value) || value < 0) return 'Invalid ' + label + ' estimate: must be finite and non-negative.'
+  return undefined
+}
+
 export function reserveBudget(params: {
   limits: BudgetLimits
   usage: BudgetUsage
@@ -50,6 +55,16 @@ export function reserveBudget(params: {
   const { limits, usage, reservations, id, roleId, phaseId, estimateUsd, estimateTokens, at, elapsedWallClockMs } = params
   const estimateToolCalls = params.estimateToolCalls ?? 0
 
+  const bad =
+    assertFiniteNonNegative(estimateUsd, 'USD') ??
+    assertFiniteNonNegative(estimateTokens, 'tokens') ??
+    assertFiniteNonNegative(estimateToolCalls, 'toolCalls') ??
+    assertFiniteNonNegative(elapsedWallClockMs, 'elapsedWallClockMs')
+  if (bad) return { ok: false, reason: bad }
+
+  if (usage.rounds > limits.maxRounds) {
+    return { ok: false, reason: 'Round budget exceeded (' + usage.rounds + ' > ' + limits.maxRounds + ').' }
+  }
   if (elapsedWallClockMs > limits.maxWallClockMs) {
     return { ok: false, reason: 'Wall-clock budget exceeded (' + elapsedWallClockMs + 'ms > ' + limits.maxWallClockMs + 'ms).' }
   }
@@ -72,8 +87,8 @@ export function reserveBudget(params: {
     roleId,
     phaseId,
     reservedUsd: estimateUsd,
-    reservedTokens: estimateTokens,
-    reservedToolCalls: estimateToolCalls,
+    reservedTokens: Math.trunc(estimateTokens),
+    reservedToolCalls: Math.trunc(estimateToolCalls),
     createdAt: at,
   }
   return {
@@ -98,15 +113,16 @@ export function settleBudget(params: {
 }): { usage: BudgetUsage; reservations: Record<string, BudgetReservation> } {
   const nextReservations = { ...params.reservations }
   if (params.reservationId) delete nextReservations[params.reservationId]
+  const safe = (n: number | undefined) => (n !== undefined && Number.isFinite(n) && n > 0 ? n : 0)
   const nextUsage: BudgetUsage = {
-    usd: Number((params.usage.usd + Math.max(0, params.actualUsd)).toFixed(8)),
-    inputTokens: params.usage.inputTokens + Math.max(0, Math.trunc(params.inputTokens)),
-    outputTokens: params.usage.outputTokens + Math.max(0, Math.trunc(params.outputTokens)),
-    reasoningTokens: params.usage.reasoningTokens + Math.max(0, Math.trunc(params.reasoningTokens ?? 0)),
-    cachedTokens: params.usage.cachedTokens + Math.max(0, Math.trunc(params.cachedTokens ?? 0)),
-    activeFlops: params.usage.activeFlops + Math.max(0, params.activeFlops ?? 0),
-    wallClockMs: Math.max(params.usage.wallClockMs, Math.max(0, Math.trunc(params.wallClockMs))),
-    toolCalls: params.usage.toolCalls + Math.max(0, Math.trunc(params.toolCalls ?? 0)),
+    usd: Number((params.usage.usd + safe(params.actualUsd)).toFixed(8)),
+    inputTokens: params.usage.inputTokens + Math.trunc(safe(params.inputTokens)),
+    outputTokens: params.usage.outputTokens + Math.trunc(safe(params.outputTokens)),
+    reasoningTokens: params.usage.reasoningTokens + Math.trunc(safe(params.reasoningTokens)),
+    cachedTokens: params.usage.cachedTokens + Math.trunc(safe(params.cachedTokens)),
+    activeFlops: params.usage.activeFlops + safe(params.activeFlops),
+    wallClockMs: Math.max(params.usage.wallClockMs, Math.trunc(safe(params.wallClockMs))),
+    toolCalls: params.usage.toolCalls + Math.trunc(safe(params.toolCalls)),
     rounds: params.usage.rounds,
   }
   return { usage: nextUsage, reservations: nextReservations }
@@ -122,7 +138,7 @@ export function evaluateHardViability(policy: ViabilityPolicy, state: OrgState, 
   const breaches: string[] = []
   const elapsedHours = Math.max(1 / 60, (now - state.startedAt) / 3_600_000)
   const burnRateUsdPerHour = state.usage.usd / elapsedHours
-  // Only enforce hourly burn rate once meaningful spend has accumulated (> 5% of run maxUsd)
+  // Enforce hourly burn cap once meaningful spend has accumulated (>= min($0.25, 25% of run maxUsd))
   if (state.usage.usd >= Math.min(0.25, state.spec.budget.maxUsd * 0.25) && burnRateUsdPerHour > policy.maxBurnUsdPerHour) {
     breaches.push('Burn rate $' + burnRateUsdPerHour.toFixed(2) + '/hr exceeds hard cap $' + policy.maxBurnUsdPerHour.toFixed(2) + '/hr.')
   }

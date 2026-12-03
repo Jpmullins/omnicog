@@ -1,7 +1,17 @@
-import { createHmac } from 'node:crypto'
-import { checkSeparationOfDuties, computeEffectiveSampleDiagnostic, evaluateMinorityVeto } from './adjudicator.js'
+import { createHmac, timingSafeEqual } from 'node:crypto'
+import {
+  checkSeparationOfDuties,
+  computeEffectiveSampleDiagnostic,
+  evaluateMinorityVeto,
+  isSubstantiatingRefutationReceipt,
+} from './adjudicator.js'
 import { emptyBudgetUsage, evaluateHardViability, reserveBudget, settleBudget } from './budget.js'
-import { createPrecedentFromDocket, evaluateEpistemicContradictions, mintCrystal } from './memory.js'
+import {
+  createPrecedentFromDocket,
+  evaluateArtifactMutations,
+  evaluateEpistemicContradictions,
+  mintCrystal,
+} from './memory.js'
 import { canonicalJson } from './spec.js'
 import { projectDisclosedViews } from './visibility.js'
 import type {
@@ -10,7 +20,6 @@ import type {
   HumanPrecedent,
   KernelCommand,
   KnowledgeCrystal,
-  ModelFamily,
   OrganizationCertificate,
   OrgEvent,
   OrgSpec,
@@ -21,17 +30,52 @@ import type {
 
 const DEFAULT_RESERVE_USD = 0.05
 const DEFAULT_RESERVE_TOKENS = 8_000
+const TERMINAL_STATUSES = new Set<OrgState['status']>([
+  'verified',
+  'rejected',
+  'escalated_dissent',
+  'aborted_toctou',
+  'budget_exhausted',
+  'canceled',
+])
+
+export type ReduceOrgResult = {
+  state: OrgState
+  commands: KernelCommand[]
+  auditEvents: OrgEvent[]
+}
+
+function assertSigningSecret(signingSecret: string): void {
+  if (!signingSecret || signingSecret.trim().length === 0) {
+    throw new Error('Explicit non-empty signingSecret is required for institutional certificate signing.')
+  }
+}
 
 export function signCertificatePayload(
   payload: Omit<OrganizationCertificate, 'signature'>,
   signingSecret: string,
 ): string {
+  assertSigningSecret(signingSecret)
   return createHmac('sha256', signingSecret).update(canonicalJson(payload), 'utf8').digest('hex')
 }
 
 export function verifyCertificateSignature(cert: OrganizationCertificate, signingSecret: string): boolean {
+  if (!signingSecret || signingSecret.trim().length === 0) return false
   const { signature, ...rest } = cert
-  return signCertificatePayload(rest, signingSecret) === signature
+  if (!/^[0-9a-f]{64}$/i.test(signature)) return false
+  const expected = signCertificatePayload(rest, signingSecret)
+  const expectedBuf = Buffer.from(expected, 'hex')
+  const actualBuf = Buffer.from(signature, 'hex')
+  if (expectedBuf.length !== actualBuf.length) return false
+  return timingSafeEqual(expectedBuf, actualBuf)
+}
+
+export function phaseRoundKey(phaseId: string, round: number): string {
+  return phaseId + ':r' + round
+}
+
+function hasOpenDocket(state: OrgState): boolean {
+  return state.status === 'awaiting_docket' || state.dockets.some(d => d.status === 'open')
 }
 
 export function createInitialOrgState(params: {
@@ -83,10 +127,9 @@ function buildPhaseDispatchCommands(
   state: OrgState,
   phase: PhaseSpec,
   at: number,
-): { state: OrgState; commands: KernelCommand[]; budgetExhausted: boolean } {
+): { state: OrgState; commands: KernelCommand[]; auditEvents: OrgEvent[]; budgetExhausted: boolean; exhaustedReason?: string } {
   const commands: KernelCommand[] = []
   let reservations = { ...state.reservations }
-  let budgetExhausted = false
 
   const priorClaims = state.internalClaims
   const allReceipts = Object.values(state.evidenceReceipts)
@@ -94,14 +137,20 @@ function buildPhaseDispatchCommands(
     ? state.crystals.filter(c => c.status === 'valid')
     : []
 
-  const perRoleReserveUsd = Math.min(DEFAULT_RESERVE_USD, state.spec.budget.maxUsd / Math.max(1, phase.participants.length * state.spec.phases.length * 2))
-  const perRoleReserveTokens = Math.min(DEFAULT_RESERVE_TOKENS, Math.max(100, Math.floor(state.spec.budget.maxTokens / Math.max(1, phase.participants.length * state.spec.phases.length * 2))))
+  const perRoleReserveUsd = Math.min(
+    DEFAULT_RESERVE_USD,
+    state.spec.budget.maxUsd / Math.max(1, phase.participants.length * state.spec.phases.length * 2),
+  )
+  const perRoleReserveTokens = Math.min(
+    DEFAULT_RESERVE_TOKENS,
+    Math.max(100, Math.floor(state.spec.budget.maxTokens / Math.max(1, phase.participants.length * state.spec.phases.length * 2))),
+  )
 
+  const dispatchedParticipants: string[] = []
   for (const roleId of phase.participants) {
     const role = state.spec.roles.find(r => r.id === roleId)
     if (!role) continue
 
-    // Filter peer claims strictly through Separation-of-Duties + Visibility Mask
     const eligibleClaims = priorClaims.filter(claim => {
       if (phase.visibility === 'self_only') return claim.authorAgentId === role.id
       if (!phase.separationOfDuties && !phase.distinctFamilyFromAuthor) return true
@@ -120,11 +169,10 @@ function buildPhaseDispatchCommands(
       requestingAgentId: role.id,
       seedKey: state.runId + '|' + phase.id + '|' + state.round + '|' + role.id,
       maxPremiseChars: phase.maxPremiseChars,
+      roster: state.spec.roles,
     })
 
-    const visibleReceipts: EvidenceReceipt[] = phase.visibility === 'self_only'
-      ? []
-      : allReceipts
+    const visibleReceipts: EvidenceReceipt[] = phase.visibility === 'self_only' ? [] : [...allReceipts]
 
     const resId = 'res-' + state.runId + '-' + phase.id + '-r' + state.round + '-' + role.id
     const resOutcome = reserveBudget({
@@ -142,10 +190,17 @@ function buildPhaseDispatchCommands(
     })
 
     if (!resOutcome.ok) {
-      budgetExhausted = true
-      break
+      // Atomic rollback of any partial reservations created for this phase
+      return {
+        state,
+        commands: [],
+        auditEvents: [],
+        budgetExhausted: true,
+        exhaustedReason: resOutcome.reason,
+      }
     }
     reservations = resOutcome.reservations
+    dispatchedParticipants.push(role.id)
     commands.push({
       type: 'dispatch_role',
       runId: state.runId,
@@ -156,17 +211,29 @@ function buildPhaseDispatchCommands(
       visibleClaims,
       visibleReceipts,
       relevantCrystals: validCrystals,
-      relevantPrecedents: state.precedents,
+      relevantPrecedents: [...state.precedents],
       objective: state.objective,
       artifactRef: state.artifactRef,
-      versionPins: state.versionPins,
+      versionPins: { ...state.versionPins },
     })
   }
+
+  const auditEvents: OrgEvent[] = dispatchedParticipants.length > 0
+    ? [{
+        type: 'phase_started',
+        at,
+        phaseId: phase.id,
+        round: state.round,
+        participants: dispatchedParticipants,
+        visibility: phase.visibility,
+      }]
+    : []
 
   return {
     state: { ...state, reservations, updatedAt: at },
     commands,
-    budgetExhausted,
+    auditEvents,
+    budgetExhausted: false,
   }
 }
 
@@ -176,7 +243,9 @@ function finalizeRun(
   summary: string,
   at: number,
   signingSecret: string,
-): { state: OrgState; commands: KernelCommand[] } {
+  priorCommands: KernelCommand[] = [],
+  priorAuditEvents: OrgEvent[] = [],
+): ReduceOrgResult {
   const families = [...new Set(state.internalClaims.map(c => c.modelFamily))]
   const totalExpected = state.spec.phases.reduce((sum, p) => sum + p.participants.length, 0)
   const failedList = Object.values(state.phaseFailedRoles).flat()
@@ -191,7 +260,6 @@ function finalizeRun(
       }
     : undefined
 
-  // Estimate diagnostic n_eff: higher diversity across distinct model families lowers default prior correlation
   const n = Math.max(1, state.internalClaims.length)
   const priorMeanRho = families.length >= 3 ? 0.18 : families.length === 2 ? 0.35 : 0.72
   const effectiveIndependentVotes = computeEffectiveSampleDiagnostic(n, priorMeanRho)
@@ -201,7 +269,7 @@ function finalizeRun(
     orgId: state.orgId,
     orgSpecHash: state.orgSpecHash,
     artifactRef: state.artifactRef,
-    versionPins: state.versionPins,
+    versionPins: { ...state.versionPins },
     verdict,
     summary,
     distinctModelFamilies: families,
@@ -209,8 +277,8 @@ function finalizeRun(
     effectiveIndependentVotes,
     unresolvedMinorityReports: state.dissentDossiers.filter(d => d.status === 'open').map(d => d.id),
     evidenceReceiptIds: Object.keys(state.evidenceReceipts),
-    totalUsage: state.usage,
-    shadowComparison: state.shadowComparison,
+    totalUsage: { ...state.usage },
+    shadowComparison: state.shadowComparison ? { ...state.shadowComparison } : undefined,
     issuedAt: at,
     expiresAt: at + 30 * 24 * 60 * 60 * 1000,
     signingKeyId: 'cie-kernel-hmac-v1',
@@ -220,15 +288,19 @@ function finalizeRun(
     signature: signCertificatePayload(certBody, signingSecret),
   }
 
-  const commands: KernelCommand[] = [{ type: 'emit_certificate', runId: state.runId, certificate }]
+  const commands: KernelCommand[] = [...priorCommands, { type: 'emit_certificate', runId: state.runId, certificate }]
+  const auditEvents: OrgEvent[] = [...priorAuditEvents, { type: 'certificate_issued', at, certificate }]
   let nextCrystals = [...state.crystals]
 
-  // Write-gate: only mint Knowledge Crystals when verdict === 'verified' AND receipts exist
   if (verdict === 'verified' && state.spec.memory.writeGate === 'verified_certificate_only') {
+    const existingIds = new Set(nextCrystals.map(c => c.id))
     const newCrystals: KnowledgeCrystal[] = []
     for (const claim of state.internalClaims) {
       if ((claim.stance === 'support' || claim.stance === 'propose') && claim.evidenceReceiptIds.length > 0) {
-        const validReceiptIds = claim.evidenceReceiptIds.filter(id => Boolean(state.evidenceReceipts[id]))
+        const validReceiptIds = claim.evidenceReceiptIds.filter(id => {
+          const rec = state.evidenceReceipts[id]
+          return Boolean(rec && rec.passed && !rec.oracleIntegrityFlag)
+        })
         if (validReceiptIds.length > 0) {
           const crystal = mintCrystal({
             orgId: state.orgId,
@@ -239,7 +311,11 @@ function finalizeRun(
             evidenceReceiptIds: validReceiptIds,
             at,
           })
-          newCrystals.push(crystal)
+          if (!existingIds.has(crystal.id)) {
+            existingIds.add(crystal.id)
+            newCrystals.push(crystal)
+            auditEvents.push({ type: 'crystal_minted', at, crystal })
+          }
         }
       }
     }
@@ -259,23 +335,33 @@ function finalizeRun(
       updatedAt: at,
     },
     commands,
+    auditEvents,
   }
 }
 
-function advancePhaseIfBarrierComplete(
+function proceedAfterBarrier(
   state: OrgState,
   phase: PhaseSpec,
   at: number,
   signingSecret: string,
-): { state: OrgState; commands: KernelCommand[] } {
-  const completed = state.phaseCompletedRoles[phase.id] ?? []
-  const failed = state.phaseFailedRoles[phase.id] ?? []
-  const settledCount = completed.length + failed.length
-  if (settledCount < phase.participants.length) {
-    return { state, commands: [] }
+  options: {
+    skipMinorityVetoCheck?: boolean
+    skipViabilityCheck?: boolean
+    priorCommands?: KernelCommand[]
+    priorAuditEvents?: OrgEvent[]
+  } = {},
+): ReduceOrgResult {
+  const key = phaseRoundKey(phase.id, state.round)
+  const completed = state.phaseCompletedRoles[key] ?? []
+  const failed = state.phaseFailedRoles[key] ?? []
+  const settled = new Set([...completed, ...failed.map(f => f.roleId)])
+  const priorCommands = options.priorCommands ?? []
+  const priorAuditEvents = options.priorAuditEvents ?? []
+
+  if (settled.size < phase.participants.length) {
+    return { state, commands: priorCommands, auditEvents: priorAuditEvents }
   }
 
-  // Barrier complete! Check degraded quorum policy
   const phaseClaims = state.internalClaims.filter(c => c.phaseId === phase.id && c.round === state.round)
   const completedFamilies = [...new Set(phaseClaims.map(c => c.modelFamily))]
 
@@ -285,77 +371,114 @@ function advancePhaseIfBarrierComplete(
       failed.length > 0 &&
       completedFamilies.length < Math.min(phase.participants.length, state.spec.adjudication.minDistinctFamilies))
   ) {
-    return finalizeRun(state, 'rejected', 'Quorum failed in phase ' + phase.id + ': insufficient distinct model families completed.', at, signingSecret)
+    return finalizeRun(
+      state,
+      'rejected',
+      'Quorum failed in phase ' + phase.id + ': insufficient distinct model families completed.',
+      at,
+      signingSecret,
+      priorCommands,
+      priorAuditEvents,
+    )
   }
 
-  // Project and record anonymized barrier reveal views for auditability
-  const disclosed = projectDisclosedViews({
-    claims: phaseClaims,
-    mask: 'anonymized_peer_claims',
-    requestingAgentId: '__barrier__',
-    seedKey: state.runId + '|' + phase.id + '|' + state.round,
-    maxPremiseChars: phase.maxPremiseChars,
-  })
-  let nextState: OrgState = {
-    ...state,
-    disclosedByPhase: { ...state.disclosedByPhase, [phase.id]: disclosed },
-    updatedAt: at,
+  const auditEvents: OrgEvent[] = [...priorAuditEvents]
+  const commands: KernelCommand[] = [...priorCommands]
+
+  // Project and record anonymized barrier reveal views once per phase/round
+  let disclosed = state.disclosedByPhase[key]
+  let nextState = state
+  if (!disclosed) {
+    disclosed = projectDisclosedViews({
+      claims: phaseClaims,
+      mask: 'anonymized_peer_claims',
+      requestingAgentId: '__barrier__',
+      seedKey: state.runId + '|' + phase.id + '|' + state.round,
+      maxPremiseChars: phase.maxPremiseChars,
+      roster: state.spec.roles,
+    })
+    nextState = {
+      ...state,
+      disclosedByPhase: { ...state.disclosedByPhase, [key]: disclosed, [phase.id]: disclosed },
+      updatedAt: at,
+    }
+    auditEvents.push({
+      type: 'barrier_revealed',
+      at,
+      phaseId: phase.id,
+      round: state.round,
+      disclosedCount: disclosed.length,
+      distinctFamilies: completedFamilies,
+    })
   }
 
   // Evaluate Minority-Truth Veto after falsification or adjudication phases
-  if (phase.mode === 'adversarial_falsify' || phase.mode === 'adjudicate') {
+  if (!options.skipMinorityVetoCheck && (phase.mode === 'adversarial_falsify' || phase.mode === 'adjudicate')) {
+    const existingDossierIds = new Set(nextState.dissentDossiers.map(d => d.id))
+    const allDisclosed = Object.values(nextState.disclosedByPhase).flat()
     const veto = evaluateMinorityVeto({
       runId: nextState.runId,
       phaseId: phase.id,
       claims: nextState.internalClaims,
+      disclosedViews: allDisclosed,
       receipts: nextState.evidenceReceipts,
       policy: nextState.spec.adjudication,
+      existingDossierIds,
       at,
     })
-    if (veto.triggered && veto.dossier) {
-      const alreadyTracked = nextState.dissentDossiers.some(d => d.id === veto.dossier!.id)
-      if (!alreadyTracked) {
-        const docketItem: AdjudicationDocketItem = {
-          id: 'docket-' + nextState.runId + '-' + (nextState.dockets.length + 1),
-          runId: nextState.runId,
-          reason: 'minority_veto',
-          summary: 'Minority-Truth Veto triggered in ' + phase.title + ': ' + veto.dossier.summary,
-          dissentDossierId: veto.dossier.id,
-          evidenceReceiptIds: veto.dossier.counterexampleReceiptIds,
-          status: 'open',
-          createdAt: at,
-        }
-        nextState = {
-          ...nextState,
-          dissentDossiers: [...nextState.dissentDossiers, veto.dossier],
-        }
+    if (veto.triggered && veto.dossiers.length > 0) {
+      const nextDossiers = [...nextState.dissentDossiers, ...veto.dossiers]
+      const nextDockets = [...nextState.dockets]
+      const newDocketCommands: KernelCommand[] = []
+      for (const dossier of veto.dossiers) {
+        auditEvents.push({ type: 'minority_veto_triggered', at, dossier })
         if (nextState.spec.adjudication.minorityVeto.escalateToHumanDocket) {
-          nextState = {
-            ...nextState,
-            status: 'awaiting_docket',
-            dockets: [...nextState.dockets, docketItem],
+          const docketItem: AdjudicationDocketItem = {
+            id: 'docket-' + nextState.runId + '-' + (nextDockets.length + 1),
+            runId: nextState.runId,
+            reason: 'minority_veto',
+            summary: 'Minority-Truth Veto triggered in ' + phase.title + ': ' + dossier.summary,
+            dissentDossierId: dossier.id,
+            evidenceReceiptIds: dossier.counterexampleReceiptIds,
+            status: 'open',
+            createdAt: at,
           }
-          return { state: nextState, commands: [{ type: 'open_docket', runId: nextState.runId, item: docketItem }] }
+          nextDockets.push(docketItem)
+          auditEvents.push({ type: 'docket_opened', at, item: docketItem })
+          newDocketCommands.push({ type: 'open_docket', runId: nextState.runId, item: docketItem })
         }
+      }
+      nextState = {
+        ...nextState,
+        dissentDossiers: nextDossiers,
+        dockets: nextDockets,
+        status: newDocketCommands.length > 0 ? 'awaiting_docket' : nextState.status,
+      }
+      if (newDocketCommands.length > 0) {
+        return { state: nextState, commands: [...commands, ...newDocketCommands], auditEvents }
       }
     }
   }
 
   // Evaluate hard viability before launching next phase
-  const viability = evaluateHardViability(nextState.spec.viability, nextState, at)
-  if (!viability.hardViable) {
-    const docketItem: AdjudicationDocketItem = {
-      id: 'docket-' + nextState.runId + '-' + (nextState.dockets.length + 1),
-      runId: nextState.runId,
-      reason: 'viability_breach',
-      summary: 'Hard viability ceiling breached: ' + viability.breaches.join(' '),
-      evidenceReceiptIds: [],
-      status: 'open',
-      createdAt: at,
-    }
-    return {
-      state: { ...nextState, status: 'awaiting_docket', dockets: [...nextState.dockets, docketItem] },
-      commands: [{ type: 'open_docket', runId: nextState.runId, item: docketItem }],
+  if (!options.skipViabilityCheck) {
+    const viability = evaluateHardViability(nextState.spec.viability, nextState, at)
+    if (!viability.hardViable) {
+      const docketItem: AdjudicationDocketItem = {
+        id: 'docket-' + nextState.runId + '-' + (nextState.dockets.length + 1),
+        runId: nextState.runId,
+        reason: 'viability_breach',
+        summary: 'Hard viability ceiling breached: ' + viability.breaches.join(' '),
+        evidenceReceiptIds: [],
+        status: 'open',
+        createdAt: at,
+      }
+      auditEvents.push({ type: 'docket_opened', at, item: docketItem })
+      return {
+        state: { ...nextState, status: 'awaiting_docket', dockets: [...nextState.dockets, docketItem] },
+        commands: [...commands, { type: 'open_docket', runId: nextState.runId, item: docketItem }],
+        auditEvents,
+      }
     }
   }
 
@@ -369,20 +492,47 @@ function advancePhaseIfBarrierComplete(
       usage: { ...nextState.usage, rounds: nextState.usage.rounds + 1 },
     }
     const dispatched = buildPhaseDispatchCommands(progressed, nextPhase, at)
-    if (dispatched.budgetExhausted && dispatched.commands.length === 0) {
+    if (dispatched.budgetExhausted) {
       const verdict = nextState.spec.budget.onExhaust === 'halt_fail' ? 'budget_exhausted' : 'escalated_dissent'
-      return finalizeRun(dispatched.state, verdict, 'Budget ceiling reached before phase ' + nextPhase.id + '.', at, signingSecret)
+      return finalizeRun(
+        dispatched.state,
+        verdict,
+        'Budget ceiling reached before phase ' + nextPhase.id + ': ' + (dispatched.exhaustedReason ?? 'cap exceeded'),
+        at,
+        signingSecret,
+        commands,
+        auditEvents,
+      )
     }
-    return { state: dispatched.state, commands: dispatched.commands }
+    return {
+      state: dispatched.state,
+      commands: [...commands, ...dispatched.commands],
+      auditEvents: [...auditEvents, ...dispatched.auditEvents],
+    }
   }
 
-  // All phases completed — determine terminal verdict
+  // All phases completed — determine terminal verdict respecting executive rulings and substantiating receipts
+  const overruledClaimIds = new Set(
+    nextState.dissentDossiers
+      .filter(d => d.status === 'resolved_majority_upheld' || d.status === 'human_adjudicated')
+      .map(d => d.minorityClaimId),
+  )
   const openDissent = nextState.dissentDossiers.some(d => d.status === 'open')
-  const anyRefuted = nextState.internalClaims.some(c => c.stance === 'refute' && c.evidenceReceiptIds.length > 0)
-  const allRejected = phaseClaims.every(c => c.stance === 'refute')
+  const anySubstantiatedRefutation = nextState.internalClaims.some(claim => {
+    if (claim.stance !== 'refute' || overruledClaimIds.has(claim.claimId)) return false
+    const attached = [
+      ...(claim.reproducerReceiptId ? [claim.reproducerReceiptId] : []),
+      ...claim.evidenceReceiptIds,
+    ]
+    return attached.some(id => {
+      const rec = nextState.evidenceReceipts[id]
+      return Boolean(rec && isSubstantiatingRefutationReceipt(rec))
+    })
+  })
+  const allRejected = phaseClaims.length > 0 && phaseClaims.every(c => c.stance === 'refute' && !overruledClaimIds.has(c.claimId))
   const verdict: OrganizationCertificate['verdict'] = allRejected
     ? 'rejected'
-    : openDissent || anyRefuted
+    : openDissent || anySubstantiatedRefutation
       ? 'escalated_dissent'
       : 'verified'
 
@@ -392,29 +542,28 @@ function advancePhaseIfBarrierComplete(
       ? 'Rejected after adversarial falsification and adjudication.'
       : 'Completed with preserved minority dissent requiring review.'
 
-  return finalizeRun(nextState, verdict, summary, at, signingSecret)
+  return finalizeRun(nextState, verdict, summary, at, signingSecret, commands, auditEvents)
 }
 
 export function reduceOrg(
   state: OrgState,
   event: OrgEvent,
-  signingSecret = 'cie-dev-signing-secret',
-): { state: OrgState; commands: KernelCommand[] } {
+  signingSecret: string,
+): ReduceOrgResult {
+  assertSigningSecret(signingSecret)
   const baseState: OrgState = {
     ...state,
     sequence: state.sequence + 1,
     updatedAt: event.at,
   }
 
-  // Terminal states ignore further work events except shadow_completed (which may arrive asynchronously)
-  const isTerminal = ['verified', 'rejected', 'escalated_dissent', 'aborted_toctou', 'budget_exhausted', 'canceled'].includes(state.status)
-  if (isTerminal && event.type !== 'shadow_completed') {
-    return { state: baseState, commands: [] }
+  if (TERMINAL_STATUSES.has(state.status) && event.type !== 'shadow_completed') {
+    return { state: baseState, commands: [], auditEvents: [] }
   }
 
   switch (event.type) {
     case 'run_started': {
-      const started: OrgState = {
+      let started: OrgState = {
         ...baseState,
         objective: event.objective,
         artifactRef: event.artifactRef,
@@ -425,9 +574,44 @@ export function reduceOrg(
         round: 1,
         usage: { ...baseState.usage, rounds: 1 },
       }
+      const priorCommands: KernelCommand[] = []
+      const priorAuditEvents: OrgEvent[] = []
+
+      // Dual Invalidation Path 1: check bit-level artifact mutations against loaded Knowledge Crystals at run start
+      if (started.spec.memory.invalidateOnArtifactMutation && started.crystals.length > 0) {
+        const mut = evaluateArtifactMutations(started.crystals, started.versionPins, event.at)
+        if (mut.crackedIds.length > 0) {
+          started = { ...started, crystals: mut.crystals }
+          const crackedSet = new Set(mut.crackedIds)
+          const crackedCrystals = mut.crystals.filter(c => crackedSet.has(c.id))
+          priorCommands.push({ type: 'persist_crystals', orgId: started.orgId, crystals: crackedCrystals })
+          for (const crystal of crackedCrystals) {
+            priorAuditEvents.push({
+              type: 'crystal_cracked',
+              at: event.at,
+              crystalId: crystal.id,
+              reason: crystal.invalidationReason ?? 'Source Mutated',
+            })
+          }
+        }
+      }
+
       const firstPhase = started.spec.phases[0]
       const dispatched = buildPhaseDispatchCommands(started, firstPhase, event.at)
-      const commands = [...dispatched.commands]
+      if (dispatched.budgetExhausted) {
+        const verdict = started.spec.budget.onExhaust === 'halt_fail' ? 'budget_exhausted' : 'escalated_dissent'
+        return finalizeRun(
+          dispatched.state,
+          verdict,
+          'Budget ceiling reached before initial phase ' + firstPhase.id + ': ' + (dispatched.exhaustedReason ?? 'cap exceeded'),
+          event.at,
+          signingSecret,
+          priorCommands,
+          priorAuditEvents,
+        )
+      }
+
+      const commands: KernelCommand[] = [...priorCommands, ...dispatched.commands]
       if (started.spec.shadowBaseline?.enabled) {
         commands.push({
           type: 'dispatch_shadow',
@@ -435,12 +619,16 @@ export function reduceOrg(
           baseline: started.spec.shadowBaseline,
           objective: started.objective,
           artifactRef: started.artifactRef,
-          versionPins: started.versionPins,
+          versionPins: { ...started.versionPins },
           maxUsd: started.spec.budget.maxUsd,
           maxTokens: started.spec.budget.maxTokens,
         })
       }
-      return { state: dispatched.state, commands }
+      return {
+        state: dispatched.state,
+        commands,
+        auditEvents: [...priorAuditEvents, ...dispatched.auditEvents],
+      }
     }
 
     case 'evidence_recorded': {
@@ -450,7 +638,31 @@ export function reduceOrg(
         evidenceReceipts: nextReceipts,
         usage: { ...baseState.usage, toolCalls: baseState.usage.toolCalls + 1 },
       }
-      // Oracle-Integrity Guard: e.g. test harness tampering immediately opens an adjudication docket
+
+      // Automatic TOCTOU pin verification if receipt targets a pinned artifact whose versionPin drifted
+      if (
+        Object.hasOwn(nextState.versionPins, event.receipt.artifactRef) &&
+        nextState.versionPins[event.receipt.artifactRef] !== event.receipt.versionPin
+      ) {
+        const expectedPin = nextState.versionPins[event.receipt.artifactRef]
+        const mutationEvent: OrgEvent = {
+          type: 'artifact_mutated',
+          at: event.at,
+          artifactRef: event.receipt.artifactRef,
+          expectedPin,
+          observedPin: event.receipt.versionPin,
+        }
+        return finalizeRun(
+          nextState,
+          'aborted_toctou',
+          'Aborted due to TOCTOU versionPin mismatch on ' + event.receipt.artifactRef + ' (expected ' + expectedPin + ', observed ' + event.receipt.versionPin + ').',
+          event.at,
+          signingSecret,
+          [],
+          [mutationEvent],
+        )
+      }
+
       if (event.receipt.oracleIntegrityFlag && nextState.spec.adjudication.oracleIntegrityEscalation) {
         const docketItem: AdjudicationDocketItem = {
           id: 'docket-' + nextState.runId + '-' + (nextState.dockets.length + 1),
@@ -466,12 +678,31 @@ export function reduceOrg(
           status: 'awaiting_docket',
           dockets: [...nextState.dockets, docketItem],
         }
-        return { state: nextState, commands: [{ type: 'open_docket', runId: nextState.runId, item: docketItem }] }
+        return {
+          state: nextState,
+          commands: [{ type: 'open_docket', runId: nextState.runId, item: docketItem }],
+          auditEvents: [{ type: 'docket_opened', at: event.at, item: docketItem }],
+        }
       }
-      return { state: nextState, commands: [] }
+      return { state: nextState, commands: [], auditEvents: [] }
     }
 
     case 'claim_submitted': {
+      const targetPhase = baseState.spec.phases.find(p => p.id === event.claim.phaseId)
+      if (!targetPhase || !targetPhase.participants.includes(event.claim.authorAgentId)) {
+        return { state: baseState, commands: [], auditEvents: [] }
+      }
+      if (baseState.internalClaims.some(c => c.claimId === event.claim.claimId)) {
+        return { state: baseState, commands: [], auditEvents: [] }
+      }
+
+      const key = phaseRoundKey(event.claim.phaseId, event.claim.round)
+      const prevCompleted = baseState.phaseCompletedRoles[key] ?? []
+      const prevFailed = baseState.phaseFailedRoles[key] ?? []
+      if (prevCompleted.includes(event.claim.authorAgentId) || prevFailed.some(f => f.roleId === event.claim.authorAgentId)) {
+        return { state: baseState, commands: [], auditEvents: [] }
+      }
+
       const settled = settleBudget({
         usage: baseState.usage,
         reservations: baseState.reservations,
@@ -485,19 +716,34 @@ export function reduceOrg(
         wallClockMs: Math.max(0, event.at - baseState.startedAt),
       })
 
-      const prevCompleted = baseState.phaseCompletedRoles[event.claim.phaseId] ?? []
-      const nextCompleted = prevCompleted.includes(event.claim.authorAgentId)
-        ? prevCompleted
-        : [...prevCompleted, event.claim.authorAgentId]
-
-      // Check epistemic contradictions against existing valid Knowledge Crystals
+      const priorCommands: KernelCommand[] = []
+      const priorAuditEvents: OrgEvent[] = []
       let nextCrystals = baseState.crystals
-      if (baseState.spec.memory.invalidateOnEpistemicContradiction) {
-        const claimReceipts = event.claim.evidenceReceiptIds
+
+      if (baseState.spec.memory.invalidateOnEpistemicContradiction && nextCrystals.length > 0) {
+        const attachedIds = [
+          ...(event.claim.reproducerReceiptId ? [event.claim.reproducerReceiptId] : []),
+          ...event.claim.evidenceReceiptIds,
+        ]
+        const claimReceipts = [...new Set(attachedIds)]
           .map(id => baseState.evidenceReceipts[id])
           .filter((r): r is EvidenceReceipt => Boolean(r))
         const contradictionCheck = evaluateEpistemicContradictions(nextCrystals, event.claim, claimReceipts, event.at)
-        nextCrystals = contradictionCheck.crystals
+        if (contradictionCheck.crackedIds.length > 0) {
+          nextCrystals = contradictionCheck.crystals
+          const crackedSet = new Set(contradictionCheck.crackedIds)
+          const crackedCrystals = nextCrystals.filter(c => crackedSet.has(c.id))
+          priorCommands.push({ type: 'persist_crystals', orgId: baseState.orgId, crystals: crackedCrystals })
+          for (const crystal of crackedCrystals) {
+            priorAuditEvents.push({
+              type: 'crystal_cracked',
+              at: event.at,
+              crystalId: crystal.id,
+              reason: crystal.invalidationReason ?? 'Epistemic Contradiction',
+              triggerReceiptId: claimReceipts[0]?.id,
+            })
+          }
+        }
       }
 
       const nextState: OrgState = {
@@ -506,20 +752,39 @@ export function reduceOrg(
         reservations: settled.reservations,
         inferenceReceipts: { ...baseState.inferenceReceipts, [event.inference.requestId]: event.inference },
         internalClaims: [...baseState.internalClaims, event.claim],
-        phaseCompletedRoles: { ...baseState.phaseCompletedRoles, [event.claim.phaseId]: nextCompleted },
+        phaseCompletedRoles: { ...baseState.phaseCompletedRoles, [key]: [...prevCompleted, event.claim.authorAgentId] },
         crystals: nextCrystals,
         consecutiveFaults: 0,
       }
 
-      const activePhase = nextState.spec.phases[nextState.currentPhaseIndex]
-      if (!activePhase || activePhase.id !== event.claim.phaseId) {
-        return { state: nextState, commands: [] }
+      // If awaiting human adjudication docket, record claim & settle reservation but freeze phase progression
+      if (hasOpenDocket(nextState)) {
+        return { state: nextState, commands: priorCommands, auditEvents: priorAuditEvents }
       }
-      return advancePhaseIfBarrierComplete(nextState, activePhase, event.at, signingSecret)
+
+      const activePhase = nextState.spec.phases[nextState.currentPhaseIndex]
+      if (!activePhase || activePhase.id !== event.claim.phaseId || event.claim.round !== nextState.round) {
+        return { state: nextState, commands: priorCommands, auditEvents: priorAuditEvents }
+      }
+      return proceedAfterBarrier(nextState, activePhase, event.at, signingSecret, {
+        priorCommands,
+        priorAuditEvents,
+      })
     }
 
     case 'role_failed': {
-      // NEVER abort sibling reviewers on single role failure — settle reservation and track degraded quorum
+      const targetPhase = baseState.spec.phases.find(p => p.id === event.phaseId)
+      if (!targetPhase || !targetPhase.participants.includes(event.roleId)) {
+        return { state: baseState, commands: [], auditEvents: [] }
+      }
+
+      const key = phaseRoundKey(event.phaseId, baseState.round)
+      const prevCompleted = baseState.phaseCompletedRoles[key] ?? []
+      const prevFailed = baseState.phaseFailedRoles[key] ?? []
+      if (prevCompleted.includes(event.roleId) || prevFailed.some(f => f.roleId === event.roleId)) {
+        return { state: baseState, commands: [], auditEvents: [] }
+      }
+
       const settled = settleBudget({
         usage: baseState.usage,
         reservations: baseState.reservations,
@@ -529,26 +794,30 @@ export function reduceOrg(
         outputTokens: 0,
         wallClockMs: Math.max(0, event.at - baseState.startedAt),
       })
-      const prevFailed = baseState.phaseFailedRoles[event.phaseId] ?? []
+
       const nextState: OrgState = {
         ...baseState,
         usage: settled.usage,
         reservations: settled.reservations,
         phaseFailedRoles: {
           ...baseState.phaseFailedRoles,
-          [event.phaseId]: [...prevFailed, { roleId: event.roleId, error: event.error }],
+          [key]: [...prevFailed, { roleId: event.roleId, error: event.error }],
         },
         consecutiveFaults: baseState.consecutiveFaults + 1,
       }
+
+      if (hasOpenDocket(nextState)) {
+        return { state: nextState, commands: [], auditEvents: [] }
+      }
+
       const activePhase = nextState.spec.phases[nextState.currentPhaseIndex]
       if (!activePhase || activePhase.id !== event.phaseId) {
-        return { state: nextState, commands: [] }
+        return { state: nextState, commands: [], auditEvents: [] }
       }
-      return advancePhaseIfBarrierComplete(nextState, activePhase, event.at, signingSecret)
+      return proceedAfterBarrier(nextState, activePhase, event.at, signingSecret)
     }
 
     case 'artifact_mutated': {
-      // Anti-TOCTOU guard: upstream commit/file mutated mid-run
       return finalizeRun(
         baseState,
         'aborted_toctou',
@@ -560,7 +829,7 @@ export function reduceOrg(
 
     case 'docket_resolved': {
       const target = baseState.dockets.find(d => d.id === event.docketId)
-      if (!target || target.status === 'resolved') return { state: baseState, commands: [] }
+      if (!target || target.status === 'resolved') return { state: baseState, commands: [], auditEvents: [] }
 
       const nextDockets: AdjudicationDocketItem[] = baseState.dockets.map(d =>
         d.id === event.docketId
@@ -585,9 +854,10 @@ export function reduceOrg(
         event.at,
       )
 
+      const remainingOpen = nextDockets.some(d => d.status === 'open')
       const resolvedState: OrgState = {
         ...baseState,
-        status: 'running',
+        status: remainingOpen ? 'awaiting_docket' : 'running',
         dockets: nextDockets,
         dissentDossiers: nextDossiers,
         precedents: [...baseState.precedents, precedent],
@@ -603,20 +873,26 @@ export function reduceOrg(
         )
       }
 
-      // Otherwise continue to next phase or finalize verified
-      const nextIndex = resolvedState.currentPhaseIndex + 1
-      if (nextIndex < resolvedState.spec.phases.length) {
-        const nextPhase = resolvedState.spec.phases[nextIndex]
-        const dispatched = buildPhaseDispatchCommands({ ...resolvedState, currentPhaseIndex: nextIndex }, nextPhase, event.at)
-        return { state: dispatched.state, commands: dispatched.commands }
+      // If other open dockets still remain, stay paused until all dockets are resolved
+      if (remainingOpen) {
+        return { state: resolvedState, commands: [], auditEvents: [] }
       }
-      return finalizeRun(
-        resolvedState,
-        'verified',
-        'Verified following executive adjudication ruling: ' + event.rationale,
-        event.at,
-        signingSecret,
-      )
+
+      // Resume current phase if still waiting for in-flight siblings; otherwise proceed past barrier
+      const activePhase = resolvedState.spec.phases[resolvedState.currentPhaseIndex]
+      if (!activePhase) {
+        return finalizeRun(
+          resolvedState,
+          'verified',
+          'Verified following executive adjudication ruling: ' + event.rationale,
+          event.at,
+          signingSecret,
+        )
+      }
+      return proceedAfterBarrier(resolvedState, activePhase, event.at, signingSecret, {
+        skipMinorityVetoCheck: target.reason === 'minority_veto',
+        skipViabilityCheck: target.reason === 'viability_breach',
+      })
     }
 
     case 'shadow_completed': {
@@ -626,14 +902,18 @@ export function reduceOrg(
       }
       if (nextState.certificate) {
         const { signature: _old, ...rest } = nextState.certificate
-        const updatedBody = { ...rest, shadowComparison: event.comparison }
+        const updatedBody = { ...rest, shadowComparison: { ...event.comparison } }
         const reSigned: OrganizationCertificate = {
           ...updatedBody,
           signature: signCertificatePayload(updatedBody, signingSecret),
         }
-        return { state: { ...nextState, certificate: reSigned }, commands: [{ type: 'emit_certificate', runId: nextState.runId, certificate: reSigned }] }
+        return {
+          state: { ...nextState, certificate: reSigned },
+          commands: [{ type: 'emit_certificate', runId: nextState.runId, certificate: reSigned }],
+          auditEvents: [{ type: 'certificate_issued', at: event.at, certificate: reSigned }],
+        }
       }
-      return { state: nextState, commands: [] }
+      return { state: nextState, commands: [], auditEvents: [] }
     }
 
     case 'chaos_fault_injected': {
@@ -643,6 +923,7 @@ export function reduceOrg(
           chaosDrills: [...baseState.chaosDrills, { at: event.at, roleId: event.roleId, faultKind: event.faultKind, detail: event.detail }],
         },
         commands: [],
+        auditEvents: [],
       }
     }
 
@@ -651,6 +932,6 @@ export function reduceOrg(
     }
 
     default:
-      return { state: baseState, commands: [] }
+      return { state: baseState, commands: [], auditEvents: [] }
   }
 }
