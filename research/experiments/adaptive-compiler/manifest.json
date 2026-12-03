@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "adaptive-compiler",
+      "kind": "compiler-study",
+      "input": "plan.json",
+      "report": "run.json"
+    }
+  ]
+}

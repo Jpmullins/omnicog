@@ -31,6 +31,7 @@ import { OrgLedger } from './org-ledger.js'
 import { runOrganizationMcp } from './org-mcp.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
+import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
 import { runOrganization } from './org-runner.js'
 import { exportInstitutionTrace } from './org-trace.js'
 
@@ -105,6 +106,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
+      'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
       'omnicog org mcp --manifest granted-runs.json',
@@ -247,7 +249,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     else await certificateCommand(command, flags, files)
     return
   }
-  if (['analyze', 'probe', 'compare', 'compile', 'viability', 'compare-memory'].includes(command)) {
+  if (['analyze', 'probe', 'compare', 'compile', 'fit-compiler', 'viability', 'compare-memory'].includes(command)) {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
@@ -256,7 +258,12 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const output = resolve(required(values.report, 'report'))
     if (input === output) throw new Error('Choose a report path different from the input.')
     const data: unknown = JSON.parse(await readText(input, configLimit))
-    if (command === 'compile') {
+    if (command === 'fit-compiler') {
+      const policy = fitCharterPolicy(charterPolicyTrainingSchema.parse(data))
+      const policyHash = hashJson(policy)
+      await saveOutput(output, JSON.stringify({ policy, policyHash }, null, 2) + '\n')
+      console.log(JSON.stringify({ output, policyHash, supportedContexts: policy.profiles.length }))
+    } else if (command === 'compile') {
       const result = compileOrganization(orgCompilationSchema.parse(data))
       await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
       console.log(JSON.stringify({ output, result: result.result, specHash: result.selection?.specHash }))

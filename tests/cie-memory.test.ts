@@ -12,6 +12,7 @@ import { issueOrganizationCertificate, verifyOrganizationCertificate } from '../
 import { checkInput } from '../src/runtime/org-checks.js'
 import { compileOrganization, orgCompilationSchema } from '../src/runtime/org-compiler.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
+import { charterPolicyTrainingSchema, fitCharterPolicy } from '../src/runtime/org-policy.js'
 
 const scope = { organization: 'institute', subject: 'reported-total' }
 const spec = defineOrg({
@@ -145,6 +146,48 @@ test('The compiler chooses the lowest-cost qualified configuration and withholds
   const underpowered = compileOrganization({ ...plan, candidates: [record(spec, 1, 4)] })
   assert.equal(underpowered.result, 'no-qualified-candidate')
   assert.deepEqual(underpowered.assessed[0].reasons, ['false-approval', 'false-rejection'])
+})
+
+test('A pinned learned policy ranks only affordable, calibrated, available charters in an unseen workload', () => {
+  const featureProfile = contentHash('phase-observations')
+  const evidenceProfile = contentHash('pinned-csvs')
+  const expanded = defineOrg({ ...spec, id: 'expanded', budget: { ...spec.budget, toolCalls: 2 } })
+  const cheap = hashJson(spec)
+  const expensive = hashJson(expanded)
+  const training = charterPolicyTrainingSchema.parse({
+    version: 1, featureProfile, candidates: [cheap, expensive], minimumEpisodes: 3, shrinkage: 1,
+    episodes: [1, 2, 3, 4].map(index => ({ id: hashJson(index), workload: 'training', contexts: [
+      { context: 'contested', losses: [{ specHash: cheap, lossMilli: 30 }, { specHash: expensive, lossMilli: 5 }] },
+      { context: 'agreed', losses: [{ specHash: cheap, lossMilli: 2 }, { specHash: expensive, lossMilli: 6 }] },
+      ...(index === 1 ? [{ context: 'sparse', losses: [{ specHash: cheap, lossMilli: 30 }, { specHash: expensive, lossMilli: 1 }] }] : []),
+    ] })),
+  })
+  assert.throws(() => fitCharterPolicy({ ...training, episodes: Array(4).fill(training.episodes[0]) }), /distinct training episodes/)
+  const incomplete = structuredClone(training)
+  incomplete.episodes[0].contexts[0].losses[0].specHash = expensive
+  assert.throws(() => fitCharterPolicy(incomplete), /all candidates exactly once/)
+  const policy = fitCharterPolicy(training)
+  assert.deepEqual(policy.profiles.map(profile => profile.context), ['agreed', 'contested'])
+  const record = (configured: typeof spec, cost: number) => ({ spec: configured, calibration: {
+    specHash: hashJson(configured), workload: 'holdout', evidenceProfile, datasetHash: contentHash('held-out results'),
+    clean: { count: 200, errors: 0 }, flawed: { count: 200, errors: 0 }, p95LatencyMs: 100, meanCostMicros: cost,
+  } })
+  const plan = orgCompilationSchema.parse({
+    version: 1, workload: 'holdout', evidenceProfile, availableRoutes: ['fixture'], budget: expanded.budget,
+    maxP95LatencyMs: 100, maxFalseApproval: 0.05, maxFalseRejection: 0.05, candidates: [record(spec, 1), record(expanded, 2)],
+    routing: { featureProfile, context: 'contested', policy, policyHash: hashJson(policy) },
+  })
+  const selected = compileOrganization(plan)
+  assert.equal(selected.selection?.specHash, expensive)
+  assert.equal(selected.routing?.learned, true)
+  assert.equal(compileOrganization({ ...plan, budget: spec.budget }).selection?.specHash, cheap)
+  assert.equal(compileOrganization({ ...plan, availableRoutes: ['different'] }).result, 'no-qualified-candidate')
+  assert.equal(compileOrganization({ ...plan, candidates: [plan.candidates[0], { spec: expanded }] }).selection?.specHash, cheap)
+  const sparse = compileOrganization({ ...plan, routing: { ...plan.routing!, context: 'sparse' } })
+  assert.equal(sparse.selection?.specHash, cheap)
+  assert.equal(sparse.routing?.learned, false)
+  assert.throws(() => compileOrganization({ ...plan, workload: 'training' }), /outside the learned policy training/)
+  assert.throws(() => compileOrganization({ ...plan, routing: { ...plan.routing!, policyHash: evidenceProfile } }), /pinned digest/)
 })
 
 test('One hundred evolving source revisions never return a superseded verification', t => {

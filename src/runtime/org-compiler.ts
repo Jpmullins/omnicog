@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { binomialUpper } from '../bench/statistics.js'
 import { hashJson } from '../kernel/canonical.js'
 import { digest, identifier, orgSpecSchema, usageKeys, usageSchema } from '../kernel/spec.js'
+import { charterPolicySchema, chooseCharterPolicy } from './org-policy.js'
 
 const risk = z.number().min(0).max(1)
 const total = z.number().int().min(1).max(100_000)
@@ -16,6 +17,7 @@ export const orgCompilationSchema = z.strictObject({
   maxP95LatencyMs: z.number().int().positive(),
   maxFalseApproval: risk,
   maxFalseRejection: risk,
+  routing: z.strictObject({ policy: charterPolicySchema, policyHash: digest, featureProfile: digest, context: identifier }).optional(),
   candidates: z.array(z.strictObject({
     spec: orgSpecSchema,
     calibration: z.strictObject({
@@ -33,6 +35,13 @@ export const orgCompilationSchema = z.strictObject({
 type Compilation = z.infer<typeof orgCompilationSchema>
 
 export function compileOrganization(plan: Compilation) {
+  const routing = plan.routing
+  if (routing && (hashJson(routing.policy) !== routing.policyHash || routing.policy.featureProfile !== routing.featureProfile)) {
+    throw new Error('The learned policy does not match the pinned digest and feature profile.')
+  }
+  if (routing?.policy.trainingWorkloads.includes(plan.workload)) {
+    throw new Error('Use a target workload outside the learned policy training families.')
+  }
   const routes = new Set(plan.availableRoutes)
   const ranked = plan.candidates.map(({ spec, calibration }) => {
     const specHash = hashJson(spec)
@@ -57,8 +66,10 @@ export function compileOrganization(plan: Compilation) {
     || a.candidate.p95LatencyMs! - b.candidate.p95LatencyMs!
     || a.candidate.falseApprovalUpper95! - b.candidate.falseApprovalUpper95!
     || (a.candidate.specHash < b.candidate.specHash ? -1 : a.candidate.specHash > b.candidate.specHash ? 1 : 0))
-  const selection = candidates[0]
+  const learned = routing && chooseCharterPolicy(routing.policy, routing.context, new Set(candidates.map(({ candidate }) => candidate.specHash)))
+  const selection = candidates.find(({ candidate }) => candidate.specHash === learned) ?? candidates[0]
   return { version: 1 as const, planHash: hashJson(plan), assessed: ranked,
     result: selection ? 'selected' as const : 'no-qualified-candidate' as const,
+    ...(routing && { routing: { policyHash: routing.policyHash, context: routing.context, learned: learned !== undefined } }),
     selection: selection && { spec: selection.spec, specHash: selection.candidate.specHash } }
 }

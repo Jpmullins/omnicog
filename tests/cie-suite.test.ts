@@ -37,12 +37,26 @@ test('The public CLI compiles an Antigravity charter and runs a pinned benchmark
     shadow: [{ cost: 5, quality: 0.8, condition: 'shadow' }],
     institution: [{ cost: 3, quality: 0.8, condition: 'institution' }],
   })
-  await save('suite.json', { version: 1, stages: [{ id: 'scaling', kind: 'scaling', input: 'scaling.json', report: 'scaling-report.json' }] })
+  const candidates = [hashJson(spec), hashJson({ ...spec, id: 'alternative' })]
+  await save('training.json', {
+    version: 1, featureProfile: hashJson('synthetic-workload-feature'), candidates, minimumEpisodes: 3, shrinkage: 1,
+    episodes: [1, 2, 3].map(index => ({ id: hashJson(index), workload: 'development', contexts: [{
+      context: 'standard', losses: candidates.map((specHash, index) => ({ specHash, lossMilli: index })),
+    }] })),
+  })
+  await save('suite.json', { version: 1, stages: [
+    { id: 'scaling', kind: 'scaling', input: 'scaling.json', report: 'scaling-report.json' },
+    { id: 'fit', kind: 'fit-compiler', input: 'training.json', report: 'fit-report.json' },
+  ] })
   assert.equal((await run('bench', '--manifest', 'suite.json', '--report', 'summary.json')).complete, true)
   const result = await read('summary.json')
   const report = await read('scaling-report.json')
   assert.equal(result.reports[0].reportHash, hashJson(report))
   assert.equal(result.reports[0].inputHash, hashJson(await read('scaling.json')))
   assert.ok(report.institutionalExpansion > 0)
+  const policyReport = await read('fit-report.json')
+  assert.equal(result.reports[1].reportHash, hashJson(policyReport))
+  assert.equal(policyReport.policyHash, hashJson(policyReport.policy))
+  assert.deepEqual(policyReport.policy.profiles[0].ranking, candidates)
   await assert.rejects(run('bench', '--manifest', 'suite.json', '--report', 'summary.json'), /new report paths/)
 })
