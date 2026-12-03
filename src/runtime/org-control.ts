@@ -14,6 +14,8 @@ import { institutionPermissionSchema } from '../shared/institution-control.js'
 import type { InstitutionPermission } from '../shared/institution-control.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
+import { CalibrationStore, calibrationAuditSchema } from './org-calibration.js'
+import type { CalibrationRegistry } from './org-calibration.js'
 import { issueOrganizationCertificate } from './org-certificate.js'
 import { checkInput, organizationCheck } from './org-checks.js'
 import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
@@ -57,6 +59,11 @@ const pageQuery = z.strictObject({
   limit: z.string().regex(/^[1-9][0-9]?$/).transform(Number).optional(),
   status: jobStatus.optional(),
 })
+const auditPageQuery = z.strictObject({
+  truth: z.enum(['clean', 'flawed']),
+  after: z.string().regex(/^[1-9][0-9]{0,14}$/).transform(Number).optional(),
+  limit: z.string().regex(/^[1-9][0-9]?$/).transform(Number).optional(),
+})
 type Job = { id: string; status: JobStatus; config: string; config_hash: string; intent: 'pause' | 'cancel' | null; last_error: string | null; organization?: string }
 const serviceLease = 'org-control-plane'
 const keyDigest = (key: string) => createHash('sha256').update(key).digest()
@@ -77,6 +84,7 @@ export async function startOrganizationControl(options: {
   memoryPath?: string
   registry?: z.infer<typeof reorganizationRegistrySchema>
   grants?: z.infer<typeof controlGrantsSchema>
+  calibration?: CalibrationRegistry
 }) {
   if (options.token.length < 32 || options.token.length > 1024) throw new Error('Use a control-plane token with at least 32 characters.')
   if (!Number.isInteger(options.workers) || options.workers < 1 || options.workers > 8) throw new Error('Choose 1 to 8 concurrent runs.')
@@ -116,6 +124,7 @@ export async function startOrganizationControl(options: {
     throw error
   }
   let memory: EvidenceMemory | undefined
+  let calibration: CalibrationStore | undefined
   try {
     database.exec(`
       PRAGMA journal_mode = WAL;
@@ -135,7 +144,9 @@ export async function startOrganizationControl(options: {
       CREATE INDEX IF NOT EXISTS org_job_organization ON org_jobs (json_extract(config, '$.spec.id'));
     `)
     if (options.memoryPath) memory = new EvidenceMemory(options.memoryPath)
+    if (options.calibration) calibration = new CalibrationStore(database, options.calibration, options.signer)
   } catch (error) {
+    memory?.close()
     database.close()
     ledger.release(serviceLease, owner)
     ledger.close()
@@ -157,6 +168,21 @@ export async function startOrganizationControl(options: {
   }
   function configurationDigest(config: Configuration, registered: ReturnType<typeof registeredPlan>, selectedMemory?: readonly MemoryFact[]) {
     return hashJson({ config, routeHash, reorganization: registered?.fingerprint, memory: selectedMemory })
+  }
+  function calibrationFor(config: Configuration, registered = registeredPlan(config)) {
+    return calibration?.match(config.spec.id, hashJson(config.spec), routeHash, registered?.fingerprint)
+  }
+  function guardCalibration(config: Configuration) {
+    const profile = calibrationFor(config)
+    if (profile && calibration?.blocked(profile)) throw new RequestError(409, 'The calibration monitor paused this execution profile.')
+  }
+  function calibrationProfile(request: Request) {
+    const grant = authorize(request, 'read')
+    const profile = calibration?.get(identifier.parse(request.params.profile))
+    if (!calibration || !profile || (grant && grant.organization !== profile.policy.organization)) {
+      throw new RequestError(404, 'Unknown calibration profile.')
+    }
+    return { store: calibration, profile }
   }
 
   function find(id: string): Job {
@@ -259,6 +285,11 @@ export async function startOrganizationControl(options: {
             : 'The model routes, reorganization plan, or memory snapshot differ from those recorded at submission.')
           return
         }
+        const profile = calibrationFor(config, registered)
+        if (profile && calibration?.blocked(profile)) {
+          set(job.id, 'paused', 'The calibration monitor paused this execution profile.')
+          return
+        }
         const models = modelRouter(options.routes, registered?.roles ?? config.spec.roles, options.credentials)
         const checks = checkInput(config.artifact, config.artifactText, config.checks)
         const result = await runOrganization(ledger, { ...config, run: job.id, checks, models, reorganization: registered?.plan, configurationHash: job.config_hash,
@@ -318,6 +349,33 @@ export async function startOrganizationControl(options: {
       ...(grant && { operator: grant.id, permissions: grant.permissions }),
     })
   })
+  app.get('/v1/calibration/:profile', (request, response) => {
+    const { store, profile } = calibrationProfile(request)
+    response.json(store.status(profile))
+  })
+  app.get('/v1/calibration/:profile/audits', (request, response) => {
+    const { store, profile } = calibrationProfile(request)
+    const { truth, after = 0, limit = 25 } = auditPageQuery.parse(request.query)
+    response.json(store.auditPage(profile, truth, after, limit))
+  })
+  app.post('/v1/calibration/:profile/audits', (request, response) => {
+    if (authenticated.has(request)) throw new RequestError(403, 'Audit ingestion requires the administrator credential and an independent signature.')
+    const { store, profile } = calibrationProfile(request)
+    const audit = calibrationAuditSchema.parse(request.body)
+    const job = find(audit.payload.run)
+    const { memorySnapshot, ...config } = storedConfigurationSchema.parse(JSON.parse(job.config))
+    const registered = registeredPlan(config)
+    const snapshot = ledger.load(job.id)
+    if (job.status !== 'complete' || !snapshot || calibrationFor(config, registered)?.fingerprint !== profile.fingerprint
+      || configurationDigest(config, registered, memorySnapshot) !== job.config_hash || snapshot.state.configurationHash !== job.config_hash) {
+      throw new RequestError(409, 'The completed run must match this execution profile.')
+    }
+    try {
+      response.json({ audit: store.record(profile, audit, snapshot, Date.now()), status: store.status(profile) })
+    } catch (error) {
+      throw new RequestError(409, error instanceof Error ? error.message : 'The calibration audit could not be recorded.')
+    }
+  })
   app.post('/v1/runs', (request, response) => {
     const grant = authorize(request, 'submit')
     const requestKey = identifier.parse(request.get('Idempotency-Key'))
@@ -346,6 +404,7 @@ export async function startOrganizationControl(options: {
       response.status(200).json(publicState(find(String(prior.id))))
       return
     }
+    guardCalibration(config)
     const queued = database.prepare("SELECT count(*) AS count FROM org_jobs WHERE status IN ('queued','running')").get()
     if (Number(queued?.count) >= 64) throw new RequestError(503, 'The run queue is full.')
     let memorySnapshot: MemoryFact[] | undefined
@@ -434,6 +493,7 @@ export async function startOrganizationControl(options: {
     if (action === 'resume') {
       if (job.intent === 'cancel') throw new RequestError(409, 'Cancellation is already pending.')
       if (job.status !== 'paused' && job.status !== 'failed') throw new RequestError(409, 'The run is not paused or failed.')
+      guardCalibration(storedConfigurationSchema.parse(JSON.parse(job.config)))
       set(job.id, 'queued')
       queueMicrotask(pump)
     } else if (job.status === 'running') {

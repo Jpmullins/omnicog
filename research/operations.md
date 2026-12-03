@@ -51,6 +51,9 @@ Compatible model routes can set `structuredReports` to `json-schema` when the en
 | `POST /v1/runs/{id}/ruling` | Resolve an open human adjudication docket at a captured journal head. Supply an `Idempotency-Key`. |
 | `GET /v1/runs/{id}/events?head={sha256}` | Export the JSONL journal at the captured head. Retry status and export if the head changed. |
 | `GET /v1/runs/{id}/recovery?head={sha256}&withinMs={target}` | Measure journaled pauses against a recovery target at the captured head. |
+| `GET /v1/calibration/{profile}` | Inspect monitoring progress, the last completed window, and the first drift alert in each truth class. |
+| `GET /v1/calibration/{profile}/audits?truth={clean\|flawed}&after={ordinal}` | Page through signed outcomes and their window results. |
+| `POST /v1/calibration/{profile}/audits` | Record an independently signed outcome for an exact completed run. Ingestion uses the administrator credential. |
 | `GET /v1/runs/{id}/certificate` | Issue a completed decision certificate when the service has an Ed25519 private key supplied with `--private-key`. |
 | `GET /v1/organizations/{id}/memory?subject={subject}` | Read current facts from the optional evidence store configured with `--memory`. |
 
@@ -81,6 +84,23 @@ Set `spec.viability.phaseFailureLimit` to pause after that many failed assignmen
 The runtime waits for admitted assignments to settle before it checks the limits and journals the measured signals together. The kernel requires the pause before further assignments or phase closure. The control service returns the signals in `viabilityPauses`. The CLI exits with status 130 and includes the signals in its output. Review them in the run journal or Observatory, then use the ordinary resume operation. A failure or dissent limit pauses once per phase. A burn limit pauses once per run. The original hard budget still governs reservations after resume.
 
 Use `org recovery --archive events.jsonl --head <sha256> --within-ms 60000` to reproduce the service's recovery measurements from an archive. An interruption begins at the first journaled pause and includes repeated pause and resume attempts until a valid report or a settled phase closure. The report counts recovery within the target, missed targets, and pending observations. It uses the captured journal timestamp for pending observations and identifies fork ancestry for cohort analysis.
+
+## Cross-run calibration drift
+
+Use `omnicog org calibration-binding --input spec.json --routes routes.json` to print the execution binding. Include `--reorganization-registry registry.json --plan plan-id` when the profile covers a registered reorganization policy. Start `org serve` with `--calibration-registry calibration.json`. The registry has `version: 1` and a `profiles` array. Each profile includes the printed binding and the following fields.
+
+| Field | Value |
+| :--- | :--- |
+| `id` | Stable profile identifier for the control API. |
+| `referenceHash`, `reference` | Digest of a frozen evaluation dataset and its `clean` and `flawed` counts. Each class supplies `count` and `errors`. |
+| `publicKey` | PEM public Ed25519 key of the independent outcome auditor. Use a separate key from the service's decision certificate key. |
+| `windowSize` | Number of new audited decisions in each complete window, independently for each truth class. |
+| `alphaBasisPoints`, `minimumIncreaseBasisPoints` | Lifetime error budget over the two classes and minimum absolute observed error-rate increase. For example, `500` and `1000` are 5% lifetime alpha and a 10 percentage point minimum increase. |
+| `onDrift` | `observe` records an alert. `pause` also holds matching queued runs and rejects matching new admissions and resumes. Runs already executing can settle normally. |
+
+The auditor supplies a JSON payload with `version: 1`, `profile` set to the fingerprint from the profile status, the completed `run` and `head`, the `artifactHash`, an independent `case` identifier, the ground-truth evidence `sourceHash`, `truth` set to `clean` or `flawed`, and `issuedAt` in Unix milliseconds. Use `org sign-calibration-audit --input audit.json --private-key auditor.pem --report signed-audit.json` offline, then submit the signed file to the audit endpoint. The service verifies the signature, policy binding, artifact, and final journal head. It accepts identical retries and rejects repeated artifacts and case identifiers within the profile. Enroll new independent cases prospectively, keeping the sampling rule and reference cohort separate from the decisions under test.
+
+Clean cases count rejection and abstention as errors. Flawed cases count approval as an error. The service uses a one-sided exact conditional test at each completed window and spends half the lifetime alpha on each class. Look $k$ in that class receives $\alpha/(2k(k+1))$. Alerts stay visible across restarts and restores. Keep the calibration registry and the pinned reference dataset with the deployment records. The backup manifest pins the audit inventory and committed windows. An operator can switch the same profile to observation mode or deploy a newly calibrated policy with its own reference and fingerprint.
 
 ## Counterfactual runs
 
@@ -120,7 +140,7 @@ Set `checkedEvidenceHandoff` to `true` in a charter plan to give reviewers and f
 
 In a custom charter, a phase with `anonymized-claims` or `evidence-packets` visibility can assign separate draft sources to each participant. Set `draftSources` to an object keyed by participating role IDs. Each role's value is a list of allowed author IDs from the blind draft phase. An empty list gives that participant independent review. Shared input receipts stay visible under the phase's evidence policy. In an anonymized phase, a participant can cite private draft receipts only along the assigned routes. In a checked-packet phase, draft routes control which citations become packets. The Observatory shows the configured routes at the chosen replay cursor.
 
-Run `bench --manifest suite.json --report summary.json` from the built CLI to execute an ordered set of plans. A manifest contains `"version": 1` and a `"stages"` array. Each stage supplies `id`, `kind`, `input`, and `report`. Kinds include `probe`, `compare`, `viability`, `compare-memory`, `panel`, `scaling`, `compile`, `fit-compiler`, `compiler-study`, `reorganization-study`, `specialist-corpus`, `specialist-reference`, and `specialist-evaluation`. Stage paths are relative to the manifest. Choose fresh report paths in existing directories. The summary pins each input and result digest and records which stages completed. Experimental qualification and pass criteria remain in the stage reports.
+Run `bench --manifest suite.json --report summary.json` from the built CLI to execute an ordered set of plans. A manifest contains `"version": 1` and a `"stages"` array. Each stage supplies `id`, `kind`, `input`, and `report`. Kinds include `probe`, `compare`, `viability`, `compare-memory`, `panel`, `scaling`, `compile`, `fit-compiler`, `compiler-study`, `reorganization-study`, `specialist-corpus`, `specialist-reference`, `specialist-evaluation`, and `handoff-study`. Stage paths are relative to the manifest. Choose fresh report paths in existing directories. The summary pins each input and result digest and records which stages completed. Experimental qualification and pass criteria remain in the stage reports.
 
 Use `org fit-compiler --input training-episodes.json --report routing-policy.json` to rank existing charter hashes from paired loss measurements. Each independent episode has a digest ID, a workload, and up to 32 context rows. Every row contains one integer `lossMilli` per candidate hash using the same scoring definition. Define and pin that measurement and the allowed pre-action features in `featureProfile`. Require `minimumEpisodes` contributor episodes per context and set the `shrinkage` prior weight when registering the study.
 

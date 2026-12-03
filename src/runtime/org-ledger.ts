@@ -6,6 +6,7 @@ import { orgEventSchema } from '../kernel/events.js'
 import { applyRecord, makeRecord, parseRecord, replayJournal } from '../kernel/journal.js'
 import type { JournalRecord, JournalSnapshot } from '../kernel/journal.js'
 import { identifier, timestamp } from '../kernel/spec.js'
+import { inspectCalibrationSnapshot } from './org-calibration.js'
 
 type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number; owner?: string }
 
@@ -52,7 +53,7 @@ export function inspectLedgerSnapshot(database: DatabaseSync) {
   }
   if (current) recordHead(current)
   const jobs = hasJobs ? Number(database.prepare('SELECT count(*) AS count FROM org_jobs').get()?.count) : 0
-  return { runs, events, jobs, journalHeads: digest.digest('hex') }
+  return { runs, events, jobs, journalHeads: digest.digest('hex'), ...inspectCalibrationSnapshot(database) }
 }
 
 export class OrgLedger {

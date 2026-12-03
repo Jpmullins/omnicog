@@ -7,10 +7,11 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { InstitutionControl } from '../src/desktop/institution-control.js'
-import { contentHash } from '../src/kernel/canonical.js'
+import { contentHash, hashJson } from '../src/kernel/canonical.js'
 import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { peerView } from '../src/kernel/reducer.js'
-import { zeroUsage } from '../src/kernel/spec.js'
+import { orgSpecSchema, zeroUsage } from '../src/kernel/spec.js'
+import { calibrationRegistrySchema, calibrationWindow, signCalibrationAudit } from '../src/runtime/org-calibration.js'
 import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
 import { EvidenceMemory } from '../src/runtime/evidence-memory.js'
 import { backupInstitution, restoreInstitution } from '../src/runtime/org-backup.js'
@@ -38,6 +39,151 @@ const plan = {
     adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
   },
 }
+
+test('Calibration drift uses the upper hypergeometric tail and spends its error budget across looks', () => {
+  const policy = { reference: { clean: { count: 3, errors: 0 }, flawed: { count: 60, errors: 0 } },
+    windowSize: 2, alphaBasisPoints: 500, minimumIncreaseBasisPoints: 1000 }
+  const small = calibrationWindow(policy, 'clean', 1, 1)
+  assert.equal(small.pValue, 2 / 5)
+  assert.equal(small.alpha, 0.0125)
+  assert.equal(small.triggered, false)
+  const multiple = calibrationWindow({ ...policy, windowSize: 4, reference: { ...policy.reference, clean: { count: 5, errors: 2 } } }, 'clean', 1, 2)
+  assert.ok(Math.abs(multiple.pValue - (60 + 20 + 1) / 126) < 1e-15)
+  const first = calibrationWindow({ ...policy, windowSize: 4 }, 'flawed', 1, 4)
+  assert.equal(first.triggered, true)
+  assert.ok(Math.abs(first.pValue - 1 / 635_376) < 1e-20)
+  const late = calibrationWindow({ ...policy, windowSize: 4 }, 'flawed', 1000, 4)
+  assert.equal(late.pValue, first.pValue)
+  assert.equal(late.triggered, false)
+  assert.equal(calibrationWindow(policy, 'clean', 1, 0).pValue, 1)
+})
+
+test('Signed cross-run calibration pauses matched admissions and survives a backup restore', { timeout: 20_000 }, async t => {
+  let hold: (() => void) | undefined
+  let markInFlight: (() => void) | undefined
+  const inFlight = new Promise<void>(resolve => { markInFlight = resolve })
+  const model = createServer(async (request, reply) => {
+    const pieces = []
+    for await (const piece of request) pieces.push(piece)
+    const input = JSON.parse(Buffer.concat(pieces).toString())
+    const author = input.messages[0].content.includes('kind "claim"')
+    if (author && JSON.parse(input.messages[1].content).artifact.ref === 'waiting.csv') {
+      await new Promise<void>(resolve => { hold = resolve; markInFlight?.() })
+    }
+    const report = author ? { kind: 'claim', text: 'The check supports the total.', evidence: ['sum'] }
+      : { kind: 'assessment', verdict: 'approve', text: 'The checked sum is correct.', evidence: ['sum'] }
+    reply.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(report) } }],
+      usage: { prompt_tokens: 40, completion_tokens: 25 },
+    }))
+  })
+  await new Promise<void>(resolve => model.listen(0, '127.0.0.1', resolve))
+  t.after(() => { hold?.(); model.closeAllConnections(); model.close() })
+  const bind = model.address()
+  assert.ok(bind && typeof bind !== 'string')
+  const routes = controlRoutesSchema.parse([{ id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:' + bind.port + '/v1',
+    inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }])
+  const dir = await mkdtemp(join(tmpdir(), 'omnicog-control-calibration-'))
+  const auditor = generateKeyPairSync('ed25519')
+  const decisionSigner = generateKeyPairSync('ed25519')
+  const foreignSigner = generateKeyPairSync('ed25519')
+  const calibration = calibrationRegistrySchema.parse({ version: 1, profiles: [{ id: 'release-audit', organization: plan.spec.id,
+    specHash: hashJson(orgSpecSchema.parse(plan.spec)), routeHash: hashJson(routes), referenceHash: contentHash('independent reference dataset'),
+    reference: { clean: { count: 60, errors: 0 }, flawed: { count: 60, errors: 0 } },
+    publicKey: auditor.publicKey.export({ format: 'pem', type: 'spki' }), windowSize: 4, alphaBasisPoints: 500,
+    minimumIncreaseBasisPoints: 1000, onDrift: 'pause' }] })
+  const settings = { path: join(dir, 'service.sqlite'), routes, calibration, signer: decisionSigner.privateKey,
+    token, port: 0, workers: 1, credentials: {
+      OMNICOG_CIE_OPERATOR_CALIBRATION_READER: 'calibration-reader-credential-for-fixture',
+      OMNICOG_CIE_OPERATOR_CALIBRATION_OTHER: 'different-organization-credential-fixture',
+    }, grants: controlGrantsSchema.parse({ version: 1, operators: [
+      { id: 'local-reader', organization: plan.spec.id, credentialEnv: 'OMNICOG_CIE_OPERATOR_CALIBRATION_READER', permissions: ['read'] },
+      { id: 'other-reader', organization: 'other', credentialEnv: 'OMNICOG_CIE_OPERATOR_CALIBRATION_OTHER', permissions: ['read'] },
+    ] }) }
+  let service = await startOrganizationControl(settings)
+  t.after(async () => { await service.close(); await rm(dir, { recursive: true, force: true }) })
+  const call = (path: string, init: RequestInit = {}, credential = token) => fetch(service.url + path, {
+    ...init, headers: { authorization: 'Bearer ' + credential, ...init.headers },
+  })
+  const submit = (config: unknown, key: string) => call('/v1/runs', { method: 'POST', body: JSON.stringify(config),
+    headers: { 'content-type': 'application/json', 'idempotency-key': key } })
+  const get = async (path: string) => (await call(path)).json()
+  const wait = async (run: string, state: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const current = await get('/v1/runs/' + run)
+      if (current.status === state) return current
+      assert.notEqual(current.status, 'failed', current.error)
+      await delay(20)
+    }
+    assert.fail('The run did not reach ' + state)
+  }
+  const path = '/v1/calibration/release-audit'
+  const status = await get(path)
+  assert.equal(status.state, 'collecting')
+  assert.equal((await call(path, {}, settings.credentials.OMNICOG_CIE_OPERATOR_CALIBRATION_READER)).status, 200)
+  assert.equal((await call(path, {}, settings.credentials.OMNICOG_CIE_OPERATOR_CALIBRATION_OTHER)).status, 404)
+  const audit = (payload: unknown, key = auditor.privateKey, credential = token) => call(path + '/audits', {
+    method: 'POST', body: JSON.stringify(signCalibrationAudit(payload, key)), headers: { 'content-type': 'application/json' },
+  }, credential)
+  const payloads = []
+  for (let index = 0; index < 5; index++) {
+    // The configured check sees the total, while the independent audit sees duplicate identifiers.
+    const artifactText = `name,value\nduplicate-${index},17\nduplicate-${index},25\n`
+    const config = { ...plan, artifactText, artifact: { ref: 'review.csv', sha256: contentHash(artifactText) } }
+    const { id } = await (await submit(config, 'audit-case-' + index)).json()
+    const finished = await wait(id, 'complete')
+    assert.equal(finished.decision.verdict, 'approved')
+    payloads.push({ version: 1, profile: status.fingerprint, run: id, head: finished.head, artifactHash: config.artifact.sha256,
+      case: 'independent-case-' + index, sourceHash: contentHash('fixture-annotation-' + index), truth: 'flawed', issuedAt: Date.now() })
+  }
+  const [first, second, third, fourth, fifth] = payloads
+  assert.equal((await audit(first, foreignSigner.privateKey)).status, 409)
+  assert.equal((await audit({ ...first, head: '0'.repeat(64) })).status, 409)
+  assert.equal((await audit(first, auditor.privateKey, settings.credentials.OMNICOG_CIE_OPERATOR_CALIBRATION_READER)).status, 403)
+  const registered = await (await audit(first)).json()
+  assert.equal(registered.audit.ordinal, 1)
+  assert.deepEqual(await (await audit(first)).json(), registered)
+  assert.equal((await audit({ ...fifth, case: first.case })).status, 409)
+  assert.equal((await audit(second)).status, 200)
+  assert.equal((await audit(third)).status, 200)
+
+  const waiting = await (await submit({ ...plan, artifact: { ...plan.artifact, ref: 'waiting.csv' } }, 'in-flight')).json()
+  await inFlight
+  const queued = await (await submit(plan, 'queued-before-alert')).json()
+  const alarm = await (await audit(fourth)).json()
+  assert.equal(alarm.audit.window.triggered, true)
+  assert.equal(alarm.status.state, 'drifted')
+  assert.equal(alarm.status.blocked, true)
+  assert.equal(alarm.status.groups.clean.received, 0)
+  assert.equal((await submit(plan, 'fresh-after-alert')).status, 409)
+  assert.equal((await get('/v1/runs/' + waiting.id)).status, 'running')
+  hold?.()
+  await wait(waiting.id, 'complete')
+  assert.match((await wait(queued.id, 'paused')).error, /calibration monitor/)
+  const page = await get(path + '/audits?truth=flawed&limit=2')
+  assert.deepEqual(page.audits.map((item: { ordinal: number }) => item.ordinal), [1, 2])
+  const finalPage = await get(path + '/audits?truth=flawed&after=' + page.next)
+  assert.deepEqual(finalPage.audits.map((item: { ordinal: number }) => item.ordinal), [3, 4])
+  assert.deepEqual(finalPage.audits[1].window, alarm.audit.window)
+  assert.equal(alarm.audit.window.auditHash, hashJson([...page.audits, ...finalPage.audits].map(item => item.audit)))
+
+  const backup = await backupInstitution(settings.path, join(dir, 'backup'))
+  assert.equal(backup.manifest.ledger.calibration?.audits, 4)
+  await service.close()
+  const restored = await restoreInstitution(backup.path, join(dir, 'restored'), backup.manifestSha256)
+  service = await startOrganizationControl({ ...settings, path: restored.ledger })
+  assert.deepEqual(await get(path), alarm.status)
+  assert.equal((await call('/v1/runs/' + queued.id + '/resume', { method: 'POST' })).status, 409)
+  assert.equal((await submit(plan, 'fresh-after-restore')).status, 409)
+  await service.close()
+  const observe = { ...calibration, profiles: calibration.profiles.map(profile => ({ ...profile, onDrift: 'observe' as const })) }
+  service = await startOrganizationControl({ ...settings, path: restored.ledger, calibration: observe })
+  assert.equal((await get(path)).fingerprint, status.fingerprint)
+  assert.equal((await get(path)).state, 'drifted')
+  assert.equal((await get(path)).blocked, false)
+  assert.equal((await call('/v1/runs/' + queued.id + '/resume', { method: 'POST' })).status, 202)
+  await wait(queued.id, 'complete')
+})
 
 test('An online backup restores the in-flight journal and the queued run’s pinned memory', { timeout: 12_000 }, async t => {
   const providerInputs: { artifact: { ref: string }; memory?: { predicate: string; id: string }[] }[] = []

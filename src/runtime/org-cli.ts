@@ -150,7 +150,9 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
-      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json] [--operators grants.json]',
+      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json] [--operators grants.json] [--calibration-registry calibration.json]',
+      'omnicog org calibration-binding --input spec.json --routes routes.json [--reorganization-registry registry.json --plan plan-id]',
+      'omnicog org sign-calibration-audit --input audit.json --private-key auditor.pem --report signed-audit.json',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
       'omnicog org steer --ledger runs.sqlite --run run-id --input guidance.json [--archive events.jsonl]',
@@ -216,10 +218,11 @@ export async function runOrgCli(args: string[]): Promise<void> {
   }
   if (command === 'serve') {
     const { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } = await import('./org-control.js')
+    const { calibrationRegistrySchema } = await import('./org-calibration.js')
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
       workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' }, 'reorganization-registry': { type: 'string' },
-      operators: { type: 'string' },
+      operators: { type: 'string' }, 'calibration-registry': { type: 'string' },
     } })
     const path = resolve(required(values.ledger, 'ledger'))
     const routesPath = resolve(required(values.routes, 'routes'))
@@ -227,7 +230,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const memoryPath = values.memory && resolve(values.memory)
     const registryPath = values['reorganization-registry'] && resolve(values['reorganization-registry'])
     const grantsPath = values.operators && resolve(values.operators)
-    const inputs = [routesPath, signingKey, registryPath, grantsPath]
+    const calibrationPath = values['calibration-registry'] && resolve(values['calibration-registry'])
+    const inputs = [routesPath, signingKey, registryPath, grantsPath, calibrationPath]
     if (inputs.includes(path) || (memoryPath && inputs.includes(memoryPath))) {
       throw new Error('Choose databases separate from the service input files.')
     }
@@ -237,7 +241,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const signer = signingKey ? createPrivateKey(await readText(signingKey, 128 * 1024)) : undefined
     const registry = registryPath ? reorganizationRegistrySchema.parse(JSON.parse(await readText(registryPath, configLimit))) : undefined
     const grants = grantsPath ? controlGrantsSchema.parse(JSON.parse(await readText(grantsPath, configLimit))) : undefined
-    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry, grants,
+    const calibration = calibrationPath ? calibrationRegistrySchema.parse(JSON.parse(await readText(calibrationPath, configLimit))) : undefined
+    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry, grants, calibration,
       token: process.env.OMNICOG_CIE_CONTROL_TOKEN ?? '', credentials: process.env })
     const stop = () => { void service.close().catch(() => undefined) }
     process.on('SIGINT', stop)
@@ -249,6 +254,38 @@ export async function runOrgCli(args: string[]): Promise<void> {
       process.off('SIGINT', stop)
       process.off('SIGTERM', stop)
     }
+    return
+  }
+  if (command === 'calibration-binding') {
+    const { controlRoutesSchema } = await import('./org-control.js')
+    const { values } = parseArgs({ args: flags, options: { input: { type: 'string' }, routes: { type: 'string' },
+      'reorganization-registry': { type: 'string' }, plan: { type: 'string' } } })
+    const spec = orgSpecSchema.parse(JSON.parse(await readText(resolve(required(values.input, 'input')), configLimit)))
+    const routes = controlRoutesSchema.parse(JSON.parse(await readText(resolve(required(values.routes, 'routes')), configLimit)))
+    const specHash = hashJson(spec)
+    const registryPath = values['reorganization-registry']
+    let reorganizationHash: string | undefined
+    if (registryPath || values.plan) {
+      const registry = reorganizationRegistrySchema.parse(JSON.parse(await readText(resolve(required(registryPath, 'reorganization-registry')), configLimit)))
+      const entry = registry.plans.find(item => item.id === values.plan)
+      if (!entry || hashJson(entry.initial) !== specHash) throw new Error('The reorganization registration must match the initial charter.')
+      const plan = compileReorganization(entry.initial, entry.reorganization, new Set(routes.map(route => route.id)))
+      reorganizationHash = hashJson(plan)
+    }
+    console.log(JSON.stringify({ organization: spec.id, specHash, routeHash: hashJson(routes), reorganizationHash }))
+    return
+  }
+  if (command === 'sign-calibration-audit') {
+    const { signCalibrationAudit } = await import('./org-calibration.js')
+    const { values } = parseArgs({ args: flags, options: { input: { type: 'string' }, 'private-key': { type: 'string' }, report: { type: 'string' } } })
+    const input = resolve(required(values.input, 'input'))
+    const key = resolve(required(values['private-key'], 'private-key'))
+    const output = resolve(required(values.report, 'report'))
+    if (output === input || output === key) throw new Error('Choose a signed audit output separate from its inputs.')
+    const payload: unknown = JSON.parse(await readText(input, configLimit))
+    const signed = signCalibrationAudit(payload, createPrivateKey(await readText(key, 128 * 1024)))
+    await saveOutput(output, JSON.stringify(signed, null, 2) + '\n')
+    console.log(JSON.stringify({ output, auditHash: hashJson(signed) }))
     return
   }
   if (command === 'mcp') {

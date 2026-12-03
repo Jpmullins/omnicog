@@ -16,7 +16,8 @@ const count = z.number().int().nonnegative()
 const file = z.strictObject({ bytes: count, sha256: digest })
 const manifestSchema = z.strictObject({
   version: z.literal(1),
-  ledger: file.extend({ runs: count, events: count, jobs: count, journalHeads: digest }),
+  ledger: file.extend({ runs: count, events: count, jobs: count, journalHeads: digest,
+    calibration: z.strictObject({ audits: count, sha256: digest }).optional() }),
   memory: file.extend({ organizations: count, events: count, claims: count, sources: count, auditHeads: digest }).optional(),
 })
 type Manifest = z.infer<typeof manifestSchema>
