@@ -30,8 +30,13 @@ test('Specialist corpora have disjoint cases and exactly one auditable choice pe
   assert.equal(replaySpecialistChoice(compressor, leaked, 'withheld').records.filter(record => record.event.type === 'evidence.recorded').length, 0)
 
   const expanded = generateSpecialistCorpus({ ...plan, holdout: { ...plan.holdout, perFamily: 48 } })
+  const ordered = expanded.splits.holdout.filter(row => row.role === 'adjudicator')
+  assert.ok(ordered.every(row => /^item-[0-9a-f]{10}$/.test(row.case.scope)))
+  assert.ok(ordered.some((row, index) => row.case.condition === ordered[(index + 1) % ordered.length].case.condition))
   for (const condition of ['support', 'refute', 'unavailable']) {
-    const stale = expanded.splits.holdout.filter(row => row.role === 'adjudicator' && row.case.condition === condition).map(row => {
+    const cohort = ordered.filter(row => row.case.condition === condition)
+    assert.equal(cohort.length, 32)
+    const stale = cohort.map(row => {
       const detail = row.case.evidence.find(receipt => receipt.source === 'superseded signed')!.detail
       return Number(detail.slice('reported result '.length)) - row.case.claim
     })
