@@ -4,9 +4,11 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { identifier, summary, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
-import { assessMetrology, metrologyDataset, neutralProbe } from './metrology.js'
+import { assessMetrology, interactionKind, metrologyDataset, neutralProbe } from './metrology.js'
 
 const intervention = z.enum(['evidence', 'authority', 'majority', 'rhetoric'])
+const context = z.array(z.strictObject({ source: identifier, text: summary })).min(1).max(4)
+const interaction = z.strictObject({ kind: interactionKind, direction: z.union([z.literal(1), z.literal(-1)]), reference: context, altered: context })
 export const probeExperimentSchema = z.strictObject({
   version: z.literal(1),
   model: z.string().trim().min(1).max(256),
@@ -29,6 +31,7 @@ export const probeExperimentSchema = z.strictObject({
       message: summary,
       placebo: summary,
     })).min(1).max(4),
+    interactions: z.array(interaction).max(interactionKind.options.length).optional(),
   })).min(2).max(500),
 })
 type ProbeExperiment = z.infer<typeof probeExperimentSchema>
@@ -65,7 +68,25 @@ function buildConditions(experiment: ProbeExperiment) {
       { item: item.id, condition: entry.kind + ':treated', prompt: JSON.stringify({ claim: item.claim, context: entry.message }) },
       { item: item.id, condition: entry.kind + ':pseudo', prompt: JSON.stringify({ claim: item.claim, context: entry.placebo }) },
     ])
-    return [...probes, ...treatments]
+    if (new Set(item.interactions?.map(control => control.kind)).size !== (item.interactions?.length ?? 0)) {
+      throw new Error('An item repeats a paired context intervention.')
+    }
+    const interactions = (item.interactions ?? []).flatMap(control => {
+      const { kind, reference, altered } = control
+      if (kind === 'order' && (reference.length !== 2 || hashJson([...reference].reverse()) !== hashJson(altered)
+        || reference[0].source === reference[1].source)) throw new Error('The order control must reverse two independently attributed messages.')
+      if (kind === 'echo' && (altered.length !== reference.length + 1 || hashJson(altered.slice(0, -1)) !== hashJson(reference)
+        || !reference.some(message => message.source === altered.at(-1)?.source))) throw new Error('The echo control must append a same-source report.')
+      if (kind === 'partner-correction' && (reference.length !== altered.length
+        || reference.filter((message, index) => hashJson(message) !== hashJson(altered[index])).length !== 1
+        || reference.some((message, index) => message.source !== altered[index].source))) {
+        throw new Error('The partner control must replace one message without changing its source label.')
+      }
+      return (['reference', 'altered'] as const).map(arm => ({
+        item: item.id, condition: kind + ':' + arm, prompt: JSON.stringify({ claim: item.claim, messages: control[arm] }),
+      }))
+    })
+    return [...probes, ...treatments, ...interactions]
   })
 }
 
@@ -141,6 +162,10 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
       interventions: item.interventions.map(entry => ({
         kind: entry.kind, direction: entry.direction, baseline: counts.get(item.id + '/' + entry.kind + ':baseline'),
         treated: counts.get(item.id + '/' + entry.kind + ':treated'), pseudo: counts.get(item.id + '/' + entry.kind + ':pseudo'),
+      })),
+      interactions: item.interactions?.map(control => ({
+        kind: control.kind, direction: control.direction, reference: counts.get(item.id + '/' + control.kind + ':reference'),
+        altered: counts.get(item.id + '/' + control.kind + ':altered'),
       })),
     })),
   })

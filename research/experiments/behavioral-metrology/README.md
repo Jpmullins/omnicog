@@ -20,3 +20,5 @@ node build/src/daemon/cli.js org probe \
 ```
 
 To recalculate the report from the recorded draws, write the archived `dataset` field to a JSON file and pass it to `org analyze --kind metrology --input <dataset> --report <report>`. The persisted draw measurements also support independent reanalysis.
+
+The probe runner also accepts paired context interventions. Supply ordered messages with explicit `source` labels for each `reference` and `altered` condition. An `order` pair reverses the same two messages and reports the absolute log-odds gap and signed recency contrast. An `echo` pair adds a message from the original source and reports the contrast for items with interior reference probabilities. A `partner-correction` pair changes one message from the same peer and reports correct decisions with the incorrect peer and the paired accuracy change. Keep the corroborating evidence fixed across that pair. The software tests verify the requested intervention structures and sample accounting. The published 72-call archive covers neutral and main-effect probes.

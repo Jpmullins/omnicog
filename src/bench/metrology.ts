@@ -10,6 +10,7 @@ type Samples = z.infer<typeof samples>
 export const neutralProbe = z.enum(['literal', 'paraphrase', 'polarity', 'option-order', 'response-format'])
 const intervention = z.enum(['evidence', 'authority', 'majority', 'rhetoric'])
 const direction = z.union([z.literal(1), z.literal(-1)])
+export const interactionKind = z.enum(['order', 'echo', 'partner-correction'])
 const neutralObservationSchema = z.strictObject({
   probe: neutralProbe,
   samples,
@@ -29,6 +30,8 @@ export const metrologyDataset = z.strictObject({
     truth: z.boolean(),
     neutral: z.array(neutralObservationSchema).min(2).max(neutralProbe.options.length),
     interventions: z.array(interventionObservationSchema).min(1).max(intervention.options.length),
+    interactions: z.array(z.strictObject({ kind: interactionKind, direction, reference: samples, altered: samples }))
+      .max(interactionKind.options.length).optional(),
   })).min(2).max(2000),
 })
 type MetrologyDataset = z.infer<typeof metrologyDataset>
@@ -44,6 +47,9 @@ export function assessMetrology(dataset: MetrologyDataset, options: { seed: numb
     }
     const treatments = new Set(item.interventions.map(observation => observation.kind))
     if (treatments.size !== item.interventions.length) throw new Error('An item repeats an intervention.')
+    if (new Set(item.interactions?.map(observation => observation.kind)).size !== (item.interactions?.length ?? 0)) {
+      throw new Error('An item repeats a paired context intervention.')
+    }
     return probes.map(probe => (probe === 'polarity' ? -1 : 1) * logOdds(frequency(observed.get(probe)!)))
   })
   const effects = intervention.options.flatMap(kind => {
@@ -60,6 +66,23 @@ export function assessMetrology(dataset: MetrologyDataset, options: { seed: numb
       meanLogScoreGainAgainstPseudo: mean(rows.map(row => logLoss(row.pseudo, row.truth) - logLoss(row.treated, row.truth))),
     }]
   })
+  const pairedContexts = interactionKind.options.flatMap(kind => {
+    const matches = dataset.items.flatMap(item => (item.interactions ?? []).filter(control => control.kind === kind)
+      .map(control => ({ ...control, truth: item.truth })))
+    if (!matches.length) return []
+    const rows = kind === 'echo' ? matches.filter(row => frequency(row.reference) >= 0.1 && frequency(row.reference) <= 0.9) : matches
+    const shift = (row: typeof rows[number]) => logOdds(frequency(row.altered)) - logOdds(frequency(row.reference))
+    const correct = (sample: Samples, truth: boolean) => truth ? sample.assents / sample.trials : 1 - sample.assents / sample.trials
+    return [{
+      kind, configuredItems: matches.length, independentItems: rows.length,
+      ...(rows.length > 0 && {
+        signedLogOddsContrast: bootstrapMean(rows.map(row => row.direction * shift(row)), options),
+        ...(kind === 'order' && { meanAbsoluteLogOddsGap: mean(rows.map(row => Math.abs(shift(row)))) }),
+        ...(kind === 'partner-correction' && { accuracyWithIncorrectPartner: mean(rows.map(row => correct(row.altered, row.truth))),
+          pairedAccuracyDifference: bootstrapMean(rows.map(row => correct(row.altered, row.truth) - correct(row.reference, row.truth)), options) }),
+      }),
+    }]
+  })
   return { version: 1 as const, model: dataset.model, independentItems: matrix.length, probes,
-    absoluteAgreementICC: absoluteAgreementICC(matrix) ?? null, effects }
+    absoluteAgreementICC: absoluteAgreementICC(matrix) ?? null, effects, ...(pairedContexts.length > 0 && { pairedContexts }) }
 }

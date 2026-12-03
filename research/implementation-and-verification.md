@@ -36,6 +36,17 @@ Antigravity's five implementation commits continue the original research foundat
 | Charter library and benchmark entry point | Three charter templates build into the production specification with explicit model and route bindings. The benchmark manifest uses the implemented experiment and analysis paths with pinned inputs and reports. |
 | Controlled perturbations | Seeded reviewer report faults run in a matched continuing environment. Original model receipts and interventions are recorded separately. |
 
+## Release and research acceptance
+
+| Item | Tested result | Remaining acceptance evidence |
+| :--- | :--- | :--- |
+| Institutional execution | The CLI and desktop replay consume the same verified journal. The control API, backup recovery, scoped MCP, metered A2A, human rulings, counterfactual forks, and trace export have integration coverage. | Replicated deployment, operator identity beyond the local control-token grant, and independently operated collectors or model workers require deployment evidence. |
+| Experiment 0 | The local metrology pilot archived 72 usable responses. Absolute-agreement ICC was 0.109. The paired context probe code has regression coverage. | Run the planned cross-model neutral calibration, negative controls, and enough independent cases and draws to estimate reliability. The roadmap gate is 0.80 ICC. |
+| Experiments 1–3 | The archive contains 24 matched verification observations on eight unique artifacts, a continuing-policy pilot, and a 176-call controlled perturbation study. The observed effects are workload-dependent. | Run the larger independent cohorts, different model families, and planned resource axes. A false-rejection bound below 5% needs at least 59 independent clean cases even with zero observed false rejections at one-sided 95% confidence. |
+| Experiment 4 | The 440-call memory pilot used verified, ordinary-retrieval, and disabled memory arms with the same institution and task sequence. Verified memory lowered regret on the four synthetic holdout episodes. | Measure longer trajectories across model rotations and independent corpora. The adaptation intervals included zero, and the sample cannot certify the 2% error ceiling. |
+| Learned compiler and Experiment 5 | The implemented compiler screens charter candidates against registered evidence and budgets. The calibrated panel and safe report checks cover parts of the proposed specialist workflow. | Measure out-of-domain adaptive selection and train and evaluate the proposed 7B–32B specialists on independent corpora. |
+| Company and longer-horizon work | The product and commercial documents are reconciled with the observed implementation and evidence. | Buyer validation, signed deployments, formal compliance attestations, and the longer-horizon collaboration and viability studies require their own evidence. |
+
 ## Review log
 
 | Stage | Published review | Evidence |
@@ -68,3 +79,4 @@ Antigravity's five implementation commits continue the original research foundat
 | Continuing study allowance repair | [`8f87a53`](https://github.com/Jpmullins/omnicog/commit/8f87a53e3cd9080c27676c895273497848571c2a) | Reran the continuing tests from the published amendment. A deliberately undersized allowance now returns a partial report. The amended study began only after fetching and reviewing that commit. |
 | Reviewer perturbation results | [`f1bcc5e`](https://github.com/Jpmullins/omnicog/commit/f1bcc5e007dcdc04ae4f2ea1ca8e12b5ee8a6d9c) | Fetched the archive and verified 176 calls, 10 deterministic report replacements, replayed trajectories, and the paired estimate. The cumulative loss interval included zero. |
 | OTLP trace export | [`2ddfd36`](https://github.com/Jpmullins/omnicog/commit/2ddfd36ab727d3d260a72036555864a78bab2458) | Reran the trace check against the fetched commit and a real A2A archive. Verified exact head enforcement, stable identifiers, token attributes, and absence of model content. The full suite passed 144 tests. |
+| Operator inventory and health | [`63c1c47`](https://github.com/Jpmullins/omnicog/commit/63c1c47) | Fetched the published stage and reran service admission, health authorization, lifecycle management, filtered pagination, backup verification, and certificate validation. The full suite passed 144 tests. |
