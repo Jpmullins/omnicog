@@ -7,6 +7,7 @@ import { checkInput } from '../runtime/org-checks.js'
 import { OrgLedger } from '../runtime/org-ledger.js'
 import { connectMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
 import { runOrganization } from '../runtime/org-runner.js'
+import { runShadowBaseline } from './shadow-baseline.js'
 import { compareVerification, verificationDataset } from './verification.js'
 
 const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
@@ -22,6 +23,7 @@ export const comparisonPlanSchema = z.strictObject({
     id: identifier,
     reviewers: z.number().int().min(1).max(9),
     sharedVerification: z.boolean(),
+    bestOf: z.number().int().min(2).max(9).optional(),
   })).min(1).max(12),
   cases: z.array(z.strictObject({
     id: identifier,
@@ -57,7 +59,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
   })
   const required = { ...zeroUsage }
   const sharedBudget = { ...zeroUsage }
-  add(sharedBudget, institutionLimit, Math.max(...plan.scenarios.map(scenario => scenario.reviewers)) + 1)
+  add(sharedBudget, institutionLimit, Math.max(...plan.scenarios.map(scenario => Math.max(scenario.reviewers, scenario.bestOf ?? 0))) + 1)
   const scenarios = plan.scenarios.map(scenario => {
     const slots = scenario.reviewers + 1
     const budget = { ...sharedBudget, toolCalls: scenario.sharedVerification ? 1 : 0 }
@@ -67,13 +69,16 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
     const reserved = { ...zeroUsage, toolCalls: budget.toolCalls }
     add(reserved, connectMeteredRoute(splitRoute, plan.model, credentials)(system, '{}').limit, slots)
     if (exceeds(reserved, budget)) throw new Error('The split reviewer budget exceeds the common ceiling.')
-    const baselineRoute = orgRouteSchema.parse({
-      ...plan.route, maxInputTokens: budget.inputTokens, maxOutputTokens: budget.outputTokens,
-    })
+    const baselineSlots = (scenario.bestOf ?? 0) + 1
+    const baselineRoute = orgRouteSchema.parse({ ...plan.route,
+      maxInputTokens: Math.floor(budget.inputTokens / baselineSlots), maxOutputTokens: Math.floor(budget.outputTokens / baselineSlots) })
     const baseline = connectMeteredRoute(baselineRoute, plan.model, credentials)
     const expected = baseline(system, '{}').limit
     add(required, reserved, cases.length)
-    add(required, { ...expected, toolCalls: budget.toolCalls }, cases.length)
+    const shadowLimit = { ...zeroUsage, toolCalls: budget.toolCalls }
+    add(shadowLimit, expected, baselineSlots)
+    if (exceeds(shadowLimit, budget)) throw new Error('The shadow baseline exceeds the common ceiling.')
+    add(required, shadowLimit, cases.length)
     const roles = [
       { id: 'author', name: 'Technical analyst', kind: 'author', instruction: 'Recompute the claimed total from the CSV artifact and cite available evidence.' },
       ...Array.from({ length: scenario.reviewers }, (_, index) => ({
@@ -117,6 +122,13 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
             elapsedMs: Math.round(performance.now() - time), records: ledger.records(run, result.head.hash) }
         }
         const baseline = async () => {
+          if (scenario.bestOf) {
+            const result = await runShadowBaseline(scenario.baseline, { objective: item.objective, artifactText: item.csv, evidence: receipts },
+              scenario.bestOf, signal)
+            add(used, result.usage)
+            breached ||= result.breached
+            return result
+          }
           const request = scenario.baseline(system, JSON.stringify({ objective: item.objective, artifactText: item.csv, evidence: receipts }))
           const time = performance.now()
           let verdict: 'approved' | 'rejected' | 'inconclusive' = 'inconclusive'
@@ -167,7 +179,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       }
       const complete = !signal.aborted && !breached && trials.length === cases.length
       const dataset = complete ? verificationDataset.parse({
-        version: 1, baseline: 'Extended single agent', institution: scenario.spec.name,
+        version: 1, baseline: scenario.bestOf ? 'Best of ' + scenario.bestOf + ' with verifier' : 'Extended single agent', institution: scenario.spec.name,
         toolProfileHash: hashJson({ sharedVerification: scenario.sharedVerification, check: 'csv-integer-total/1' }),
         budget: scenario.budget, rows: trials.map(row => ({
           id: row.id, truth: row.truth, artifactHash: row.artifactHash,

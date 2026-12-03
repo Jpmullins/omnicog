@@ -52,4 +52,15 @@ test('The paired comparison runs measured baselines with the same input and tool
     assert.deepEqual(report.report, compareVerification(report.dataset!, { ...plan, maxFalseRejection: 0.05 }))
     assert.equal(report.report?.falseRejectionGate.met, false)
   }
+  reads.length = 0
+  const shadow = await runComparison({ ...plan, scenarios: [{ ...plan.scenarios[1], bestOf: 2 }] }, {}, signal)
+  assert.equal(shadow.complete, true)
+  assert.equal(shadow.used.inferenceCalls, 12)
+  assert.equal(shadow.used.toolCalls, 4)
+  assert.equal(shadow.reports[0].dataset?.baseline, 'Best of 2 with verifier')
+  for (const row of shadow.reports[0].trials) {
+    assert.ok('candidates' in row.baseline && row.baseline.candidates.length === 2 && row.baseline.selection)
+    assert.equal(row.baseline.verdict, row.institution.verdict)
+    assert.equal(row.baseline.usage.inferenceCalls, 3)
+  }
 })
