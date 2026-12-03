@@ -3,6 +3,7 @@ import { link, open, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
+import { comparisonPlanSchema, runComparison } from '../bench/comparison-runner.js'
 import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
 import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
 import { compareVerification, verificationDataset } from '../bench/verification.js'
@@ -83,11 +84,12 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org verify --archive events.jsonl [--head sha256]',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
+      'omnicog org compare --input comparison-plan.json --report comparison-run.json',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
     ].join('\n'))
     return
   }
-  if (command === 'analyze' || command === 'probe') {
+  if (command === 'analyze' || command === 'probe' || command === 'compare') {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
@@ -96,15 +98,18 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const output = resolve(required(values.report, 'report'))
     if (input === output) throw new Error('Choose a report path different from the input.')
     const data: unknown = JSON.parse(await readText(input, configLimit))
-    if (command === 'probe') {
+    if (command === 'probe' || command === 'compare') {
       const controller = new AbortController()
       const interrupt = () => controller.abort()
       process.on('SIGINT', interrupt)
       process.on('SIGTERM', interrupt)
       try {
-        const result = await runProbeExperiment(probeExperimentSchema.parse(data), process.env, controller.signal)
+        const result = command === 'probe'
+          ? await runProbeExperiment(probeExperimentSchema.parse(data), process.env, controller.signal)
+          : await runComparison(comparisonPlanSchema.parse(data), process.env, controller.signal)
         await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
-        console.log(JSON.stringify({ output, expected: result.expected, usable: result.usable, complete: result.complete }))
+        console.log(JSON.stringify({ output, complete: result.complete, ...('usable' in result
+          ? { expected: result.expected, usable: result.usable } : { comparisons: result.reports.length }) }))
         if (!result.complete) process.exitCode = controller.signal.aborted ? 130 : 2
       } finally {
         process.off('SIGINT', interrupt)

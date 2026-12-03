@@ -16,6 +16,7 @@ Single-source-of-truth workspace on branch `cie-research` for the scientific fou
 ## Source Brief, Engineering Audit & Review Records
 - [Suite implementation and verification](./implementation-and-verification.md) records the delivery stages, acceptance checks, and published reviews.
 - [Behavioral metrology pilot](./experiments/behavioral-metrology/README.md) records the first Experiment 0 run.
+- [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [brief.md](./brief.md) — Founding brief (§§1–12 verbatim; §§13–36 structured summary of full prompt).
 - [experiments/omnicog-testbed-gap-analysis.md](./experiments/omnicog-testbed-gap-analysis.md) — Line-verified audit of `src/` vs. $S = (A, G, P, E, B, M)$ and complete 18-item §19 infrastructure checklist.

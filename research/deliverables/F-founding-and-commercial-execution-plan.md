@@ -32,14 +32,14 @@ This plan provides step-by-step operational guidance for a **first-time venture 
 - **Entity:** Delaware C-Corp.
 - **Founder Splits (Illustrative):** 2 cofounders: ~55%–60% / 40%–45% (avoid deadlocked 50/50 without explicit board/tie-break governance); 3 cofounders: ~45% / 30% / 25%.
 - **Vesting & Tax Hygiene:** All founders take **4-year vesting with a 1-year cliff** (double-trigger acceleration on acquisition). File an **IRS Section 83(b) election within 30 calendar days** of restricted stock issuance (strict statutory deadline). Obtain a formal **409A valuation** before issuing any employee stock options.
-- **Updated QSBS / Section 1202 Law (OBBBA, enacted July 4, 2025):** Stock issued after July 4, 2025 in a qualifying Delaware C-Corp qualifies for updated QSBS rules: **$15M federal capital-gains exclusion cap** (inflation-indexed after 2026, up from $10M), **$75M aggregate gross assets limit** (up from $50M), and **tiered holding periods** (50% exclusion at 3 years, 75% at 4 years, 100% at 5+ years; note a 28% statutory rate applies to the non-excluded portion on partial 3–4 year exits—confirm details with qualified tax counsel).
+- **QSBS planning.** [26 U.S.C. § 1202](https://uscode.house.gov/us/usc/t26/s1202/) specifies eligibility and tiered exclusion percentages for qualifying stock acquired after July 4, 2025. The per-issuer limitation takes the greater of the applicable dollar limit and ten times eligible adjusted basis. The statutory dollar amount starts at $15M for eligible stock under the new rules, with inflation adjustments for tax years after 2026. Confirm acquisition, issuance, asset, active-business, and tax treatment with qualified counsel.
 - **Board Governance:** At Pre-Seed (SAFE), retain founder board control; at Seed (priced equity), target a balanced 3-seat board (2 founders + 1 lead VC).
 
 ---
 
 ## 3. Realistic Capitalization Paths & 2026 Compensation Budgets
 
-**Audit Correction:** v1 understated 2026 US AI engineering/research loaded compensation by $400k–$700k and crammed three Series A workstreams into a single 18-month Seed. Below are **two capital-realistic paths** with verified 2026 US deep-tech compensation (22%–25% employer burden).
+The two capitalization paths are planning cases. Loaded compensation estimates use a 22%–25% employer burden. Validate those assumptions using recruiting quotes, cloud invoices, and actual deployment estimates.
 
 ### Path 1 (Recommended): Staged Pre-Seed ($2.25M, 12 Mo) $\to$ Seed ($10M, 18–24 Mo)
 Solves the solo-academic valuation discount and eliminates the circularity of needing Seed-funded empirical proof before closing Seed.
@@ -54,11 +54,11 @@ Solves the solo-academic valuation discount and eliminates the circularity of ne
 | Founding Research Scientist (Stats / Epistemology / MARL) | \$330k | ~\$270k base + 22% burden |
 | Founding ML / Systems Engineer | \$295k | ~\$240k base + 23% burden |
 | **Personnel Subtotal (4 FTEs)** | **\$1.065M** | Realistic Tier-1 2026 founding comp |
-| **Compute & Multi-Provider API Sweeps (Phase 0 + Phase 1)** | **\$240k** | Fractional-factorial API sweeps + local/cloud vLLM GPUs (note: cloud GPU credits do *not* cover OpenAI/Anthropic API spend) |
+| **Compute & Multi-Provider API Sweeps (Phase 0 + Phase 1)** | **\$240k** | Reserve for the confirmed comparison matrix. Re-estimate after measuring per-task costs and before large API sweeps. |
 | **Legal, Clean-Room IP, Formation, MSA/DPA** | **\$60k** | Defer speculative utility patents until post-PMF |
 | **Ops, Cloud Infra, Travel, Conferences (30 Discovery Calls)** | **\$185k** | Lean remote/hybrid ops |
 | **Runway Buffer (~31%)** | **\$700k** | ~4–5 months extra runway to raise Seed from strength |
-| **TOTAL PRE-SEED** | **\$2.25M** | **Scope ruthlessly locked to:** Phase 0–1 (`Exp 0–3`), 1–2 papers, 30 discovery interviews, Suite v0.5 MVP with 2 paid design partners. *Zero SOC 2 Type II, zero 70B post-training, zero `ORG-COMP` in Pre-Seed.* |
+| **TOTAL PRE-SEED** | **\$2.25M** | One instrument-validation effort, one preregistered flagship comparison, one paper target, scoped discovery, and a pilot offer. |
 
 #### Stage B — Seed ($8M–$12M Priced Round at $35M–$50M Post-Money; Months 12–30)
 Triggered upon passing the **Month 12 Hard Gate** (verified $\Delta_{\text{org}}(B) > 0$ surviving generational upgrades + 2 paid design partners on the flagship workload):
@@ -79,8 +79,8 @@ If you insist on raising $6M directly without a Pre-Seed:
 ### Target Investor Profile
 - **Pre-Seed / Seed Targets:** Deep-tech and AI-infrastructure specialist funds comfortable backing rigorous researcher-founders building category-defining systems (e.g., Amplify, Radical Ventures, Lux Capital, Felicis, AIX Ventures, Conviction, Foundation Capital, DCVC, Greylock/Benchmark/Sequoia infra partners once CTO + proof are locked).
 - **Pitch Narrative (Capability-First, Evidence-Backed):**
-  1. *The Scaling Wall:* Single models hit context/horizon ceilings; naive multi-agent frameworks burn 15× tokens and amplify errors 4.4×–17.2× (Kim et al. 2026; Choi et al. 2025; Cemri et al. 2025).
-  2. *The Breakthrough:* Mechanically regimented institutional physics + empirical error-decorrelation + persistent verified memory convert multi-agent scaling from destructive amplification into compounding Pareto advantage ($\Delta_{\text{org}}(B) > 0$).
+  1. *The Scaling Wall:* Agent outcomes vary by task structure, and coordination adds measurable execution work. The first comparison asks whether independent, evidence-backed review reduces wrong decisions under a common budget.
+  2. *The Breakthrough:* Our hypothesis is that enforceable review rules and persistent verified evidence can produce a durable measured advantage ($\Delta_{\text{org}}(B) > 0$).
   3. *The Product & Moat:* A ground-up **Collective Intelligence Suite** launching on one validated high-value persistent workload (R&D synthesis, complex systems engineering, or continuous strategic/risk intelligence), compounding via VPC-local organizational memory lock-in and proprietary synthetic-simulator specialist models.
 
 ### Customer Discovery Protocol (30 Interviews — 10 Per Flagship Workload)
@@ -91,9 +91,9 @@ Before freezing Suite v1.0 specs, conduct 30 non-pitching discovery interviews a
 4. *"What deployment and compliance gates (VPC, air-gap, ZDR, SOC 2, ISO 42001) are non-negotiable for procurement?"*
 
 ### Pricing, Unit Economics & ZDR-Clean Data Flywheel
-- **Design Partnerships (Months 6–12):** Scoped 90-day paid pilots (**\$40k–\$75k**) tied to explicit capability/throughput KPIs, converting to **\$150k–\$500k/yr** enterprise platform subscriptions.
+- **Design Partnerships (Months 6–12):** Scoped 90-day paid pilots (**\$40k–\$75k**) tied to explicit capability/throughput KPIs, with a proposed conversion range of **\$150k–\$500k/yr**. Record willingness to pay and conversion evidence separately.
 - **Commercial Pricing:** Annual platform license (Persistent Org Control Plane, Coordination Kernel, VPC-local `M_inst` & calibration, Command Observatory, Enterprise governance) + transparent organizational compute/workload tier (BYO-Key / customer Bedrock-Vertex-Azure-vLLM endpoints so inference bills stay on the customer's cloud commit).
-- **Realistic Gross Margins:** **60%–70%** in Year 1–2 (accounting for VPC deployment and Forward-Deployed Engineer onboarding support), scaling to **75%–85%** as deployment packaging standardizes.
+- **Gross-margin assumptions:** Track compute, integration time, support, and customer-specific deployment costs per pilot. Replace the early forecast with observed margins once there are representative deployments.
 - **ZDR-Clean Moat (No Customer Trace Egress):** Customer-specific error-correlation calibration ($\hat{\rho}_{ij}$), persistent institutional memory ($M_{\text{inst}}$), and lightweight routing/LoRA adapters run and stay **100% inside the customer's VPC** (building massive switching-cost lock-in). Base Specialist Falsifier/Adjudicator models and `ORG-COMP` priors are trained on **proprietary synthetic adversarial multi-agent simulators and public scientific/code/regulatory corpora**.
 
 ---

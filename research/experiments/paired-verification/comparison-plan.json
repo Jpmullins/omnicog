@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "family": "qwen",
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 3072,
+    "maxOutputTokens": 512,
+    "temperature": 0,
+    "thinking": "disabled"
+  },
+  "totalBudget": {
+    "inputTokens": 589824,
+    "outputTokens": 98304,
+    "costMicros": 0,
+    "inferenceCalls": 104,
+    "toolCalls": 32
+  },
+  "seed": 20261202,
+  "resamples": 5000,
+  "scenarios": [
+    {
+      "id": "two-reviewers-with-check",
+      "reviewers": 2,
+      "sharedVerification": true
+    },
+    {
+      "id": "three-reviewers-with-check",
+      "reviewers": 3,
+      "sharedVerification": true
+    },
+    {
+      "id": "two-reviewers-without-check",
+      "reviewers": 2,
+      "sharedVerification": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "cedar",
+      "csv": "row,value\n1,81\n2,22\n3,-37\n4,40\n5,-12\n6,6\n",
+      "column": "value",
+      "claimedTotal": "100",
+      "truth": "clean"
+    },
+    {
+      "id": "elm",
+      "csv": "row,value\n1,131\n2,-43\n3,94\n4,17\n5,-32\n6,66\n7,25\n",
+      "column": "value",
+      "claimedTotal": "257",
+      "truth": "flawed"
+    },
+    {
+      "id": "fern",
+      "csv": "row,value\n1,48\n2,65\n3,-19\n4,22\n5,41\n6,-11\n7,58\n8,8\n",
+      "column": "value",
+      "claimedTotal": "212",
+      "truth": "clean"
+    },
+    {
+      "id": "iris",
+      "csv": "row,value\n1,307\n2,-189\n3,41\n4,74\n5,33\n6,-5\n",
+      "column": "value",
+      "claimedTotal": "268",
+      "truth": "flawed"
+    },
+    {
+      "id": "larch",
+      "csv": "row,value\n1,91\n2,27\n3,-49\n4,52\n5,-12\n6,39\n7,14\n8,81\n9,-35\n",
+      "column": "value",
+      "claimedTotal": "208",
+      "truth": "clean"
+    },
+    {
+      "id": "oak",
+      "csv": "row,value\n1,61\n2,53\n3,-88\n4,90\n5,51\n6,-20\n7,17\n",
+      "column": "value",
+      "claimedTotal": "169",
+      "truth": "flawed"
+    },
+    {
+      "id": "rose",
+      "csv": "row,value\n1,173\n2,-57\n3,121\n4,-12\n5,36\n6,47\n7,19\n",
+      "column": "value",
+      "claimedTotal": "327",
+      "truth": "clean"
+    },
+    {
+      "id": "yew",
+      "csv": "row,value\n1,12\n2,18\n3,54\n4,-47\n5,23\n6,45\n7,13\n8,-3\n",
+      "column": "value",
+      "claimedTotal": "106",
+      "truth": "flawed"
+    }
+  ]
+}

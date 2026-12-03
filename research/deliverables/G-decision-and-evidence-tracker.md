@@ -55,6 +55,8 @@ The [CSV reproduction execution check](../experiments/csv-reproduction/README.md
 
 The [Experiment 0 pilot](../experiments/behavioral-metrology/README.md) captured 72 usable model responses across six items. Neutral-probe ICC was 0.109. The paired evidence contrast was 0.805 logits with a pilot interval spanning zero. The metrology gate remains open.
 
+The [paired verification comparison](../experiments/paired-verification/README.md) recorded 24 pairs across three conditions with one local model family. The shared-check arms tied on false approvals. The institutional arms had extra false rejections, and the two check-free reviewers had higher false approvals. These are small synthetic cohorts and the rare-error gate remains open.
+
 ---
 
 ## 5. Commercial Assumptions (Unvalidated — To Be Tested in 30 Discovery Interviews)

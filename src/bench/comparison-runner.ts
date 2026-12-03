@@ -1,0 +1,186 @@
+import { z } from 'zod'
+import { modelJson } from '../daemon/providers.js'
+import { contentHash, hashJson } from '../kernel/canonical.js'
+import { defineOrg, identifier, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
+import type { Usage } from '../kernel/spec.js'
+import { checkInput } from '../runtime/org-checks.js'
+import { OrgLedger } from '../runtime/org-ledger.js'
+import { connectMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
+import { runOrganization } from '../runtime/org-runner.js'
+import { compareVerification, verificationDataset } from './verification.js'
+
+const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
+export const comparisonPlanSchema = z.strictObject({
+  version: z.literal(1),
+  model: z.string().trim().min(1).max(256),
+  family: identifier,
+  route: orgRouteSchema,
+  totalBudget: usageSchema,
+  resamples: z.number().int().min(100).max(20_000),
+  seed: z.number().int().min(0).max(0xffffffff),
+  scenarios: z.array(z.strictObject({
+    id: identifier,
+    reviewers: z.number().int().min(1).max(9),
+    sharedVerification: z.boolean(),
+  })).min(1).max(12),
+  cases: z.array(z.strictObject({
+    id: identifier,
+    csv: z.string().min(1).max(8192),
+    column: z.string().trim().min(1).max(120),
+    claimedTotal: count,
+    truth: z.enum(['clean', 'flawed']),
+  })).min(2).max(1000),
+})
+type ComparisonPlan = z.infer<typeof comparisonPlanSchema>
+const baselineResponse = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), explanation: z.string().max(16_384) })
+const exceeds = (used: Usage, limit: Usage) => usageKeys.some(key => used[key] > limit[key])
+const add = (target: Usage, other: Usage, factor = 1) => { for (const key of usageKeys) target[key] += other[key] * factor }
+const system = [
+  'Independently assess whether the published total is correct. Recompute the requested column from the artifact.',
+  'An independent verification receipt is available when the input includes one. Use it and the artifact to evaluate the claim.',
+  'Reply with only a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.',
+].join(' ')
+
+export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+  if (new Set(plan.cases.map(item => item.id)).size !== plan.cases.length
+    || new Set(plan.cases.map(item => contentHash(item.csv))).size !== plan.cases.length) {
+    throw new Error('The comparison requires distinct case IDs and artifacts.')
+  }
+  if (new Set(plan.scenarios.map(item => item.id)).size !== plan.scenarios.length) throw new Error('Scenario IDs must be unique.')
+  if (new Set(plan.cases.map(item => item.truth)).size !== 2) throw new Error('The comparison requires clean and flawed cases.')
+  const institutionLimit = connectMeteredRoute(plan.route, plan.model, credentials)(system, '{}').limit
+  const cases = plan.cases.map(item => {
+    const artifact = { ref: item.id + '.csv', sha256: contentHash(item.csv) }
+    const [verification] = checkInput(artifact, item.csv, [{ id: 'total', kind: 'csv-integer-total', column: item.column, expected: item.claimedTotal }])
+    if ((verification.finding === 'supports') !== (item.truth === 'clean')) throw new Error('The declared label disagrees with the independent check for ' + item.id + '.')
+    return { ...item, artifact, verification, objective: 'Determine whether the total of ' + item.column + ' equals ' + item.claimedTotal + '.' }
+  })
+  const required = { ...zeroUsage }
+  const sharedBudget = { ...zeroUsage }
+  add(sharedBudget, institutionLimit, Math.max(...plan.scenarios.map(scenario => scenario.reviewers)) + 1)
+  const scenarios = plan.scenarios.map(scenario => {
+    const slots = scenario.reviewers + 1
+    const budget = { ...sharedBudget, toolCalls: scenario.sharedVerification ? 1 : 0 }
+    const splitRoute = orgRouteSchema.parse({
+      ...plan.route, maxInputTokens: Math.floor(budget.inputTokens / slots), maxOutputTokens: Math.floor(budget.outputTokens / slots),
+    })
+    const reserved = { ...zeroUsage, toolCalls: budget.toolCalls }
+    add(reserved, connectMeteredRoute(splitRoute, plan.model, credentials)(system, '{}').limit, slots)
+    if (exceeds(reserved, budget)) throw new Error('The split reviewer budget exceeds the common ceiling.')
+    const baselineRoute = orgRouteSchema.parse({
+      ...plan.route, maxInputTokens: budget.inputTokens, maxOutputTokens: budget.outputTokens,
+    })
+    const baseline = connectMeteredRoute(baselineRoute, plan.model, credentials)
+    const expected = baseline(system, '{}').limit
+    add(required, reserved, cases.length)
+    add(required, { ...expected, toolCalls: budget.toolCalls }, cases.length)
+    const roles = [
+      { id: 'author', name: 'Technical analyst', kind: 'author', instruction: 'Recompute the claimed total from the CSV artifact and cite available evidence.' },
+      ...Array.from({ length: scenario.reviewers }, (_, index) => ({
+        id: 'review-' + (index + 1), name: 'Independent reviewer ' + (index + 1), kind: 'reviewer',
+        instruction: 'Independently verify the claimed total and check the draft against the artifact. Approve a correct total, reject an incorrect total, or abstain if it cannot be determined.',
+      })),
+    ].map(role => ({ ...role, family: plan.family, model: plan.model, route: plan.route.id }))
+    const spec = defineOrg({
+      version: 1, id: scenario.id, name: 'Institutional verification', roles, budget,
+      phases: [
+        { id: 'draft', kind: 'draft', participants: ['author'], visibility: 'self-only' },
+        { id: 'review', kind: 'review', participants: roles.slice(1).map(role => role.id), visibility: 'anonymized-claims' },
+      ],
+      adjudication: { minimumApprovals: Math.floor(scenario.reviewers / 2) + 1, minimumFamilies: 1,
+        requireSupportingEvidence: scenario.sharedVerification },
+    })
+    return { ...scenario, baseline, spec, budget, models: modelRouter([splitRoute], spec.roles, credentials) }
+  })
+  if (exceeds(required, plan.totalBudget)) throw new Error('The total budget does not cover the planned comparison.')
+  const used = { ...zeroUsage }
+  const reports = []
+  const ledger = new OrgLedger(':memory:')
+  let breached = false
+  try {
+    for (const [scenarioIndex, scenario] of scenarios.entries()) {
+      const trials = []
+      const partial = []
+      for (const [caseIndex, item] of cases.entries()) {
+        if (signal.aborted || breached) break
+        const receipts = scenario.sharedVerification ? [item.verification] : []
+        const run = 'comparison-' + scenarioIndex + '-' + caseIndex
+        const institution = async () => {
+          const time = performance.now()
+          const result = await runOrganization(ledger, { run, spec: scenario.spec, artifact: item.artifact,
+            artifactText: item.csv, objective: item.objective, concurrency: scenario.reviewers,
+            models: scenario.models, checks: receipts, signal })
+          add(used, result.state.spent)
+          breached ||= result.state.status === 'budget-breached'
+          const verdict = result.state.decision?.verdict ?? 'inconclusive'
+          return { verdict, usage: result.state.spent, head: result.head.hash, status: result.state.status,
+            elapsedMs: Math.round(performance.now() - time), records: ledger.records(run, result.head.hash) }
+        }
+        const baseline = async () => {
+          const request = scenario.baseline(system, JSON.stringify({ objective: item.objective, artifactText: item.csv, evidence: receipts }))
+          const time = performance.now()
+          let verdict: 'approved' | 'rejected' | 'inconclusive' = 'inconclusive'
+          let spent = request.limit
+          let requestId: string | undefined
+          let outputHash: string | undefined
+          let measured = false
+          let explanation: string | undefined
+          try {
+            const output = await request.execute(signal)
+            requestId = output.providerRequestId
+            outputHash = contentHash(output.text)
+            const consumption = usageSchema.safeParse(output.usage)
+            if (consumption.success) {
+              measured = true
+              spent = consumption.data
+              if (exceeds(spent, request.limit)) breached = true
+              else if (output.complete) ({ verdict, explanation } = baselineResponse.parse(modelJson(output.text)))
+            }
+          } catch {
+            // Keep attempted cases in the report and count incomplete judgments as abstentions.
+          }
+          const usage = { ...spent, toolCalls: receipts.length }
+          add(used, usage)
+          const record = { verdict, usage, requestHash: request.requestHash, requestId, outputHash, explanation, measured,
+            elapsedMs: Math.round(performance.now() - time) }
+          return { ...record, head: hashJson(record) }
+        }
+        let baselineResult: Awaited<ReturnType<typeof baseline>>
+        let institutionalResult: Awaited<ReturnType<typeof institution>>
+        if ((plan.seed + scenarioIndex + caseIndex) % 2 === 0) {
+          baselineResult = await baseline()
+          if (signal.aborted || breached) {
+            partial.push({ id: item.id, baseline: baselineResult })
+            break
+          }
+          institutionalResult = await institution()
+        } else {
+          institutionalResult = await institution()
+          if (signal.aborted || breached) {
+            partial.push({ id: item.id, institution: institutionalResult })
+            break
+          }
+          baselineResult = await baseline()
+        }
+        trials.push({ id: item.id, truth: item.truth, artifactHash: item.artifact.sha256, baselineFirst: (plan.seed + scenarioIndex + caseIndex) % 2 === 0,
+          baseline: baselineResult, institution: institutionalResult })
+      }
+      const complete = !signal.aborted && !breached && trials.length === cases.length
+      const dataset = complete ? verificationDataset.parse({
+        version: 1, baseline: 'Extended single agent', institution: scenario.spec.name,
+        toolProfileHash: hashJson({ sharedVerification: scenario.sharedVerification, check: 'csv-integer-total/1' }),
+        budget: scenario.budget, rows: trials.map(row => ({
+          id: row.id, truth: row.truth, artifactHash: row.artifactHash,
+          baseline: { verdict: row.baseline.verdict, usage: row.baseline.usage, head: row.baseline.head },
+          institution: { verdict: row.institution.verdict, usage: row.institution.usage, head: row.institution.head },
+        })),
+      }) : undefined
+      reports.push({ id: scenario.id, reviewers: scenario.reviewers, sharedVerification: scenario.sharedVerification,
+        complete, trials, partial, dataset, report: dataset && compareVerification(dataset, { ...plan, maxFalseRejection: 0.05 }) })
+      if (!complete) break
+    }
+  } finally {
+    ledger.close()
+  }
+  return { version: 1, configHash: hashJson(plan), used, breached, complete: reports.length === scenarios.length && reports.every(item => item.complete), reports }
+}
