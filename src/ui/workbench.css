@@ -312,3 +312,33 @@
   .observation-theater .observation-sidebar { inset-inline: 8px; width: auto; }
   .observation-theater.is-board-open .swarm-map-tools { visibility: hidden; }
 }
+.institution-view { display: grid; gap: 16px; max-width: 1160px; margin: 0 auto; width: 100%; min-width: 0; }
+.institution-transport { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 5px 12px; }
+.institution-decision { display: flex; justify-content: space-between; align-items: start; gap: 16px; padding: 21px; }
+.institution-decision h2 { font-size: clamp(18px, 3vw, 28px); font-weight: 800; letter-spacing: -.035em; }
+.institution-decision p { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.institution-verdict { color: var(--ink); background: var(--tint); border-radius: 6px; padding: 7px 10px; font-size: 12px; font-weight: 800; text-transform: capitalize; }
+.institution-verdict.approved { color: var(--green-strong); background: var(--green-soft); }
+.institution-verdict.rejected { color: #7f3124; background: #f9ebe7; }
+.institution-resources { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: 1px; background: var(--border); border-top: 1px solid var(--border); margin: 0; }
+.institution-resources div { padding: 14px 20px; background: var(--surface); min-width: 0; }
+.institution-resources dt, .institution-content dt { color: var(--muted); font-size: 12px; }
+.institution-resources dd { margin: 4px 0 0; font-size: 19px; font-weight: 800; overflow-wrap: anywhere; }
+.institution-resources small { color: var(--muted); font-size: 11px; font-weight: 500; }
+.institution-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
+.institution-content { display: grid; gap: 12px; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
+.institution-phases { list-style: none; margin: 0; padding: 0; display: grid; }
+.institution-phases li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.institution-phases li span { display: grid; gap: 3px; min-width: 0; }
+.institution-content small { color: var(--muted); }
+.institution-receipt { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.institution-receipt:last-child { border-bottom: 0; padding-bottom: 0; }
+.institution-receipt summary, .institution-digests summary { cursor: pointer; }
+.institution-receipt summary small { margin-left: 8px; }
+.institution-receipt p, .institution-receipt code { display: block; margin-top: 7px; }
+.institution-content dl { margin: 8px 0 0; }
+.institution-content dd { margin: 3px 0 9px; }
+.institution-content code { font-family: var(--mono); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+  .institution-decision { flex-wrap: wrap; }
+}

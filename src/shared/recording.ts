@@ -5,6 +5,7 @@ import type { Observation } from './observation.js'
 import { definitionSchema, mcpReceiptSchema, sourceSchema, workflowLimits } from './protocol.js'
 import type { SwarmSource } from './protocol.js'
 import { researchPageSchema } from './research.js'
+import { institutionObservationSchema } from './institution-observation.js'
 
 export const recordingBytes = 32 * 1024 * 1024
 const timestamp = z.number().int().min(-8_640_000_000_000_000).max(8_640_000_000_000_000)
@@ -44,6 +45,7 @@ const recordingSchema = z.object({
     channels: z.array(z.object({ id, name: text })).max(10_000),
     currentChannel: id.optional(), research: research.optional(),
     mcpReceipts: z.array(mcpReceiptSchema).max(workflowLimits.tasks).optional(),
+    institution: institutionObservationSchema.optional(),
     deliverable: z.object({ taskId: id, title: text, text, publishedAt: timestamp }).optional(),
     stats: z.object({ queued: z.number().nonnegative(), workers: z.number().nonnegative(), cost: z.number().optional(), alerts: z.array(text).max(1000).optional() }).optional(),
   }),

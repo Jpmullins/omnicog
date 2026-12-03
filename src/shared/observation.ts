@@ -4,6 +4,8 @@ import { codingRuntimeNames } from './coding.js'
 import type { ResearchRun } from './research.js'
 import { assignmentProvider, assignmentWorkers } from './assignment-models.js'
 import { verifiedDeliverable } from './deliverable.js'
+import { institutionAt } from './institution-observation.js'
+import type { InstitutionObservation } from './institution-observation.js'
 
 export type ObservedState = TaskStatus | 'offline' | 'unknown'
 export type ObservedAgent = {
@@ -46,6 +48,7 @@ export type Observation = {
   currentChannel?: string
   research?: ResearchRun
   mcpReceipts?: McpReceipt[]
+  institution?: InstitutionObservation
   deliverable?: NonNullable<ReturnType<typeof verifiedDeliverable>> & { publishedAt: number }
   stats?: { queued: number; workers: number; cost?: number; alerts?: string[] }
 }
@@ -74,6 +77,13 @@ export function observationBounds(observation: Observation) {
     include(receipt.requestedAt)
     include(receipt.finishedAt)
   }
+  if (observation.institution) {
+    include(observation.institution.startedAt)
+    for (const evidence of observation.institution.evidence) include(evidence.at)
+    for (const entry of observation.institution.dissent) include(entry.at)
+    for (const entry of observation.institution.spending) include(entry.at)
+    include(observation.institution.decision?.at)
+  }
   include(observation.deliverable?.publishedAt)
   return { begin, end }
 }
@@ -87,6 +97,7 @@ export function observationAt(observation: Observation, time: number): Observati
     states: observation.states.filter(event => event.at <= time),
     research: observation.research && researchAt(observation.research, time),
     mcpReceipts: observation.mcpReceipts && mcpReceiptsAt(observation.mcpReceipts, time),
+    institution: observation.institution && institutionAt(observation.institution, time),
     deliverable: observation.deliverable && observation.deliverable.publishedAt <= time ? observation.deliverable : undefined,
     stats: undefined,
   }

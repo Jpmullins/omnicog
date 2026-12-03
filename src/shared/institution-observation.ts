@@ -1,0 +1,61 @@
+import { z } from 'zod'
+
+const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
+const digest = z.string().regex(/^[a-f0-9]{64}$/)
+const id = z.string().min(1).max(96)
+const counts = z.strictObject({
+  inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative(),
+  costMicros: z.number().int().nonnegative(), inferenceCalls: z.number().int().nonnegative(),
+  toolCalls: z.number().int().nonnegative(),
+})
+const artifact = z.strictObject({ ref: z.string().min(1).max(2048), sha256: digest })
+export const institutionObservationSchema = z.strictObject({
+  startedAt: timestamp,
+  journalHead: digest,
+  specHash: digest,
+  artifact,
+  approvalRule: z.strictObject({
+    minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
+  }),
+  phases: z.array(z.strictObject({
+    id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
+    participants: z.number().int().positive(), openedAt: timestamp.optional(), closedAt: timestamp.optional(),
+  })).min(1).max(32),
+  budget: counts,
+  spending: z.array(z.strictObject({ at: timestamp, total: counts })).max(200_000),
+  memory: z.array(z.strictObject({
+    id: digest, subject: id, predicate: z.literal('csv-integer-total'), column: z.string().min(1).max(120), value: z.string().min(1).max(44),
+    artifact, journalHead: digest, sourceHash: digest,
+  })).max(256),
+  evidence: z.array(z.strictObject({
+    id, at: timestamp, kind: z.enum(['document', 'computation', 'test', 'human-review']),
+    finding: z.enum(['supports', 'contradicts', 'inconclusive']),
+    summary: z.string().min(1).max(16_384), sourceHash: digest, independentCheck: z.boolean(),
+  })).max(50_000),
+  dissent: z.array(z.strictObject({
+    sequence: z.number().int().positive(), at: timestamp, reviewer: z.string().min(1).max(160),
+    verdict: z.enum(['reject', 'abstain']), text: z.string().min(1).max(16_384), evidence: z.array(id).max(64),
+  })).max(32_768),
+  decision: z.strictObject({
+    at: timestamp,
+    verdict: z.enum(['approved', 'rejected', 'inconclusive']),
+    reason: z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum']),
+    approvals: z.number().int().nonnegative(), families: z.number().int().nonnegative(), evidence: z.array(id).max(65_536),
+  }).optional(),
+})
+export type InstitutionObservation = z.infer<typeof institutionObservationSchema>
+
+export function institutionAt(observation: InstitutionObservation, time: number): InstitutionObservation {
+  return {
+    ...observation,
+    phases: observation.phases.map(phase => ({ ...phase,
+      openedAt: phase.openedAt !== undefined && phase.openedAt <= time ? phase.openedAt : undefined,
+      closedAt: phase.closedAt !== undefined && phase.closedAt <= time ? phase.closedAt : undefined,
+    })),
+    memory: time >= observation.startedAt ? observation.memory : [],
+    evidence: observation.evidence.filter(item => item.at <= time),
+    dissent: observation.dissent.filter(item => item.at <= time),
+    spending: observation.spending.filter(item => item.at <= time),
+    decision: observation.decision && observation.decision.at <= time ? observation.decision : undefined,
+  }
+}

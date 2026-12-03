@@ -1,0 +1,95 @@
+import { useMemo } from 'react'
+import { Archive, BookOpen, ShieldCheck, Workflow } from 'lucide-react'
+import type { Observation } from '../shared/observation.js'
+import { replayActivity } from '../shared/replay-activity.js'
+import { ReplayTransport } from './ReplayTransport.js'
+import type { ReplayPosition } from './ReplayTransport.js'
+
+const number = new Intl.NumberFormat()
+const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })
+const visibility = { 'self-only': 'Isolated', 'anonymized-claims': 'Anonymized prior claims', 'evidence-only': 'Evidence only' }
+const decisionReason = {
+  quorum: 'Approval quorum reached',
+  counterexample: 'Counterexample verified',
+  'no-claim': 'No claim reached review',
+  'insufficient-quorum': 'Approval quorum fell short',
+}
+
+export function Institution({ history, displayed, position }: { history: Observation; displayed: Observation; position: ReplayPosition }) {
+  const activity = useMemo(() => replayActivity(history), [history])
+  const institution = displayed.institution
+  if (!institution) return null
+  const { decision, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
+  const used = institution.spending.at(-1)?.total
+  const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
+  const limit = budget.inputTokens + budget.outputTokens
+  return <div className="institution-view">
+    <div className="institution-transport">
+      <ReplayTransport activity={activity} position={position} live={history.live} showMode />
+    </div>
+    <section className="panel" aria-labelledby="institution-decision">
+      <div className="panel-title"><span id="institution-decision"><ShieldCheck size={16} /> Decision</span></div>
+      <div className="institution-decision">
+        <div>
+          <h2>{decision ? decisionReason[decision.reason] : 'Awaiting a recorded decision'}</h2>
+          {decision && <p>{decision.approvals} {decision.approvals === 1 ? 'approval' : 'approvals'} across {decision.families} {decision.families === 1 ? 'model family' : 'model families'}.</p>}
+          {decision?.evidence.length ? <p>Decision evidence <strong>{decision.evidence.join(', ')}</strong></p> : null}
+        </div>
+        {decision && <span className={'institution-verdict ' + decision.verdict}>{decision.verdict}</span>}
+      </div>
+      <dl className="institution-resources">
+        <div><dt>Tokens used</dt><dd>{number.format(tokens)} <small>of {number.format(limit)}</small></dd></div>
+        <div><dt>Inference calls</dt><dd>{number.format(used?.inferenceCalls ?? 0)} <small>of {number.format(budget.inferenceCalls)}</small></dd></div>
+        <div><dt>Tool calls</dt><dd>{number.format(used?.toolCalls ?? 0)} <small>of {number.format(budget.toolCalls)}</small></dd></div>
+        <div><dt>Metered cost</dt><dd>{currency.format((used?.costMicros ?? 0) / 1_000_000)}</dd></div>
+      </dl>
+    </section>
+    <div className="institution-columns">
+      <section className="panel" aria-labelledby="institution-charter">
+        <div className="panel-title"><span id="institution-charter"><Workflow size={16} /> Charter</span></div>
+        <div className="institution-content">
+          <p>{approvalRule.minimumApprovals} approvals across at least {approvalRule.minimumFamilies} {approvalRule.minimumFamilies === 1 ? 'model family' : 'model families'}.
+            {approvalRule.requireSupportingEvidence ? ' Approval requires a supporting receipt.' : ''}</p>
+          <ol className="institution-phases">
+            {phases.map(phase => <li key={phase.id}>
+              <span><strong>{phase.id}</strong><small>{visibility[phase.visibility]} · {phase.participants} {phase.participants === 1 ? 'participant' : 'participants'}</small></span>
+              <small>{phase.closedAt !== undefined ? 'Closed' : phase.openedAt !== undefined ? 'Open' : 'Pending'}</small>
+            </li>)}
+          </ol>
+          <details className="institution-digests"><summary>Artifact and journal pins</summary>
+            <dl><dt>{artifact.ref}</dt><dd><code>{artifact.sha256}</code></dd>
+              <dt>Charter SHA-256</dt><dd><code>{institution.specHash}</code></dd>
+              <dt>Recording journal head</dt><dd><code>{institution.journalHead}</code></dd></dl>
+          </details>
+        </div>
+      </section>
+      <section className="panel" aria-labelledby="institution-evidence">
+        <div className="panel-title"><span id="institution-evidence"><BookOpen size={16} /> Evidence and dissent</span></div>
+        <div className="institution-content">
+          {!evidence.length && !dissent.length && <p className="muted">No evidence or dissent at this point in the run.</p>}
+          {evidence.map(receipt => <details key={receipt.id} className="institution-receipt">
+            <summary><strong>{receipt.id}</strong><small>{receipt.finding}</small></summary>
+            <p>{receipt.summary}</p>
+            <small>{receipt.independentCheck ? 'Independent check' : receipt.kind}</small>
+            <code>{receipt.sourceHash}</code>
+          </details>)}
+          {dissent.map(item => <details key={item.sequence} className="institution-receipt">
+            <summary><strong>{item.reviewer}</strong><small>{item.verdict === 'reject' ? 'Rejection' : 'Abstention'}</small></summary>
+            <p>{item.text}</p>
+            {item.evidence.length > 0 && <small>Evidence {item.evidence.join(', ')}</small>}
+          </details>)}
+        </div>
+      </section>
+    </div>
+    {memory.length > 0 && <section className="panel" aria-labelledby="institution-memory">
+      <div className="panel-title"><span id="institution-memory"><Archive size={16} /> Inherited evidence</span></div>
+      <div className="institution-content">
+        {memory.map(fact => <details key={fact.id} className="institution-receipt">
+          <summary><strong>{fact.column} total = {fact.value}</strong><small>{fact.artifact.ref}</small></summary>
+          <dl><dt>Source SHA-256</dt><dd><code>{fact.artifact.sha256}</code></dd>
+            <dt>Verifying journal head</dt><dd><code>{fact.journalHead}</code></dd></dl>
+        </details>)}
+      </div>
+    </section>}
+  </div>
+}

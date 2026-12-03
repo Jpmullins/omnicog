@@ -178,8 +178,31 @@ try {
   assert.equal(shared.structuredContent?.id, 'sample')
   const view = await client.readResource({ uri: 'ui://omnicog/swarm.html' })
   assert.ok(view.contents[0]?.text?.includes('<html'))
+  const journal = await readFile(new URL('../research/experiments/verified-memory/followup.jsonl', import.meta.url), 'utf8')
+  await evaluate(`(() => {
+    const input = document.querySelector('input[aria-label="Recording file"]')
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([${JSON.stringify(journal)}], 'followup.jsonl'))
+    input.files = transfer.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  const institution = await waitFor('the institutional journal and completed decision', () => evaluate(`(() => {
+    const panel = document.querySelector('.institution-view')
+    if (!panel?.textContent.includes('Approval quorum reached')) return null
+    return { verdict: panel.querySelector('.institution-verdict')?.textContent, memory: panel.textContent.includes('value total = 42'),
+      receipt: panel.textContent.includes('independent-total') }
+  })()`))
+  assert.deepEqual(institution, { verdict: 'approved', memory: true, receipt: true })
+  const { data: institutionScreenshot } = await cdp('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(evidence, 'institution.png'), Buffer.from(institutionScreenshot, 'base64'))
+  await evaluate(`document.querySelector('.institution-view input[aria-label="Swarm replay time"]').focus()`)
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 })
+  }
+  await waitFor('the pre-decision institution replay position', () =>
+    evaluate(`document.querySelector('.institution-view')?.textContent.includes('Awaiting a recorded decision')`))
   const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
-    mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text) } }
+    institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text) } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')
   console.log(result)
 } finally {

@@ -127,7 +127,7 @@ node build/src/daemon/cli.js org run \
 node build/src/daemon/cli.js org verify --archive /tmp/omnicog-org/csv-total.jsonl
 ```
 
-Use **Open recording** in Omnicog to inspect the exported result, and `org project` to create a new recording from a saved journal. Pass the reported hash as `--head` to verify an archive against a previously captured head. To continue an interrupted run, supply the original input and run ID with `--resume`. Use fresh export paths when the resumed run has new events.
+Use **Open recording** in Omnicog to open the recording or the raw JSONL journal. The **Institution** view follows the replay cursor and shows the charter, review decision, resource usage, evidence, dissent, and inherited facts. Use `org project` to create a shareable recording from a saved journal. Pass the reported hash as `--head` to verify an archive against a previously captured head. To continue an interrupted run, supply the original input and run ID with `--resume`. Use fresh export paths when the resumed run has new events.
 
 OpenAI, Anthropic, Gemini, and compatible routes use the configured price per million tokens to account for the approved budget. Set API credentials through the route's `OMNICOG_CIE_…` environment variable. The journal records request and response digests, provider usage, and the model's submitted claim or assessment. Choose inputs that are authorized for the connected model routes.
 

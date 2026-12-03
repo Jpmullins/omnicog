@@ -32,6 +32,11 @@ export function replayActivity(observation: Observation): ReplayActivity {
   for (const receipt of observation.mcpReceipts ?? []) {
     if (receipt.status === 'captured' && receipt.finishedAt !== undefined) record(receipt.finishedAt, 'evidence')
   }
+  for (const receipt of observation.institution?.evidence ?? []) {
+    record(receipt.at, 'evidence', receipt.finding === 'contradicts')
+  }
+  const decision = observation.institution?.decision
+  if (decision && decision.verdict !== 'approved') record(decision.at, 'states', true)
   if (observation.deliverable) record(observation.deliverable.publishedAt, 'deliverables')
   const stops = buckets.flatMap(bucket => bucket.lastAt === undefined ? [] : [bucket.lastAt])
   return { begin, end, buckets, stops, peak: Math.max(0, ...buckets.map(activityVolume)) }

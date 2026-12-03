@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 const id = z.string().min(1).max(512)
 export const workbenchPage = z.enum(['swarms', 'live', 'templates', 'repositories', 'apps', 'connections'])
-export const swarmView = z.enum(['observe', 'workspaces', 'room', 'graph', 'timeline', 'artifacts', 'sources', 'changes'])
+export const swarmView = z.enum(['observe', 'workspaces', 'room', 'graph', 'timeline', 'artifacts', 'sources', 'changes', 'institution'])
 
 const cursor = z.number().min(-8_640_000_000_000_000).max(8_640_000_000_000_000).nullable()
 const lane = z.string().max(1000)
@@ -37,6 +37,7 @@ export const workbenchCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('status') }),
   z.strictObject({ type: z.literal('location'), location: workbenchLocation }),
   z.strictObject({ type: z.literal('import'), title: z.string().max(512), text: z.string() }),
+  z.strictObject({ type: z.literal('importJournal'), text: z.string() }),
   z.strictObject({ type: z.literal('read'), id }),
   z.strictObject({ type: z.literal('close'), id }),
 ])

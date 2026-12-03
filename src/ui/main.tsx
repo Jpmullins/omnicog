@@ -28,6 +28,7 @@ import { Repositories } from './Repositories.js'
 import { SwarmRoom } from './SwarmRoom.js'
 import type { CsvAttachment } from './SwarmRoom.js'
 import { Observe } from './Observe.js'
+import { Institution } from './Institution.js'
 import { LiveSources, useLiveSources } from './LiveSources.js'
 import { Workspaces } from './Workspaces.js'
 import { McpAppsPage, McpAppsProvider, McpEvidenceContext } from './McpApps.js'
@@ -58,6 +59,7 @@ const mainNav = [
 ] as const
 const tabs = [
   { id: 'observe', label: 'Observe', icon: Radio },
+  { id: 'institution', label: 'Institution', icon: ShieldCheck },
   { id: 'workspaces', label: 'Custom views', icon: LayoutTemplate },
   { id: 'room', label: 'Full conversation', icon: MessageSquare },
   { id: 'graph', label: 'Network', icon: Network },
@@ -162,7 +164,8 @@ function App({ startup }: { startup: WorkbenchStartup }) {
   const attachedSources = recording ? recording.file.sources : run.definition.sources
   const hasEvidence = Boolean(observation.research || observation.mcpReceipts?.length || attachedSources?.length)
   const visibleTabs = recording ? tabs.filter(item => ['observe', 'workspaces'].includes(item.id) ||
-    (item.id === 'sources' && hasEvidence)) : tabs.filter(item => (item.id !== 'changes' || run.repository) &&
+    (item.id === 'sources' && hasEvidence) || (item.id === 'institution' && observation.institution)) : tabs.filter(item =>
+    (item.id !== 'institution' || observation.institution) && (item.id !== 'changes' || run.repository) &&
     (item.id !== 'sources' || hasEvidence) && (item.id !== 'graph' || !run.mode))
   const openPlanUsage = desktop ? () => { void desktop.chatgpt({ type: 'usage' }).catch(cause => setError((cause as Error).message)) } : undefined
 
@@ -289,13 +292,24 @@ function App({ startup }: { startup: WorkbenchStartup }) {
     try {
       if (file.size > recordingBytes) throw new Error('Recording files can be at most 32 MiB.')
       const text = await file.text()
-      const value = readSwarmRecording(text)
-      const title = value.observation.title.slice(0, 512)
-      const entry = desktop?.workbench ? (await desktop.workbench({ type: 'import', text, title })).recording
-        : { id: 'recording-' + ++recordingSequence.current, title }
+      let value: SwarmRecording
+      let entry: RecordingTab | undefined
+      if (file.name.toLowerCase().endsWith('.jsonl')) {
+        if (!desktop?.workbench) throw new Error('Open the journal in Omnicog desktop or convert it to a recording with org project.')
+        const imported = await desktop.workbench({ type: 'importJournal', text })
+        if (!imported.text) throw new Error('The journal could not be converted.')
+        value = readSwarmRecording(imported.text)
+        entry = imported.recording
+      } else {
+        value = readSwarmRecording(text)
+        const title = value.observation.title.slice(0, 512)
+        entry = desktop?.workbench ? (await desktop.workbench({ type: 'import', text, title })).recording
+          : { id: 'recording-' + ++recordingSequence.current, title }
+      }
       if (!entry) throw new Error('The recording could not be opened.')
       setRecordings(current => [{ ...entry, file: value }, ...current])
       selectRun(entry.id)
+      if (value.observation.institution) setTab('institution')
       setBoardOpen(true)
     } catch (cause) { setRecordingProblem((cause as Error).message) }
     finally { setReading(false) }
@@ -543,7 +557,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
   }
 
   return <McpEvidenceContext.Provider value={attachEvidence}><div className={'workbench' + (immersive ? ' is-observatory' : '')}>
-    <input ref={recordingInput} type="file" hidden aria-label="Recording file" accept=".json,application/json" onChange={event => {
+    <input ref={recordingInput} type="file" hidden aria-label="Recording file" accept=".json,.jsonl,application/json,application/jsonl" onChange={event => {
       const file = event.target.files?.[0]
       event.target.value = ''
       if (file && !reading) void importRecording(file)
@@ -665,6 +679,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
               laneFilter={{ lane, select: setLane }}
               observatory={{ cursor: replayTime, seek: setReplayTime, agent: watchAgent, select: setWatchAgent, board: boardOpen, closeBoard: () => setBoardOpen(false) }} />
           </div>
+          {tab === 'institution' && <Institution history={observation} displayed={displayed} position={{ cursor: replayTime, seek: setReplayTime }} />}
           {workspaceOpened && <div hidden={tab !== 'workspaces'}>
             <Workspaces key={recording?.id ?? run.id} observation={displayed} offline={Boolean(recording)} selection={{ agent: watchAgent, select: setWatchAgent }}
               initialWorkspaceId={layoutId} onWorkspaceSelection={setLayoutId}

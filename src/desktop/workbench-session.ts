@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { closeSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { recordingBytes } from '../shared/recording.js'
+import { parseRecord, readJournalLines } from '../kernel/journal.js'
+import { projectOrganization } from '../runtime/org-observation.js'
+import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { workbenchCommandSchema, workbenchLocation } from '../shared/workbench-session.js'
 import type { WorkbenchLocation, WorkbenchReply } from '../shared/workbench-session.js'
 
@@ -59,10 +61,14 @@ export class WorkbenchSession {
         return {}
       }
       case 'import': {
-        if (Buffer.byteLength(request.text, 'utf8') > recordingBytes) throw new Error('Recording files can be at most 32 MiB.')
-        const id = 'recording-' + randomUUID()
-        this.db.prepare('INSERT INTO recordings VALUES (?, ?, ?)').run(id, request.title, request.text)
-        return { recording: { id, title: request.title } }
+        return { recording: this.import(request.title, request.text) }
+      }
+      case 'importJournal': {
+        if (Buffer.byteLength(request.text, 'utf8') > recordingBytes) throw new Error('Journals can be at most 32 MiB.')
+        const records = [...readJournalLines(request.text)].map(parseRecord)
+        const observation = projectOrganization(records)
+        const text = JSON.stringify(swarmRecording(observation))
+        return { recording: this.import(observation.title, text), text }
       }
       case 'read': {
         const recording = this.db.prepare('SELECT source FROM recordings WHERE id = ?').get(request.id)
@@ -73,6 +79,13 @@ export class WorkbenchSession {
         this.removeRecording(request.id)
         return {}
     }
+  }
+
+  private import(title: string, text: string) {
+    if (Buffer.byteLength(text, 'utf8') > recordingBytes) throw new Error('Recording files can be at most 32 MiB.')
+    const id = 'recording-' + randomUUID()
+    this.db.prepare('INSERT INTO recordings VALUES (?, ?, ?)').run(id, title, text)
+    return { id, title }
   }
 
   private removeRecording(id: string) {
