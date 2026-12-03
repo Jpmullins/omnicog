@@ -1,10 +1,7 @@
-import { randomUUID } from 'node:crypto'
-import { AGENT_CARD_PATH, Role, TaskState } from '@a2a-js/sdk'
-import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from '@a2a-js/sdk/client'
 import type { Client } from '@a2a-js/sdk/client'
 import type { ExecutorReceipt, WorkerConfig, WorkerProfile, WorkerStatus } from '../shared/workers.js'
-import { workerAddress, workerExtension, workerInfoSchema, workerSkill } from '../shared/workers.js'
-import { textFrom, textPart } from './a2a-worker.js'
+import { workerAddress, workerToken } from '../shared/workers.js'
+import { connectA2aWorker, dispatchA2aWorker } from './a2a-client.js'
 import type { Store } from './store.js'
 
 type ReadyWorker = { profile: WorkerProfile; client: Client; active: number; lastAssigned: number; error?: string }
@@ -25,41 +22,18 @@ export class WorkerPool {
   }
 
   async connect(config: WorkerConfig, token: string, forwardedUrl?: string): Promise<WorkerProfile> {
-    if (!/^[\x21-\x7e]{24,256}$/.test(token)) throw new Error('Enter the worker pairing token.')
+    if (!workerToken.safeParse(token).success) throw new Error('Enter the worker pairing token.')
     const original = workerAddress(config.baseUrl)
     const address = workerAddress(forwardedUrl ?? original.href)
     if (config.ssh && (!forwardedUrl || address.hostname !== '127.0.0.1')) throw new Error('Connect the worker through its SSH tunnel.')
     if (this.connecting.has(config.id) || this.ready.get(config.id)?.active) throw new Error('Wait for this worker to finish its current connection or tasks.')
     this.connecting.add(config.id)
-    const useUrl = address.href.replace(/\/+$/, '')
-    const workerFetch: typeof fetch = (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : input)
-      if (url.origin !== address.origin) throw new Error('The worker advertised an interface on a different origin.')
-      const headers = new Headers(init?.headers)
-      headers.set('authorization', 'Bearer ' + token)
-      return fetch(input, { ...init, headers, redirect: 'error', signal: init?.signal ?? AbortSignal.timeout(20_000) })
-    }
     try {
-      const resolver = new DefaultAgentCardResolver({ fetchImpl: workerFetch })
-      const card = await resolver.resolve(useUrl + '/' + AGENT_CARD_PATH, '').catch(cause => {
-        if (cause instanceof Error && cause.name === 'TimeoutError') throw new Error('Timed out reading the worker’s A2A agent card.')
-        throw cause
-      })
-      if (!card.capabilities?.streaming || !card.skills.some(skill => skill.id === workerSkill)) throw new Error('Choose an A2A worker that advertises the Omnicog inference skill and streaming.')
-      const reported = workerInfoSchema.safeParse(card.capabilities.extensions.find(extension => extension.uri === workerExtension)?.params)
-      if (!reported.success) throw new Error('The worker did not advertise an executor identity, model, and slot count.')
-      if ([...this.ready.values()].some(worker => worker.profile.id !== config.id && worker.profile.instanceId === reported.data.instanceId)) throw new Error('This executor is already paired.')
-      const rpc = card.supportedInterfaces.find(spec => spec.protocolBinding.toUpperCase() === 'JSONRPC' && /^1\.\d+$/.test(spec.protocolVersion))
-      if (!rpc) throw new Error('The worker does not expose an A2A 1.x JSON-RPC interface.')
-      const rpcUrl = new URL(rpc.url)
-      if (rpcUrl.search || rpcUrl.hash || rpcUrl.username || rpcUrl.password) throw new Error('The worker advertised an invalid RPC endpoint.')
-      // Preserve the agent card's RPC path but bind all traffic to the authorized
-      // endpoint. This also works when an SSH tunnel changes the worker's origin.
-      address.pathname = rpcUrl.pathname
-      const client = await new ClientFactory({ transports: [new JsonRpcTransportFactory({ fetchImpl: workerFetch })] }).createFromAgentCard({
-        ...card, supportedInterfaces: [{ ...rpc, url: address.href }],
-      })
-      const profile = { ...config, ...reported.data, name: card.name.trim().slice(0, 100) || 'Omnicog worker' }
+      const { info, client, name } = await connectA2aWorker(address.href, token)
+      if ([...this.ready.values()].some(worker => worker.profile.id !== config.id && worker.profile.instanceId === info.instanceId)) {
+        throw new Error('This executor is already paired.')
+      }
+      const profile = { ...config, ...info, name }
       this.ready.set(config.id, { profile, client, active: 0, lastAssigned: 0 })
       this.store.saveWorker(profile)
       return profile
@@ -120,54 +94,14 @@ export class WorkerPool {
 
   private async dispatch(worker: ReadyWorker, prompt: string, abort: AbortSignal, onReceipt: (id: string) => void): Promise<string> {
     const signal = AbortSignal.any([abort, AbortSignal.timeout(130_000)])
-    const artifacts = new Map<string, string>()
-    let remoteId = ''
-    let terminal = false
-    try {
-      for await (const event of worker.client.sendMessageStream({
-        tenant: '', configuration: undefined, metadata: undefined,
-        message: { role: Role.ROLE_USER, messageId: randomUUID(), parts: [textPart(prompt)], contextId: '', taskId: '', metadata: undefined, extensions: [], referenceTaskIds: [] },
-      }, { signal })) {
-        const payload = event.payload
-        if (!payload) continue
-        if (payload.$case === 'message') {
-          terminal = true
-          const answer = textFrom(payload.value.parts)
-          if (answer) return answer
-          throw new Error('The remote worker returned no report.')
-        }
-        if (payload.$case === 'task') {
-          remoteId = payload.value.id
-          onReceipt(remoteId)
-          for (const artifact of payload.value.artifacts) artifacts.set(artifact.artifactId, textFrom(artifact.parts))
-        }
-        if (payload.$case === 'artifactUpdate') {
-          const artifact = payload.value.artifact
-          if (artifact) artifacts.set(artifact.artifactId, (payload.value.append ? artifacts.get(artifact.artifactId) ?? '' : '') + textFrom(artifact.parts))
-        }
-        if (payload.$case === 'task' || payload.$case === 'statusUpdate') {
-          const status = payload.value.status
-          if (status?.state === TaskState.TASK_STATE_COMPLETED) {
-            terminal = true
-            const answer = [...artifacts.values()].join('\n') || (status.message && textFrom(status.message.parts))
-            if (answer) return answer
-            throw new Error('The remote worker completed without a report.')
-          }
-          if (status && [TaskState.TASK_STATE_FAILED, TaskState.TASK_STATE_REJECTED, TaskState.TASK_STATE_CANCELED].includes(status.state)) {
-            terminal = true
-            throw new Error((status.message && textFrom(status.message.parts)) || 'The remote worker did not complete the task.')
-          }
-        }
-      }
-      throw new Error('The remote worker closed its stream before completing the task.')
-    } catch (cause) {
-      if (!terminal && !abort.aborted) {
+    const { text } = await dispatchA2aWorker(worker.client, prompt, signal, {
+      onReceipt,
+      onDisconnect: () => {
+        if (abort.aborted) return
         worker.error = 'The worker connection was interrupted. Reconnect before retrying.'
         this.store.onChange?.()
-      }
-      throw cause
-    } finally {
-      if (!terminal && remoteId) await worker.client.cancelTask({ id: remoteId, tenant: '', metadata: undefined }, { signal: AbortSignal.timeout(2500) }).catch(() => undefined)
-    }
+      },
+    })
+    return text
   }
 }

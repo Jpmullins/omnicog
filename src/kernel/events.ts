@@ -39,6 +39,7 @@ export const inferenceReceiptSchema = z.strictObject({
   provider: identifier,
   model: z.string().trim().min(1).max(256),
   providerRequestId: z.string().min(1).max(256).optional(),
+  executor: z.strictObject({ instanceId: z.uuid(), taskId: z.string().min(1).max(256) }).optional(),
   requestHash: digest,
   responseHash: digest.optional(),
   durationMs: measuredCounter,

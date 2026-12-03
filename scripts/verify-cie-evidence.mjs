@@ -54,6 +54,17 @@ for (const { hash, ...event } of await json('verified-memory/memory-audit.json')
   previous = hash
 }
 
+const a2aRecords = [...readJournalLines((await bytes('a2a-reproduction/run.jsonl')).toString('utf8'))]
+const a2aHead = 'b609dad8f3683d129de409af6bcd74ce7af1de259b8cb1dade0f20befab9777f'
+const a2aRun = replayJournal(a2aRecords, a2aHead)
+const a2aCalls = a2aRecords.filter(record => record.event.type === 'inference.completed').map(record => record.event)
+assert.equal(a2aCalls.length, 3)
+assert.ok(a2aCalls.every(call => call.accounting === 'measured' && call.receipt.executor.taskId))
+assert.equal(new Set(a2aCalls.map(call => call.receipt.executor.instanceId)).size, 2)
+assert.equal(a2aRun.state.decision.reason, 'insufficient-quorum')
+assert.equal(a2aRun.state.spent.inputTokens, 1356)
+assert.equal(a2aRun.state.spent.outputTokens, 238)
+
 const viability = await compressed('continuing-viability/viability-run.json.gz')
 const plan = continuingExperimentSchema.parse(await json('continuing-viability/plan.json'))
 assert.equal(hashJson(plan), viability.configHash)

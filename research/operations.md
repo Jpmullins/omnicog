@@ -25,4 +25,12 @@ Send JSON containing the organization `spec`, pinned `artifact`, full `artifactT
 
 On orderly shutdown the service settles active calls and pauses unfinished runs. After an unexpected exit it reconstructs job status from the journal. Review any paused job and resume it explicitly. Calls with unknown usage consume their reservation. A retried role must fit the remaining budget. Restart with the same route configuration to finish existing jobs.
 
+## Paired worker routes
+
+Use `"kind": "a2a"` for an Omnicog worker that advertises metered inference. Set `endpoint` to its pairing URL and `credentialEnv` to an `OMNICOG_CIE_…` variable containing its token. The role's model ID must match the authenticated worker card. Use an HTTPS endpoint or a loopback address forwarded over SSH.
+
+Choose concurrency to fit each worker's advertised slots across active runs. The worker can reject excess assignments. Configure decoding that must be fixed on the provider at the worker. The institution supplies the per-call output limit, system message, and optional temperature. It accounts the returned token counts against the reservation and stores the executor instance and task IDs with the provider receipt. Use workers you administer or trust to correctly report their provider usage.
+
+## Backup and recovery
+
 For a cold backup, stop the service and any other writers, then copy the SQLite files with any accompanying WAL files as a set. Keep the route configuration and a copy of the public certificate key with the backup. Store the private key separately. Recover into a fresh directory and start the service with the restored journal path and matching route configuration. Check a known run's status and head, export its journal, and verify it with `org verify --head`. Verify archived study results with `node scripts/verify-cie-evidence.mjs`.

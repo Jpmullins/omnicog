@@ -9,6 +9,7 @@ import { readWorkerPairingCode, workerPairingCode } from '../src/shared/workers.
 import { serveA2aWorker } from '../src/daemon/a2a-worker.js'
 import { Engine } from '../src/daemon/engine.js'
 import { Store } from '../src/daemon/store.js'
+import { connectMeteredRoute, orgRouteSchema } from '../src/runtime/org-models.js'
 
 async function until(check: () => boolean | Promise<boolean>, description: string) {
   const deadline = Date.now() + 5000
@@ -35,6 +36,62 @@ test('Pairing codes carry the exact endpoint and token and reject unsafe destina
     assert.throws(() => workerPairingCode(url, token))
   }
   assert.throws(() => workerPairingCode('http://127.0.0.1', 'short'))
+})
+
+test('A metered organization route pins the model and carries accounting and cancellation through a paired worker', { timeout: 10_000 }, async t => {
+  let requests = 0
+  let cancellationStarted = false
+  let canceledUpstream = false
+  const fixture = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const input = JSON.parse(Buffer.concat(chunks).toString())
+    requests++
+    assert.equal(input.model, 'remote-fixture')
+    assert.equal(input.messages[0].content, 'Analyze the pinned evidence.')
+    assert.equal(input.max_tokens, 128)
+    assert.equal(input.temperature, 0)
+    if (input.messages[1].content === 'Stop this assignment.') {
+      response.once('close', () => { canceledUpstream = !response.writableFinished })
+      cancellationStarted = true
+      return
+    }
+    assert.equal(input.messages[1].content, ' Compare the totals. ')
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      id: 'provider-request', choices: [{ finish_reason: 'stop', message: { content: 'Verified.' } }],
+      usage: { prompt_tokens: 61, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 14 } },
+    }))
+  })
+  await new Promise<void>(resolve => fixture.listen(0, '127.0.0.1', resolve))
+  const addr = fixture.address()
+  assert.ok(addr && typeof addr !== 'string')
+  const token = randomBytes(32).toString('base64url')
+  const worker = await serveA2aWorker({ token, name: 'Fixture worker', slots: 1, provider: {
+    kind: 'compatible', id: 'fixture', name: 'Fixture', model: 'remote-fixture', baseUrl: 'http://127.0.0.1:' + addr.port + '/v1',
+  } })
+  t.after(async () => { await worker.close(); fixture.closeAllConnections(); fixture.close() })
+  const route = orgRouteSchema.parse({ id: 'remote', kind: 'a2a', endpoint: worker.url, credentialEnv: 'OMNICOG_CIE_WORKER_TEST',
+    maxInputTokens: 4096, maxOutputTokens: 128, inputMicrosPerMillion: 1_000_000, outputMicrosPerMillion: 2_000_000, temperature: 0 })
+  const credentials = { OMNICOG_CIE_WORKER_TEST: token }
+  const connect = connectMeteredRoute(route, 'remote-fixture', credentials)
+  const system = 'Analyze the pinned evidence.'
+  const call = connect(system, ' Compare the totals. ')
+  const result = await call.execute(new AbortController().signal)
+  assert.equal(result.complete, true)
+  assert.equal(result.text, 'Verified.')
+  assert.equal(result.providerRequestId, 'provider-request')
+  assert.equal(result.executor?.instanceId, worker.info.instanceId)
+  assert.ok(result.executor?.taskId)
+  assert.equal(result.cachedTokens, 14)
+  assert.deepEqual(result.usage, { inputTokens: 61, outputTokens: 3, costMicros: 67, inferenceCalls: 1, toolCalls: 0 })
+  await assert.rejects(connectMeteredRoute(route, 'unexpected', credentials)(system, 'ignored').execute(new AbortController().signal), /required metered model/)
+  assert.equal(requests, 1)
+  const abort = new AbortController()
+  const pending = assert.rejects(connect(system, 'Stop this assignment.').execute(abort.signal))
+  await until(() => cancellationStarted, 'the paired worker should have started inference')
+  abort.abort()
+  await pending
+  await until(() => canceledUpstream, 'the paired worker should cancel its provider request')
 })
 
 test('A2A workers enforce authentication, execute on separate endpoints, queue at capacity, and cancel remote inference', { timeout: 15_000 }, async () => {

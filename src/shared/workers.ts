@@ -63,6 +63,23 @@ export const workerInfoSchema = z.object({
   slots: z.number().int().min(1).max(32),
 })
 export const workerExtension = 'urn:omnicog:a2a:inference:1'
+export const workerMeteredExtension = 'urn:omnicog:a2a:metered-inference:1'
+export const workerMeteredRequest = z.strictObject({
+  system: z.string().min(1).max(32_000),
+  maxOutputTokens: z.number().int().min(1).max(1_000_000),
+  temperature: z.number().min(0).max(1).optional(),
+})
+const tokenCount = z.number().int().min(0).max(100_000_000_000)
+export const workerMeteredReceipt = z.strictObject({
+  instanceId: workerId,
+  model: z.string().trim().min(1).max(200),
+  complete: z.boolean(),
+  requestId: z.string().min(1).max(256).optional(),
+  usage: z.strictObject({ inputTokens: tokenCount, outputTokens: tokenCount,
+    reasoningTokens: tokenCount.optional(), cachedTokens: tokenCount.optional() }).optional(),
+})
+export type WorkerMeteredRequest = z.infer<typeof workerMeteredRequest>
+export type WorkerMeteredReceipt = z.infer<typeof workerMeteredReceipt>
 export const workerSkill = 'omnicog-inference'
 
 export type WorkerProfile = WorkerConfig & z.infer<typeof workerInfoSchema> & { name: string }

@@ -8,8 +8,8 @@ import { AgentEvent, DefaultRequestHandler, InMemoryTaskStore } from '@a2a-js/sd
 import type { AgentExecutor, ExecutionEventBus, RequestContext } from '@a2a-js/sdk/server'
 import { agentCardHandler, jsonRpcHandler, UserBuilder } from '@a2a-js/sdk/server/express'
 import type { Provider } from '../shared/protocol.js'
-import { workerExtension, workerInfoSchema, workerSkill, workerToken } from '../shared/workers.js'
-import { generate, providerUrl, validateKey } from './providers.js'
+import { workerExtension, workerInfoSchema, workerMeteredExtension, workerMeteredRequest, workerSkill, workerToken } from '../shared/workers.js'
+import { generate, generateMetered, providerUrl, validateKey } from './providers.js'
 
 export const workerRpcPath = '/a2a'
 
@@ -40,6 +40,7 @@ export async function serveA2aWorker(options: WorkerOptions) {
   validateKey(options.provider, options.key)
   providerUrl(options.provider)
   const info = workerInfoSchema.parse({ instanceId: randomUUID(), model: options.provider.model, slots: options.slots })
+  const supportsMetering = options.provider.kind !== 'openai-plan'
   const active = new Map<string, AbortController>()
   let closing = false
   let completed = 0
@@ -54,17 +55,26 @@ export async function serveA2aWorker(options: WorkerOptions) {
       bus.publish(AgentEvent.task(context.task ?? {
         id: taskId, contextId, status: status(TaskState.TASK_STATE_SUBMITTED), artifacts: [], history: [], metadata: undefined,
       }))
-      const prompt = textFrom(userMessage.parts).trim()
-      if (!prompt || prompt.length > 160_000) { update(TaskState.TASK_STATE_FAILED, 'Send a text assignment under 160 KB.'); return }
+      const prompt = textFrom(userMessage.parts)
+      if (!prompt.trim() || Buffer.byteLength(prompt) > 160_000) { update(TaskState.TASK_STATE_FAILED, 'Send a text assignment under 160 KB.'); return }
+      const metered = userMessage.extensions.includes(workerMeteredExtension)
+      const requested = metered ? workerMeteredRequest.safeParse(userMessage.metadata?.[workerMeteredExtension]) : undefined
+      if (metered && (!supportsMetering || !requested?.success)) { update(TaskState.TASK_STATE_FAILED, 'Send a supported metered assignment.'); return }
       if (closing || active.size >= info.slots) { update(TaskState.TASK_STATE_FAILED, 'This worker is at capacity.'); return }
       const controller = new AbortController()
       active.set(taskId, controller)
       update(TaskState.TASK_STATE_WORKING)
       try {
-        const answer = await generate(options.provider, options.key, prompt, controller.signal)
+        const result = requested?.success
+          ? await generateMetered(options.provider, options.key, { ...requested.data, prompt }, controller.signal)
+          : undefined
+        const answer = result?.text ?? await generate(options.provider, options.key, prompt.trim(), controller.signal)
+        const metadata = result && { [workerMeteredExtension]: { instanceId: info.instanceId, model: info.model, complete: result.complete,
+          ...(result.requestId && { requestId: result.requestId }),
+          ...(result.usage && { usage: Object.fromEntries(Object.entries(result.usage).filter(([, value]) => value !== undefined)) }) } }
         controller.signal.throwIfAborted()
         bus.publish(AgentEvent.artifactUpdate({ taskId, contextId, artifact: {
-          artifactId: randomUUID(), name: 'Report', description: '', parts: [textPart(answer)], metadata: undefined, extensions: [],
+          artifactId: randomUUID(), name: 'Report', description: '', parts: [textPart(answer)], metadata, extensions: result ? [workerMeteredExtension] : [],
         }, append: false, lastChunk: true, metadata: undefined }))
         completed += 1
         update(TaskState.TASK_STATE_COMPLETED)
@@ -81,7 +91,10 @@ export async function serveA2aWorker(options: WorkerOptions) {
     name: options.name.trim().slice(0, 100) || 'Omnicog worker', description: 'Execute a text inference assignment using this worker’s locally configured model.',
     version: '0.1.0', provider: undefined,
     supportedInterfaces: [{ url: '', protocolBinding: 'JSONRPC', tenant: '', protocolVersion: A2A_PROTOCOL_VERSION }],
-    capabilities: { streaming: true, extensions: [{ uri: workerExtension, description: 'Text report executor, instance identity and concurrency.', required: false, params: info }] },
+    capabilities: { streaming: true, extensions: [
+      { uri: workerExtension, description: 'Text report executor, instance identity and concurrency.', required: false, params: info },
+      ...(supportsMetering ? [{ uri: workerMeteredExtension, description: 'Provider token receipt for a bounded model call.', required: false, params: undefined }] : []),
+    ] },
     defaultInputModes: ['text/plain'], defaultOutputModes: ['text/plain'],
     securitySchemes: { bearer: { scheme: { $case: 'httpAuthSecurityScheme', value: { scheme: 'bearer', description: 'Worker pairing token', bearerFormat: '' } } } },
     securityRequirements: [{ schemes: { bearer: { list: [] } } }],

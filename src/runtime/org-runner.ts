@@ -14,6 +14,7 @@ type ModelOutput = {
   text: string
   complete: boolean
   providerRequestId?: string
+  executor?: InferenceReceipt['executor']
   reasoningTokens?: number
   cachedTokens?: number
 }
@@ -101,6 +102,7 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
     const receipt: InferenceReceipt = {
       provider: role.route, model: role.model, requestHash: call.requestHash,
       providerRequestId: response?.providerRequestId, responseHash: response && contentHash(response.text),
+      executor: response?.executor,
       durationMs: Math.round(performance.now() - started), reasoningTokens: response?.reasoningTokens, cachedTokens: response?.cachedTokens,
     }
     commit({ type: 'inference.completed', id: request, accounting, usage, receipt, result })
