@@ -15,6 +15,7 @@ import { issueOrganizationCertificate } from './org-certificate.js'
 import { checkInput, organizationCheck } from './org-checks.js'
 import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
+import { compileReorganization, reorganizationRegistrySchema } from './org-reorganization.js'
 import { runOrganization } from './org-runner.js'
 
 const configurationSchema = z.strictObject({
@@ -25,6 +26,7 @@ const configurationSchema = z.strictObject({
   checks: z.array(organizationCheck).max(128).default([]),
   evidence: z.array(evidenceSchema).max(128).default([]),
   concurrency: z.number().int().min(1).max(16).default(4),
+  reorganization: identifier.optional(),
 })
 type Configuration = z.infer<typeof configurationSchema>
 export const controlRoutesSchema = z.array(orgRouteSchema).min(1).max(1024)
@@ -54,12 +56,20 @@ export async function startOrganizationControl(options: {
   workers: number
   signer?: KeyObject
   memoryPath?: string
+  registry?: z.infer<typeof reorganizationRegistrySchema>
 }) {
   if (options.token.length < 32 || options.token.length > 1024) throw new Error('Use a control-plane token with at least 32 characters.')
   if (!Number.isInteger(options.workers) || options.workers < 1 || options.workers > 8) throw new Error('Choose 1 to 8 concurrent runs.')
   if (options.signer && (options.signer.type !== 'private' || options.signer.asymmetricKeyType !== 'ed25519')) {
     throw new Error('Use a private Ed25519 certificate key.')
   }
+  const routeIds = new Set(options.routes.map(route => route.id))
+  const registry = new Map((options.registry ? reorganizationRegistrySchema.parse(options.registry).plans : []).map(entry => {
+    const plan = compileReorganization(entry.initial, entry.reorganization, routeIds)
+    const roles = [...entry.initial.roles, ...plan.rules.flatMap(rule => rule.spec.roles)]
+    modelRouter(options.routes, roles, options.credentials)
+    return [entry.id, { initialHash: hashJson(entry.initial), fingerprint: hashJson(plan), plan, roles }] as const
+  }))
   if (options.path !== ':memory:') closeSync(openSync(options.path, 'a', 0o600))
   const ledger = new OrgLedger(options.path)
   const owner = randomUUID()
@@ -110,6 +120,13 @@ export async function startOrganizationControl(options: {
   server.maxRequestsPerSocket = 100
   server.maxConnections = 64
 
+  function registeredPlan(config: Configuration) {
+    return config.reorganization === undefined ? undefined : registry.get(config.reorganization)
+  }
+  function configurationDigest(config: Configuration, registered: ReturnType<typeof registeredPlan>) {
+    return hashJson({ config, routeHash, reorganization: registered?.fingerprint })
+  }
+
   function find(id: string): Job {
     const result = database.prepare('SELECT id, status, config, config_hash, intent, last_error FROM org_jobs WHERE id = ?').get(id)
     if (!result) throw new RequestError(404, 'Unknown organization run.')
@@ -121,7 +138,8 @@ export async function startOrganizationControl(options: {
   function publicState(job: Job) {
     const snapshot = ledger.load(job.id)
     return { id: job.id, status: job.status, pendingAction: job.intent ?? undefined, error: job.last_error ?? undefined,
-      head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent }
+      head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent,
+      ...(snapshot?.state.reorganization && { specHash: snapshot.state.specHash, reorganizations: snapshot.state.reorganizationHistory }) }
   }
 
   function cancelJournal(id: string) {
@@ -177,13 +195,14 @@ export async function startOrganizationControl(options: {
       const signal = new AbortController()
       const task = Promise.resolve().then(async () => {
         const config = configurationSchema.parse(JSON.parse(job.config))
-        if (hashJson({ config, routeHash }) !== job.config_hash) {
-          set(job.id, 'failed', 'The configured model routes differ from those recorded at submission.')
+        const registered = registeredPlan(config)
+        if ((config.reorganization && !registered) || configurationDigest(config, registered) !== job.config_hash) {
+          set(job.id, 'failed', 'The configured model routes or reorganization plan differ from those recorded at submission.')
           return
         }
-        const models = modelRouter(options.routes, config.spec.roles, options.credentials)
+        const models = modelRouter(options.routes, registered?.roles ?? config.spec.roles, options.credentials)
         const checks = checkInput(config.artifact, config.artifactText, config.checks)
-        const result = await runOrganization(ledger, { ...config, run: job.id, checks, models, configurationHash: job.config_hash,
+        const result = await runOrganization(ledger, { ...config, run: job.id, checks, models, reorganization: registered?.plan, configurationHash: job.config_hash,
           resume: Boolean(ledger.load(job.id)), signal: signal.signal })
         if (find(job.id).intent === 'cancel') set(job.id, cancelJournal(job.id))
         else set(job.id, result.state.status)
@@ -236,15 +255,19 @@ export async function startOrganizationControl(options: {
   app.post('/v1/runs', (request, response) => {
     const key = identifier.parse(request.get('Idempotency-Key'))
     const config = configurationSchema.parse(request.body)
+    const registered = registeredPlan(config)
+    if (config.reorganization && (!registered || registered.initialHash !== hashJson(config.spec))) {
+      throw new RequestError(400, 'The reorganization registration must match the initial charter.')
+    }
     if (contentHash(config.artifactText) !== config.artifact.sha256) throw new RequestError(400, 'The input differs from the pinned artifact.')
     if (config.checks.length > config.spec.budget.toolCalls) throw new RequestError(400, 'The checks exceed the tool-call budget.')
     const receipts = [...config.checks, ...config.evidence].map(item => item.id)
     if (new Set(receipts).size !== receipts.length || config.evidence.some(receipt => receipt.artifactHash !== config.artifact.sha256)) {
       throw new RequestError(400, 'The supplied evidence is inconsistent with the run.')
     }
-    modelRouter(options.routes, config.spec.roles, options.credentials)
+    if (!registered) modelRouter(options.routes, config.spec.roles, options.credentials)
     checkInput(config.artifact, config.artifactText, config.checks)
-    const configHash = hashJson({ config, routeHash })
+    const configHash = configurationDigest(config, registered)
     const prior = database.prepare('SELECT id, config_hash FROM org_jobs WHERE request_key = ?').get(key)
     if (prior) {
       if (prior.config_hash !== configHash) throw new RequestError(409, 'This idempotency key is bound to a different run configuration.')

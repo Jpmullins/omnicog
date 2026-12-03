@@ -23,7 +23,7 @@ import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { checkInput, organizationCheck } from './org-checks.js'
-import { compileOrganization, compileRunSpecification, orgCompilationSchema } from './org-compiler.js'
+import { compileOrganization, compileRunSpecification, orgCompilationSchema, pinnedCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
@@ -32,6 +32,7 @@ import { runOrganizationMcp } from './org-mcp.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
 import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
+import { compileReorganization, reorganizationInputSchema, reorganizationRegistrySchema } from './org-reorganization.js'
 import { runOrganization } from './org-runner.js'
 import { exportInstitutionTrace } from './org-trace.js'
 
@@ -44,9 +45,8 @@ const pinnedRunConfig = z.strictObject({
   routes: z.array(orgRouteSchema).min(1).max(1024),
   concurrency: z.number().int().min(1).max(64).default(4),
 })
-const runConfig = z.union([pinnedRunConfig, pinnedRunConfig.omit({ spec: true }).extend({
-  compilation: z.strictObject({ plan: orgCompilationSchema, planHash: digest }),
-})])
+const startupConfig = pinnedRunConfig.extend({ reorganization: reorganizationInputSchema.optional() })
+const runConfig = z.union([startupConfig, startupConfig.omit({ spec: true }).extend({ compilation: pinnedCompilationSchema })])
 const archiveLimit = 128 * 1024 * 1024
 const configLimit = 4 * 1024 * 1024
 
@@ -108,7 +108,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command === undefined || command === '--help') {
     console.log([
       'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
-      'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl] [--compilation compilation-plan.json]',
+      'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl] [--compilation compilation-plan.json] [--reorganization reorganization.json]',
       'omnicog org trace --archive events.jsonl --head sha256 --report trace.json',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
@@ -119,7 +119,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
-      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
+      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json]',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
       'omnicog org fork --parent parent.jsonl --head sha256 --run child-id --input config.json --artifact artifact.txt --ledger runs.sqlite --reason rationale',
@@ -168,20 +168,23 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command === 'serve') {
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
-      workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' },
+      workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' }, 'reorganization-registry': { type: 'string' },
     } })
     const path = resolve(required(values.ledger, 'ledger'))
     const routesPath = resolve(required(values.routes, 'routes'))
     const signingKey = values['private-key'] && resolve(values['private-key'])
     const memoryPath = values.memory && resolve(values.memory)
-    if ([routesPath, signingKey].includes(path) || (memoryPath && [routesPath, signingKey].includes(memoryPath))) {
-      throw new Error('Choose databases separate from the route and key files.')
+    const registryPath = values['reorganization-registry'] && resolve(values['reorganization-registry'])
+    const inputs = [routesPath, signingKey, registryPath]
+    if (inputs.includes(path) || (memoryPath && inputs.includes(memoryPath))) {
+      throw new Error('Choose databases separate from the service input files.')
     }
     const port = Number(values.port ?? 7450)
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Choose a valid loopback port.')
     const routes = controlRoutesSchema.parse(JSON.parse(await readText(routesPath, configLimit)))
     const signer = signingKey ? createPrivateKey(await readText(signingKey, 128 * 1024)) : undefined
-    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath,
+    const registry = registryPath ? reorganizationRegistrySchema.parse(JSON.parse(await readText(registryPath, configLimit))) : undefined
+    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry,
       token: process.env.OMNICOG_CIE_CONTROL_TOKEN ?? '', credentials: process.env })
     const stop = () => { void service.close().catch(() => undefined) }
     process.on('SIGINT', stop)
@@ -327,9 +330,9 @@ export async function runOrgCli(args: string[]): Promise<void> {
   }
   if (command === 'verify' || command === 'project') {
     const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' }, parent: { type: 'string' },
-      compilation: { type: 'string' } } })
+      compilation: { type: 'string' }, reorganization: { type: 'string' } } })
     if (command === 'verify' && values.recording) throw new Error('Use org project to create an Observatory recording.')
-    if (command === 'project' && values.compilation) throw new Error('Use org verify to verify a compilation plan.')
+    if (command === 'project' && (values.compilation || values.reorganization)) throw new Error('Use org verify to verify a compilation or reorganization plan.')
     const path = resolve(required(values.archive, 'archive'))
     const head = values.head === undefined ? undefined : digest.parse(values.head)
     const records = [...readJournalLines(await readText(path, archiveLimit))].map(parseRecord)
@@ -343,6 +346,15 @@ export async function runOrgCli(args: string[]): Promise<void> {
       const { compilation } = compileRunSpecification(plan, receipt.planHash)
       if (hashJson(compilation) !== hashJson(receipt)) throw new Error('The compiler result differs from the receipt recorded in the journal.')
     }
+    const opening = records[0].event
+    const pinned = opening.type === 'run.opened' ? opening.reorganization : undefined
+    if (values.reorganization) {
+      if (opening.type !== 'run.opened' || !pinned) throw new Error('The journal has no reorganization plan.')
+      const input = reorganizationInputSchema.parse(JSON.parse(await readText(resolve(values.reorganization), configLimit)))
+      if (hashJson(input) !== pinned.planHash || hashJson(compileReorganization(opening.spec, input)) !== hashJson(pinned)) {
+        throw new Error('The reorganization plan or compiler results differ from the journal.')
+      }
+    }
     if (command === 'project') {
       const output = resolve(required(values.recording, 'recording'))
       if (output === path) throw new Error('Choose a recording path different from the source journal.')
@@ -350,7 +362,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     }
     console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status,
       decision: snapshot.state.decision, docket: snapshot.state.docket, forkedFrom: snapshot.state.forkedFrom,
-      compilation: snapshot.state.compilation }))
+      compilation: snapshot.state.compilation, ...(pinned && { reorganizationPlanHash: pinned.planHash, reorganizations: snapshot.state.reorganizationHistory }) }))
     return
   }
   if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
@@ -371,6 +383,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (memoryPath && [input, artifact, archive, recordingOutput].includes(memoryPath)) throw new Error('Choose a distinct memory database path.')
   const config = runConfig.parse(JSON.parse(await readText(input, configLimit)))
   const { spec, compilation } = resolveRunSpecification(config)
+  const reorganization = config.reorganization && compileReorganization(spec, config.reorganization, new Set(config.routes.map(route => route.id)))
   const artifactText = await readText(artifact, configLimit)
   const ids = [...config.evidence, ...config.checks].map(item => item.id)
   if (new Set(ids).size !== ids.length) throw new Error('Receipt and check IDs must be unique.')
@@ -388,7 +401,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       source.close()
     }
   }
-  const models = modelRouter(config.routes, spec.roles, process.env)
+  const models = modelRouter(config.routes, [...spec.roles, ...(reorganization?.rules.flatMap(rule => rule.spec.roles) ?? [])], process.env)
   const ledger = new OrgLedger(database)
   const controller = new AbortController()
   const interrupt = () => controller.abort(new Error('Execution was interrupted.'))
@@ -400,12 +413,13 @@ export async function runOrgCli(args: string[]): Promise<void> {
       if (prior?.state.forkedFrom) memory = prior.state.memory
     }
     const configurationHash = hashJson(memory === undefined ? config : { config, memory })
-    const { head, state } = await runOrganization(ledger, { ...config, spec, compilation, run, artifactText, checks, memory, configurationHash,
+    const { head, state } = await runOrganization(ledger, { ...config, spec, compilation, reorganization, run, artifactText, checks, memory, configurationHash,
       models, resume: values.resume, signal: controller.signal })
     if (archive) await saveOutput(archive, ledger.export(run, head.hash))
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
     console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket,
-      forkedFrom: state.forkedFrom, compilation: state.compilation, spent: state.spent }))
+      forkedFrom: state.forkedFrom, compilation: state.compilation, spent: state.spent,
+      ...((reorganization || state.reorganizationHistory.length > 0) && { reorganizations: state.reorganizationHistory }) }))
     if (state.status === 'paused') process.exitCode = 130
     if (state.status === 'budget-breached') process.exitCode = 2
   } finally {

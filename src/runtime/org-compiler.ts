@@ -34,8 +34,9 @@ export const orgCompilationSchema = z.strictObject({
   })).min(1).max(256),
 })
 type Compilation = z.infer<typeof orgCompilationSchema>
+export const pinnedCompilationSchema = z.strictObject({ plan: orgCompilationSchema, planHash: digest })
 
-export function compileOrganization(plan: Compilation) {
+export function compileOrganization(plan: Compilation, confidenceFamilySize?: number) {
   const routing = plan.routing
   if (routing && (hashJson(routing.policy) !== routing.policyHash || routing.policy.featureProfile !== routing.featureProfile)) {
     throw new Error('The learned policy does not match the pinned digest and feature profile.')
@@ -44,7 +45,8 @@ export function compileOrganization(plan: Compilation) {
     throw new Error('Use a target workload outside the learned policy training families.')
   }
   // An adaptive decision can select any candidate. Control the family-wise error across both risk bounds.
-  const alpha = routing ? 0.05 / (2 * plan.candidates.length) : 0.05
+  const simultaneous = confidenceFamilySize !== undefined || routing !== undefined
+  const alpha = simultaneous ? 0.05 / (2 * Math.max(confidenceFamilySize ?? 0, plan.candidates.length)) : 0.05
   const routes = new Set(plan.availableRoutes)
   const ranked = plan.candidates.map(({ spec, calibration }) => {
     const specHash = hashJson(spec)
@@ -63,7 +65,7 @@ export function compileOrganization(plan: Compilation) {
     return { id: spec.id, specHash, reasons, datasetHash: calibration.datasetHash,
       falseApprovalUpper95, falseRejectionUpper95, meanCostMicros: calibration.meanCostMicros, p95LatencyMs: calibration.p95LatencyMs }
   })
-  if (routing && new Set(ranked.map(candidate => candidate.specHash)).size !== ranked.length) {
+  if (simultaneous && new Set(ranked.map(candidate => candidate.specHash)).size !== ranked.length) {
     throw new Error('Provide a single calibration per charter candidate.')
   }
   const candidates = ranked.flatMap((candidate, index) => candidate.reasons.length ? []
@@ -76,13 +78,14 @@ export function compileOrganization(plan: Compilation) {
   const selection = candidates.find(({ candidate }) => candidate.specHash === learned) ?? candidates[0]
   return { version: 1 as const, planHash: hashJson(plan), assessed: ranked,
     result: selection ? 'selected' as const : 'no-qualified-candidate' as const,
-    ...(routing && { calibrationAlpha: alpha, routing: { policyHash: routing.policyHash, context: routing.context, learned: learned !== undefined } }),
+    ...(simultaneous && { calibrationAlpha: alpha }),
+    ...(routing && { routing: { policyHash: routing.policyHash, context: routing.context, learned: learned !== undefined } }),
     selection: selection && { spec: selection.spec, specHash: selection.candidate.specHash } }
 }
 
-export function compileRunSpecification(plan: Compilation, expectedPlanHash: string) {
+export function compileRunSpecification(plan: Compilation, expectedPlanHash: string, confidenceFamilySize?: number) {
   if (hashJson(plan) !== expectedPlanHash) throw new Error('The compilation plan differs from its pinned digest.')
-  const report = compileOrganization(plan)
+  const report = compileOrganization(plan, confidenceFamilySize)
   if (!report.selection) throw new Error('No charter qualifies for execution under the compilation plan.')
   const compilation: CompilationReceipt = {
     planHash: expectedPlanHash, reportHash: hashJson(report), specHash: report.selection.specHash, routing: report.routing,

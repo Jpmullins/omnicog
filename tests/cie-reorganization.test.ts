@@ -1,16 +1,24 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { contentHash, hashJson } from '../src/kernel/canonical.js'
 import type { EvidenceReceipt, OrgEvent, ReorganizationPlan, Submission } from '../src/kernel/events.js'
-import { makeRecord, replayJournal } from '../src/kernel/journal.js'
+import { makeRecord, readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { reduceOrg } from '../src/kernel/reducer.js'
 import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
+import { controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
+import { compileReorganization, reorganizationEvidenceProfile, reorganizationInputSchema, reorganizationRegistrySchema } from '../src/runtime/org-reorganization.js'
 import { runOrganization } from '../src/runtime/org-runner.js'
 import type { ModelRouter } from '../src/runtime/org-runner.js'
 import { institutionAt } from '../src/shared/institution-observation.js'
@@ -150,4 +158,130 @@ test('The reducer selects a budget-burn rule only when its settled phase meets t
     assert.throws(() => reduceOrg(undefined, { ...opening, reorganization: { ...plan,
       rules: [{ ...plan.rules[0], spec, compilation: { ...compilation, specHash: hashJson(spec) } }] } }), /retain the adjudication policy/)
   }
+})
+
+test('Qualified reorganization works through the CLI and survives control-plane restart with a pinned registry', { timeout: 20_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'cie-reorganization-entry-points-'))
+  const seen: { model: string; url?: string }[] = []
+  let block: (() => void) | undefined
+  const endpoint = createServer(async (request, response) => {
+    const bytes = []
+    for await (const chunk of request) bytes.push(chunk)
+    const { model, messages } = JSON.parse(Buffer.concat(bytes).toString())
+    seen.push({ model, url: request.url })
+    if (model === 'tie-fixture' && block) {
+      const stopped = block
+      block = undefined
+      stopped()
+      return
+    }
+    const author = messages[0].content.includes('kind "claim"')
+    const report = author ? draftReport : model === 'rejector' ? reject
+      : model === 'independent-check' ? { ...reject, verdict: 'abstain' } : approve
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      id: 'reorganization-fixture-' + seen.length, choices: [{ message: { content: JSON.stringify(report) }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 60, completion_tokens: 25 },
+    }))
+  })
+  await new Promise<void>(resolve => endpoint.listen(0, '127.0.0.1', resolve))
+  t.after(() => { endpoint.closeAllConnections(); endpoint.close() })
+  const address = endpoint.address()
+  assert.ok(address && typeof address !== 'string')
+  const routes = controlRoutesSchema.parse(['local', 'alternate'].map(id => ({
+    id, kind: 'compatible', endpoint: `http://127.0.0.1:${address.port}/${id}/v1`, inputMicrosPerMillion: 0,
+    outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256,
+  })))
+  const initial = defineOrg({ ...base, roles: base.roles.map(role => role.id === 'second-review' ? { ...role, model: 'rejector' } : role),
+    budget: { ...base.budget, inputTokens: 32_768, outputTokens: 2_048 } })
+  const alternative = defineOrg({ ...target,
+    roles: target.roles.map(role => role.id === 'second-review' ? { ...role, model: 'rejector' }
+      : role.id === 'tie-review' ? { ...role, model: 'tie-fixture', route: 'alternate' }
+        : role.id === 'new-check' ? { ...role, model: 'independent-check', route: 'alternate' } : role),
+    budget: { ...initial.budget, inferenceCalls: 6 },
+  })
+  const trigger = { id: 'split', from: hashJson(initial), afterPhase: 'screen', trigger: { kind: 'disagreement' as const, minimumPerSide: 1 } }
+  const evidenceProfile = hashJson('csv-total-v1')
+  const scope = reorganizationEvidenceProfile(evidenceProfile, trigger)
+  const workload = 'conditional-csv-fix'
+  const compilationPlan = { version: 1, workload, evidenceProfile: scope, availableRoutes: routes.map(route => route.id), budget: initial.budget,
+    maxP95LatencyMs: 500, maxFalseApproval: 0.05, maxFalseRejection: 0.05, candidates: [{ spec: alternative, calibration: {
+      specHash: hashJson(alternative), workload, evidenceProfile: scope, datasetHash: hashJson('independent test cohort'),
+      clean: { count: 100, errors: 0 }, flawed: { count: 100, errors: 0 }, p95LatencyMs: 100, meanCostMicros: 0,
+    } }] }
+  const register = (plan: typeof compilationPlan) => reorganizationInputSchema.parse({ version: 1, evidenceProfile, maximumChanges: 1,
+    rules: [{ ...trigger, compilation: { plan, planHash: hashJson(plan) } }] })
+  const reorganization = register(compilationPlan)
+  const changed = register({ ...compilationPlan, maxP95LatencyMs: 501 })
+  assert.throws(() => compileReorganization(initial, register({ ...compilationPlan, evidenceProfile })), /calibrated for the exact reorganization/)
+  assert.throws(() => compileReorganization(initial, reorganization, new Set(['local'])), /names unavailable routes/)
+  const smallCohort = { ...compilationPlan, candidates: compilationPlan.candidates.map(candidate => ({ ...candidate, calibration: {
+    ...candidate.calibration, clean: { count: 65, errors: 0 }, flawed: { count: 65, errors: 0 },
+  } })) }
+  assert.throws(() => compileReorganization(initial, register(smallCohort)), /No charter qualifies/)
+  const config = { spec: initial, artifact, objective, concurrency: 1,
+    checks: [{ id: 'volume', kind: 'csv-integer-total', column: 'volume', expected: '42' }] }
+  await Promise.all([
+    writeFile(join(directory, 'artifact.csv'), artifactText),
+    writeFile(join(directory, 'config.json'), JSON.stringify({ ...config, routes, reorganization })),
+    writeFile(join(directory, 'reorganization.json'), JSON.stringify(reorganization)),
+    writeFile(join(directory, 'changed.json'), JSON.stringify(changed)),
+  ])
+  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
+  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, 'org', ...args], { cwd: directory })).stdout)
+  const finished = await run('run', '--input', 'config.json', '--artifact', 'artifact.csv', '--run', 'cli', '--ledger', 'cli.sqlite', '--archive', 'cli.jsonl')
+  assert.equal(finished.decision.verdict, 'approved')
+  assert.equal(finished.reorganizations[0].specHash, hashJson(alternative))
+  const verify = (path: string) => run('verify', '--archive', 'cli.jsonl', '--head', finished.head, '--reorganization', path)
+  assert.deepEqual((await verify('reorganization.json')).reorganizations, finished.reorganizations)
+  await assert.rejects(verify('changed.json'), /reorganization plan or compiler results differ/)
+  assert.equal(seen.length, 5)
+  assert.ok(seen.some(call => call.model === 'independent-check' && call.url?.startsWith('/alternate/')))
+
+  const token = 'reorganization-control-fixture-key-that-is-long-enough'
+  const settings = { path: join(directory, 'service.sqlite'), routes, workers: 1, port: 0, token, credentials: {} }
+  const registryFor = (input: typeof reorganization) => reorganizationRegistrySchema.parse({ version: 1, plans: [{ id: 'review-shift', initial, reorganization: input }] })
+  let service = await startOrganizationControl({ ...settings, registry: registryFor(reorganization) })
+  t.after(async () => { await service.close(); rmSync(directory, { recursive: true, force: true }) })
+  const auth = { authorization: 'Bearer ' + token }
+  const submit = (request: unknown, key: string) => fetch(service.url + '/v1/runs', {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(request),
+  })
+  const request = { ...config, artifactText, reorganization: 'review-shift' }
+  assert.equal((await submit({ ...request, reorganization: 'missing' }, 'missing')).status, 400)
+  assert.equal((await submit({ ...request, spec: alternative }, 'incompatible')).status, 400)
+  const checkpoint = new Promise<void>(resolve => { block = resolve })
+  const admitted = await submit(request, 'qualified-run')
+  assert.equal(admitted.status, 202)
+  const { id } = await admitted.json()
+  const action = (name: string) => fetch(service.url + '/v1/runs/' + id + '/' + name, { method: 'POST', headers: auth })
+  async function until(status: string) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const state = await (await fetch(service.url + '/v1/runs/' + id, { headers: auth })).json()
+      if (state.status === status) return state
+      await delay(20)
+    }
+    assert.fail('Expected the institutional status ' + status)
+  }
+  await checkpoint
+  assert.equal((await action('pause')).status, 202)
+  const paused = await until('paused')
+  assert.equal(paused.reorganizations[0].specHash, hashJson(alternative))
+  assert.equal(paused.spent.inferenceCalls, 4)
+  await service.close()
+  service = await startOrganizationControl({ ...settings, registry: registryFor(changed) })
+  assert.equal((await action('resume')).status, 202)
+  const drift = await until('failed')
+  assert.equal(drift.head, paused.head)
+  assert.match(drift.error, /reorganization plan differ/)
+  await service.close()
+  service = await startOrganizationControl({ ...settings, registry: registryFor(reorganization) })
+  assert.equal((await action('resume')).status, 202)
+  const complete = await until('complete')
+  assert.equal(complete.decision.verdict, 'approved')
+  assert.equal(complete.spent.inferenceCalls, 6)
+  assert.deepEqual(complete.reorganizations, paused.reorganizations)
+  const archive = await fetch(service.url + '/v1/runs/' + id + '/events?head=' + complete.head, { headers: auth })
+  const verified = replayJournal(readJournalLines(await archive.text()), complete.head)
+  assert.equal(verified.state.specHash, hashJson(alternative))
+  assert.deepEqual(verified.state.reorganizationHistory, complete.reorganizations)
 })
