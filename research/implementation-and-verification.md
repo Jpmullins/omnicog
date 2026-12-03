@@ -1,0 +1,26 @@
+# Suite implementation and verification
+
+The suite should support a complete workflow from a versioned organization specification to a reproducible record of what the organization did, what it spent, and why its decisions changed. Omnicog is the desktop surface for that workflow. The same runtime should be usable from a headless benchmark.
+
+## Stages
+
+Each stage has an acceptance check. Commit and push the stage, then review the published diff and record any findings before relying on it in a later stage. Record the command, commit, environment, and outcome for each release check.
+
+| Stage | Work | Acceptance |
+| :--- | :--- | :--- |
+| Foundation | Bring the complete founding brief, deliverables, and previous reviews onto current Omnicog. Establish one implementation plan and one evidence register. | Every listed research artifact is present. The branch includes current Omnicog and the Antigravity research history. The existing test suite passes. |
+| Coordination and audit | Implement the organization specification, deterministic transitions, communication rules, separate review authority, budget reservations, and durable event ledger. | Tests show blind-round isolation, correct handling of dissent and failures, safe retries, a closed budget under concurrent reservations, and replay of the same recorded state. |
+| Execution and workbench | Connect model and tool adapters, retain inference and evidence receipts, and expose the run through the CLI and Observatory. Support matched-budget baselines and replay from the same event format. | Run a complete recorded workflow with bounded resources and a verifiable result. Exercise direct inference, remote receipts, and failure recovery through their supported entry points. |
+| Research and evaluation | Reconcile the formal framework, experiment definitions, and source claims. Implement reproducible metrology, paired evaluations, and task-level uncertainty for Experiments 0–5, with pinned inputs, documented controls, and recorded results. | Recover the reported metrics from the archived configuration and outputs. State the experimental conditions, uncertainty, and results for each claim. Check results from fixtures and actual model runs independently. |
+| Persistence and adaptation | Add evidence-linked memory, contradiction and supersession, selective re-verification, organization compilation, model rotation, and governance. Evaluate the specialist and communication proposals with explicit controls and cost accounting. | Demonstrate decisions reopening when evidence changes, repeatable operation across episodes and restarts, and measurable comparisons with the relevant memory and routing baselines. |
+| Production release | Complete supported deployment and interoperability paths, access control, observability, backup and restore, failure drills, and operating documentation. Reconcile the product, commercial, and evidence documents with the implementation. | Run build, packaged smoke, integration, and recovery checks from a clean checkout. Verify the pushed release commit and its artifacts. Record external studies and commercial milestones only where evidence exists. |
+
+## Evidence
+
+The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker.md) keeps claims tied to their evidence. Unit and integration tests establish software behavior under recorded conditions. An empirical result needs the dataset and configuration, a comparison and scoring rule, the actual runs, and an analysis of uncertainty. Commercial evidence needs observed discovery, commitments, or usage. The original [roadmap](deliverables/C-research-roadmap.md) outlines longer-horizon experiments and financing gates.
+
+## Review log
+
+| Stage | Published review | Evidence |
+| :--- | :--- | :--- |
+| Foundation | Pending | Research import and baseline tests |
