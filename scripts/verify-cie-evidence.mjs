@@ -36,6 +36,14 @@ const json = async path => JSON.parse((await bytes(path)).toString('utf8'))
 const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toString('utf8'))
 const regular = value => JSON.parse(JSON.stringify(value))
 
+function verifyDerivedScore(recomputed, archived, key) {
+  const actual = recomputed[key]
+  const expected = archived[key]
+  assert.ok(Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual - expected) <= 1e-12,
+    `The recomputed ${key} differs from the archive.`)
+  recomputed[key] = expected
+}
+
 async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
   const probe = await (resultsFile.endsWith('.gz') ? compressed : json)(folder + '/' + resultsFile)
   const plan = probeExperimentSchema.parse(await json(folder + '/' + planFile))
@@ -106,7 +114,19 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   assert.equal(observed.size, 0)
   if (probe.complete) {
     assert.deepEqual(regular(dataset), probe.dataset)
-    assert.deepEqual(regular(assessMetrology(dataset, plan)), probe.report)
+    const recomputed = regular(assessMetrology(dataset, plan))
+    if (direct) {
+      // The direct probability scores use native exp/log1p. The archived inputs and the remaining analysis compare exactly.
+      for (const [index, effect] of recomputed.effects.entries()) {
+        verifyDerivedScore(effect, probe.report.effects[index], 'meanBrierGainAgainstPseudo')
+        verifyDerivedScore(effect, probe.report.effects[index], 'meanLogScoreGainAgainstPseudo')
+      }
+      verifyDerivedScore(recomputed.discrimination.pooled, probe.report.discrimination.pooled, 'brier')
+      for (const [index, row] of recomputed.discrimination.probes.entries()) {
+        verifyDerivedScore(row, probe.report.discrimination.probes[index], 'brier')
+      }
+    }
+    assert.deepEqual(recomputed, probe.report)
   } else {
     assert.equal(probe.dataset, undefined)
     assert.equal(probe.report, undefined)

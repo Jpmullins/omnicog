@@ -27,6 +27,8 @@ Start the servers in separate terminals. Copy `manifest.json`, `qwen.json`, `smo
 
 All **1,368** preregistered calls returned both token scores and measured usage within budget. The study used 163,357 input and 1,824 output tokens. Every route measured the same 48 claims and 456 conditions. The archive verifier reconstructs each request, checks the paired scores and selected answer, and obtains the original claim truths independently from the route lengths, sensor counts, and set intersections. [Qwen trials](qwen-run.json.gz) · [SmolLM2 trials](smollm-run.json.gz) · [Untrained trials](untrained-run.json.gz) · [Run digests](summary.json)
 
+On macOS arm64 the recomputed Qwen majority log-score gain differed from the stored result by approximately 4.7 × 10⁻¹⁸. Replay allows an absolute tolerance of 10⁻¹² for Brier and log scores derived through exponential or logarithmic functions. The verifier still checks the archived request and response evidence, source classifications, counts, log-odds contrasts, and all other reported fields exactly. [macOS package review](https://github.com/Jpmullins/omnicog/actions/runs/47110589769/job/144268005885)
+
 | Route | Absolute-agreement ICC | Pooled AUROC | Correct pooled decisions |
 | :--- | ---: | ---: | ---: |
 | Qwen3.8-27B | 0.562 | 0.855 | 38/48 |
