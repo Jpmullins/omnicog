@@ -18,6 +18,8 @@ This research directory contains the scientific foundations, experimental roadma
 - [Behavioral metrology pilot](./experiments/behavioral-metrology/README.md) records the first Experiment 0 run.
 - [Cross-family probe format pilot](./experiments/cross-family-metrology/README.md) records all 72 metered calls for a separate CPU model, including the responses the probe could not score.
 - [Paired context metrology](./experiments/paired-context-probes/README.md) adds message order, repeated sources, and incorrect partner controls.
+- [Two-letter response pilot](./experiments/choice-metrology/README.md) records the fixed-letter shortcut under counterbalanced answer labels.
+- [Literal probabilities and negative controls](./experiments/literal-metrology/README.md) compares two trained routes, an untrained model, and a consistency wrapper on 48 new claims.
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
@@ -27,7 +29,9 @@ This research directory contains the scientific foundations, experimental roadma
 - [Continuing kernel reorganization study](./experiments/kernel-reorganization/README.md) measures a qualified mid-run charter change against two fixed reading allocations through the production reducer and journal.
 - [Institution-specialized post-training pilot](./experiments/institutional-specialists/README.md) trains and evaluates 7B choice heads on independent task families and replays their decisions through the kernel.
 - [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
+- [100-cycle memory rotation](./experiments/diachronic-memory-rotation/README.md) evaluates those memory conditions across two model rotations and independent holdout episodes.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
+- [Live directed review](./experiments/directed-review/README.md) verifies receiver-specific views and compares two report formats on the same charter.
 - [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.
 - [Executable counterfactual fork](./experiments/counterfactual-fork/README.md) reruns only the review after an independently verified historical checkpoint.
 - [Control service operations](./operations.md) covers local deployment, run lifecycle, paired routes, and backup and restore.
