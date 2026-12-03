@@ -21,6 +21,18 @@ The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker
 
 The [continuing viability benchmark](experiments/continuing-viability/README.md) defines the acceptance workloads. They have no zero-risk winning policy. To qualify, each workload must produce weak single-agent performance in both initial feedback cycles on a prespecified calibration set. Holdout analysis keeps the full trajectory, with particular attention to preventable loss, recovery, and resource use.
 
+## Antigravity implementation integration
+
+Antigravity's five implementation commits continue the original research foundation. This branch integrates their capabilities into the production journal so archived Omnicog runs still replay and operators have one execution path. The source includes the kernel and charter templates, runtime and telemetry, and statistical tests for Experiments 0–3. [Source implementation history](https://github.com/Jpmullins/omnicog/compare/8bf66b5...e1538bf)
+
+| Source capability | Integration |
+| :--- | :--- |
+| Role and phase constraints, dissent, and adjudication | The suite uses phase-scoped visibility, quorum, independent evidence, and a human docket for designated outcomes. A ruling is head-pinned and replayable through the control API, CLI, and Observatory. |
+| Ledger, memory, projector, and certificates | The production ledger verifies nonempty exact-head journals and preserves checked source lineage, evidence memory invalidation, and public-key certificates. |
+| Counterfactual forks and shadow baselines | Port the executable fork and best-of-N baseline to the existing ledger and metered runner. |
+| Statistical metrology, calibration, and scaling | Port the mathematical estimators independently of the synthetic result generators. Keep simulated effects and actual model measurements visible in the evidence register. |
+| Provider and sandbox telemetry | Metered direct and A2A inference paths are exercised end to end. Coding relay metering and supported sandbox evidence adapters need separate integration checks. |
+
 ## Review log
 
 | Stage | Published review | Evidence |
@@ -40,3 +52,4 @@ The [continuing viability benchmark](experiments/continuing-viability/README.md)
 | Matched memory results | [`bb55392`](https://github.com/Jpmullins/omnicog/commit/bb55392d7d577711f90e9c3cf618e22693f64eb9) | Replayed the fetched archive, independently checked eight source proofs and four memory audit histories, and recomputed the estimates and accounting from 440 model receipts. Verified memory had lower regret on all four pairs. The adaptation intervals included zero. |
 | Native package review | [`715c458`](https://github.com/Jpmullins/omnicog/commit/715c4588a1b9784c2f259fe1e610405ebeb47352) | [Linux](https://github.com/Jpmullins/omnicog/actions/runs/47009918507) and [macOS](https://github.com/Jpmullins/omnicog/actions/runs/47009918773) passed installed or extracted package checks on arm64 and x64, including live desktop replay. |
 | Institutional MCP evidence access | [`ab5d0e4`](https://github.com/Jpmullins/omnicog/commit/ab5d0e49ebb6f5106ed29de671556e45fa829a2d) | Fetched the stage and reran a real stdio client against the CLI. Verified archive pinning, disclosure scope, event pagination, and tamper rejection. The full suite passed 132 tests. |
+| Bounded coordination model | [`89cbf48`](https://github.com/Jpmullins/omnicog/commit/89cbf483ec05c9d1ea11ed8ec565ef9a66b8fe48) | Reran the reducer exploration from the published stage. It reached 16,662 states through 30,345 admitted transitions. The full suite passed 133 tests. |

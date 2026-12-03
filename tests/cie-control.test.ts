@@ -31,7 +31,7 @@ const plan = {
   },
 }
 
-test('The control API authenticates, deduplicates, signs decisions, and preserves pause and cancel across restarts', { timeout: 12_000 }, async t => {
+test('The control API authenticates, deduplicates, signs decisions, and preserves lifecycle and adjudication across restarts', { timeout: 12_000 }, async t => {
   let inference = 0
   let onBlocked: (() => void) | undefined
   const model = createServer(async (request, reply) => {
@@ -134,4 +134,31 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   await service.close()
   service = await startOrganizationControl(settings)
   assert.equal((await until(cancel.id, 'canceled')).head, canceled.head)
+
+  const dissent = await (await submit({
+    ...plan, objective: 'Check whether the total is 41.', checks: [{ ...plan.checks[0], expected: '41' }],
+    spec: { ...plan.spec, adjudication: { ...plan.spec.adjudication, humanReview: 'counterexample' } },
+  }, 'dissent-run')).json()
+  const awaiting = await until(dissent.id, 'awaiting-adjudication')
+  assert.equal(awaiting.docket.proposed.reason, 'counterexample')
+  assert.equal(awaiting.decision, undefined)
+  const certificateUrl = service.url + '/v1/runs/' + dissent.id + '/certificate'
+  assert.equal((await fetch(certificateUrl, { headers: auth })).status, 409)
+  await service.close()
+  service = await startOrganizationControl(settings)
+  assert.deepEqual((await until(dissent.id, 'awaiting-adjudication')).docket, awaiting.docket)
+  const rule = (ruling: string, key: string) => fetch(service.url + '/v1/runs/' + dissent.id + '/ruling', {
+    method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+    body: JSON.stringify({ head: awaiting.head, docket: awaiting.docket.id, operator: 'qa-operator', ruling, rationale: 'Reviewed the pinned CSV.' }),
+  })
+  assert.equal((await rule('dismiss-counterexample', 'invalid-ruling')).status, 409)
+  assert.equal((await rule('uphold', 'valid-ruling')).status, 200)
+  const resolved = await until(dissent.id, 'complete')
+  assert.equal(resolved.decision.verdict, 'rejected')
+  assert.equal(resolved.decision.reason, 'human-adjudication')
+  assert.equal(resolved.docket.resolution.operator, 'qa-operator')
+  assert.equal((await rule('uphold', 'valid-ruling')).status, 200)
+  assert.equal((await rule('inconclusive', 'different-ruling')).status, 409)
+  const certified = await (await fetch(service.url + '/v1/runs/' + dissent.id + '/certificate', { headers: auth })).json()
+  assert.equal(verifyOrganizationCertificate(certified, { key: publicKey, now: Date.now(), expectedHead: resolved.head }).decision.verdict, 'rejected')
 })

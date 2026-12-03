@@ -97,6 +97,31 @@ test('Adjudication requires a supported quorum and retains a grounded minority v
   assert.throws(() => reduceOrg(veto, assess('counter', 'approve', 'public')), /falsifier cannot approve/)
 })
 
+test('A human docket preserves checked contradictions and permits dismissal of a model-only counterexample with independent support', () => {
+  const escalated = reduceOrg(undefined, { ...opened, spec: defineOrg({ ...spec,
+    budget: { ...spec.budget, toolCalls: 1 },
+    adjudication: { ...spec.adjudication, humanReview: 'counterexample' },
+  }) })
+  const state = [
+    { type: 'input.checked', receipt: receipt('supports', 'supports') } as const,
+    claim('author-a'), claim('author-b'), close('draft'),
+    assess('review-a', 'approve', 'supports'), assess('review-b', 'approve', 'supports'), close('review'),
+    { type: 'evidence.recorded', role: 'counter', receipt: receipt('dissent', 'contradicts') } as const,
+    assess('counter', 'reject', 'dissent'), close('verify'),
+  ].reduce<OrgState>(reduceOrg, escalated)
+  assert.equal(state.status, 'awaiting-adjudication')
+  assert.equal(state.docket?.proposed.reason, 'counterexample')
+  assert.equal(state.decision, undefined)
+  const event = { type: 'docket.resolved', docket: state.docket!.id, operator: 'independent-operator',
+    ruling: 'dismiss-counterexample', rationale: 'The claim of a contradiction did not reproduce.' } as const
+  assert.throws(() => reduceOrg(state, { ...event, docket: 'd'.repeat(64) }), /no longer open/)
+  const ruling = reduceOrg(state, event)
+  assert.equal(ruling.decision?.verdict, 'approved')
+  assert.equal(ruling.decision?.reason, 'human-adjudication')
+  assert.deepEqual(ruling.decision?.evidence, ['supports'])
+  assert.throws(() => reduceOrg(ruling, event), /no longer open/)
+})
+
 test('A failed assignment completes its role and leaves the remaining reviewers able to vote', () => {
   const partial = start({ type: 'role.failed', role: 'author-a', reason: 'Model unavailable.' }, claim('author-b'), close('draft'))
   const review = reduceOrg(partial, { type: 'role.failed', role: 'review-a', reason: 'Model unavailable.' })

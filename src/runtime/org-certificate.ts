@@ -2,6 +2,7 @@ import { createPublicKey, sign, verify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalJson, contentHash } from '../kernel/canonical.js'
+import { decisionReasonSchema } from '../kernel/events.js'
 import { replayJournal } from '../kernel/journal.js'
 import { artifactSchema, digest, identifier, timestamp } from '../kernel/spec.js'
 
@@ -27,7 +28,7 @@ const payload = z.strictObject({
   configurationHash: digest.optional(),
   decision: z.strictObject({
     verdict: z.enum(['approved', 'rejected', 'inconclusive']),
-    reason: z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum']),
+    reason: decisionReasonSchema,
     approvals: z.number().int().nonnegative(),
     families: z.number().int().nonnegative(),
   }),

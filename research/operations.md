@@ -19,11 +19,14 @@ Send JSON containing the organization `spec`, pinned `artifact`, full `artifactT
 | `POST /v1/runs/{id}/pause` | Pause queued or running work. |
 | `POST /v1/runs/{id}/resume` | Requeue a paused or failed run using its original configuration and routes. |
 | `POST /v1/runs/{id}/cancel` | Cancel queued or unfinished work. Running work first settles outstanding calls. |
+| `POST /v1/runs/{id}/ruling` | Resolve an open human adjudication docket at a captured journal head. Supply an `Idempotency-Key`. |
 | `GET /v1/runs/{id}/events?head={sha256}` | Export the JSONL journal at the captured head. Retry status and export if the head changed. |
 | `GET /v1/runs/{id}/certificate` | Issue a completed decision certificate when the service has an Ed25519 private key supplied with `--private-key`. |
 | `GET /v1/organizations/{id}/memory?subject={subject}` | Read current facts from the optional evidence store configured with `--memory`. |
 
 On orderly shutdown the service settles active calls and pauses unfinished runs. After an unexpected exit it reconstructs job status from the journal. Review any paused job and resume it explicitly. Calls with unknown usage consume their reservation. A retried role must fit the remaining budget. Restart with the same route configuration to finish existing jobs.
+
+Set `spec.adjudication.humanReview` to `counterexample` or `nonapproval` to require a ruling for those outcomes. The status and exported journal report the docket ID and proposed decision. The ruling request contains `head`, `docket`, `operator`, `ruling`, and `rationale`. Rulings can uphold the proposed verdict, mark it inconclusive, or dismiss a model counterexample when an independent check supports the claim and the original reviewers met quorum. A directly checked contradiction still blocks approval. The service token authorizes the ruling. The operator field records the identity declared by that authorized client. To rule on an offline run, use `org rule --ledger runs.sqlite --run run-id --input ruling.json`.
 
 ## Paired worker routes
 

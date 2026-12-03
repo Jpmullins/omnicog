@@ -33,6 +33,9 @@ const assessmentSchema = z.strictObject({
 })
 export const submissionSchema = z.discriminatedUnion('kind', [claimSchema, assessmentSchema])
 export type Submission = z.infer<typeof submissionSchema>
+export const docketRulingSchema = z.enum(['uphold', 'inconclusive', 'dismiss-counterexample'])
+export const decisionReasonSchema = z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum', 'human-adjudication'])
+export type DecisionReason = z.infer<typeof decisionReasonSchema>
 
 const measuredCounter = z.number().int().min(0).max(100_000_000_000)
 export const inferenceReceiptSchema = z.strictObject({
@@ -68,6 +71,8 @@ export const orgEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('run.paused'), reason: summary }),
   z.strictObject({ type: z.literal('run.resumed') }),
   z.strictObject({ type: z.literal('run.canceled'), reason: summary }),
+  z.strictObject({ type: z.literal('docket.resolved'), docket: digest, operator: identifier,
+    ruling: docketRulingSchema, rationale: summary }),
 ])
 
 export type OrgEvent = z.infer<typeof orgEventSchema>

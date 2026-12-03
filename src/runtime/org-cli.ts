@@ -17,6 +17,7 @@ import type { JournalRecord } from '../kernel/journal.js'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
 import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { EvidenceMemory } from './evidence-memory.js'
+import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { checkInput, csvTotalCheck } from './org-checks.js'
 import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
@@ -98,6 +99,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
       'omnicog org mcp --manifest granted-runs.json',
+      'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
@@ -138,6 +140,24 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command === 'mcp') {
     const { values } = parseArgs({ args: flags, options: { manifest: { type: 'string' } } })
     await runOrganizationMcp(resolve(required(values.manifest, 'manifest')), readText)
+    return
+  }
+  if (command === 'rule') {
+    const { values } = parseArgs({ args: flags, options: {
+      ledger: { type: 'string' }, run: { type: 'string' }, input: { type: 'string' }, archive: { type: 'string' },
+    } })
+    const database = resolve(required(values.ledger, 'ledger'))
+    const input = docketResolutionSchema.parse(JSON.parse(await readText(resolve(required(values.input, 'input')), configLimit)))
+    const run = identifier.parse(required(values.run, 'run'))
+    const archive = values.archive && resolve(values.archive)
+    if (database === archive) throw new Error('Choose an archive path separate from the ledger.')
+    const ledger = new OrgLedger(database)
+    try {
+      const command = 'ruling-' + hashJson(input)
+      const { snapshot } = resolveOrganizationDocket(ledger, run, input, command)
+      if (archive) await saveOutput(archive, ledger.export(run, snapshot.head.hash))
+      console.log(JSON.stringify({ run, head: snapshot.head.hash, decision: snapshot.state.decision, docket: snapshot.state.docket }))
+    } finally { ledger.close() }
     return
   }
   if (command === 'certify' || command === 'verify-certificate' || command === 'memory') {
@@ -205,7 +225,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
       if (output === path) throw new Error('Choose a recording path different from the source journal.')
       await recording(output, records, head)
     }
-    console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status, decision: snapshot.state.decision }))
+    console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status,
+      decision: snapshot.state.decision, docket: snapshot.state.docket }))
     return
   }
   if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
@@ -254,7 +275,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       models, resume: values.resume, signal: controller.signal })
     if (archive) await saveOutput(archive, ledger.export(run, head.hash))
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
-    console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, spent: state.spent }))
+    console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket, spent: state.spent }))
     if (state.status === 'paused') process.exitCode = 130
     if (state.status === 'budget-breached') process.exitCode = 2
   } finally {

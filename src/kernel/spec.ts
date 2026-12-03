@@ -57,6 +57,7 @@ export const orgSpecSchema = z.strictObject({
     minimumApprovals: z.number().int().min(1).max(1024),
     minimumFamilies: z.number().int().min(1).max(1024),
     requireSupportingEvidence: z.boolean(),
+    humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
   }),
 }).superRefine((spec, context) => {
   const addIssue = (path: (number | string)[], message: string) => context.addIssue({ code: 'custom', path, message })

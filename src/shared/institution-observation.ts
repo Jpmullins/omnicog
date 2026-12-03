@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { decisionReasonSchema, docketRulingSchema } from '../kernel/events.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -16,6 +17,7 @@ export const institutionObservationSchema = z.strictObject({
   artifact,
   approvalRule: z.strictObject({
     minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
+    humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
   }),
   phases: z.array(z.strictObject({
     id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
@@ -36,10 +38,14 @@ export const institutionObservationSchema = z.strictObject({
     sequence: z.number().int().positive(), at: timestamp, reviewer: z.string().min(1).max(160),
     verdict: z.enum(['reject', 'abstain']), text: z.string().min(1).max(16_384), evidence: z.array(id).max(64),
   })).max(32_768),
+  docket: z.strictObject({
+    id: digest, openedAt: timestamp, verdict: z.enum(['rejected', 'inconclusive']), evidence: z.array(id).max(65_536),
+    resolution: z.strictObject({ at: timestamp, operator: id, rationale: z.string().min(1).max(16_384), ruling: docketRulingSchema }).optional(),
+  }).optional(),
   decision: z.strictObject({
     at: timestamp,
     verdict: z.enum(['approved', 'rejected', 'inconclusive']),
-    reason: z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum']),
+    reason: decisionReasonSchema,
     approvals: z.number().int().nonnegative(), families: z.number().int().nonnegative(), evidence: z.array(id).max(65_536),
   }).optional(),
 })
@@ -56,6 +62,10 @@ export function institutionAt(observation: InstitutionObservation, time: number)
     evidence: observation.evidence.filter(item => item.at <= time),
     dissent: observation.dissent.filter(item => item.at <= time),
     spending: observation.spending.filter(item => item.at <= time),
+    docket: observation.docket && observation.docket.openedAt <= time ? {
+      ...observation.docket,
+      resolution: observation.docket.resolution && observation.docket.resolution.at <= time ? observation.docket.resolution : undefined,
+    } : undefined,
     decision: observation.decision && observation.decision.at <= time ? observation.decision : undefined,
   }
 }

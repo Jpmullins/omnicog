@@ -28,7 +28,8 @@ export async function organizationMcpServer(manifestPath: string, read: Reader) 
     try {
       const records = [...readJournalLines(await read(pin.path, maxJournalBytes))].map(parseRecord)
       const snapshot = replayJournal(records, head)
-      if (snapshot.head.run !== id || snapshot.state.status === 'running' || snapshot.state.status === 'paused') throw new Error('The journal is not closed.')
+      if (snapshot.head.run !== id || (snapshot.state.status !== 'complete' && snapshot.state.status !== 'canceled'
+        && snapshot.state.status !== 'budget-breached')) throw new Error('The journal is not closed.')
       return { records, snapshot }
     } catch {
       throw new Error('The granted institution journal could not be verified.')

@@ -100,6 +100,17 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
           governance.phases[frame.state.phase].openedAt = record.at
           for (const id of state.spec.phases[frame.state.phase].participants) update(id, 'queued', record.at)
         }
+        if (frame.state.status === 'awaiting-adjudication' && frame.state.docket) {
+          const { id, proposed } = frame.state.docket
+          governance.docket = { id, openedAt: record.at, verdict: proposed.verdict === 'rejected' ? 'rejected' : 'inconclusive', evidence: proposed.evidence }
+          post(record, coordinator, 'Opened a human adjudication docket.')
+        }
+        break
+      case 'docket.resolved':
+        if (governance.docket) governance.docket.resolution = {
+          at: record.at, operator: event.operator, ruling: event.ruling, rationale: event.rationale,
+        }
+        post(record, coordinator, event.rationale)
         break
       case 'run.paused':
       case 'run.canceled':

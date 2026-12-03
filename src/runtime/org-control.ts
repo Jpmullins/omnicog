@@ -10,6 +10,7 @@ import { canonicalJson, contentHash, hashJson } from '../kernel/canonical.js'
 import { evidenceSchema } from '../kernel/events.js'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
 import { EvidenceMemory } from './evidence-memory.js'
+import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { issueOrganizationCertificate } from './org-certificate.js'
 import { checkInput, csvTotalCheck } from './org-checks.js'
 import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
@@ -28,7 +29,7 @@ const configurationSchema = z.strictObject({
 type Configuration = z.infer<typeof configurationSchema>
 export const controlRoutesSchema = z.array(orgRouteSchema).min(1).max(1024)
 type Routes = z.infer<typeof controlRoutesSchema>
-type JobStatus = 'queued' | 'running' | 'paused' | 'complete' | 'canceled' | 'budget-breached' | 'failed'
+type JobStatus = 'queued' | 'running' | 'paused' | 'awaiting-adjudication' | 'complete' | 'canceled' | 'budget-breached' | 'failed'
 type Job = { id: string; status: JobStatus; config: string; config_hash: string; intent: 'pause' | 'cancel' | null; last_error: string | null }
 const serviceLease = 'org-control-plane'
 const keyDigest = (key: string) => createHash('sha256').update(key).digest()
@@ -114,14 +115,14 @@ export async function startOrganizationControl(options: {
   function publicState(job: Job) {
     const snapshot = ledger.load(job.id)
     return { id: job.id, status: job.status, pendingAction: job.intent ?? undefined, error: job.last_error ?? undefined,
-      head: snapshot?.head.hash, decision: snapshot?.state.decision, spent: snapshot?.state.spent }
+      head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent }
   }
 
   function cancelJournal(id: string) {
     if (!ledger.acquire(id, owner)) throw new RequestError(409, 'An executor holds the run lease. Retry after it stops.')
     try {
       let snapshot = ledger.load(id)
-      if (!snapshot || (snapshot.state.status !== 'running' && snapshot.state.status !== 'paused')) return snapshot?.state.status ?? 'canceled'
+      if (!snapshot || !['running', 'paused', 'awaiting-adjudication'].includes(snapshot.state.status)) return snapshot?.state.status ?? 'canceled'
       for (const [request, reservation] of snapshot.state.reservations) {
         if (reservation.settled) continue
         ledger.append({ run: id, owner, command: randomUUID(), expectedHead: snapshot.head.hash,
@@ -137,7 +138,7 @@ export async function startOrganizationControl(options: {
   }
 
   try {
-    const recover = database.prepare("SELECT id, status, config, config_hash, intent, last_error FROM org_jobs WHERE status = 'running'").all()
+    const recover = database.prepare("SELECT id, status, config, config_hash, intent, last_error FROM org_jobs WHERE status IN ('running','awaiting-adjudication')").all()
     for (const row of recover as Job[]) {
       if (row.intent === 'cancel') {
         try { set(row.id, cancelJournal(row.id)) }
@@ -149,7 +150,7 @@ export async function startOrganizationControl(options: {
       }
       else {
         const archived = ledger.load(row.id)?.state.status
-        set(row.id, archived === 'complete' || archived === 'canceled' || archived === 'budget-breached' ? archived : 'paused')
+        set(row.id, archived && archived !== 'running' ? archived : 'paused')
       }
     }
   } catch (error) {
@@ -262,6 +263,19 @@ export async function startOrganizationControl(options: {
     if (!memory) throw new RequestError(503, 'The service has no evidence memory database.')
     response.json(memory.current({ organization: identifier.parse(request.params.id), subject: identifier.parse(request.query.subject) }))
   })
+  app.post('/v1/runs/:id/ruling', (request, response) => {
+    const run = find(identifier.parse(request.params.id))
+    const input = docketResolutionSchema.parse(request.body)
+    const key = identifier.parse(request.get('Idempotency-Key'))
+    if (run.status !== 'awaiting-adjudication' && run.status !== 'complete') throw new RequestError(409, 'The run has no adjudication docket.')
+    try {
+      const { snapshot } = resolveOrganizationDocket(ledger, run.id, input, key)
+      set(run.id, snapshot.state.status)
+    } catch (error) {
+      throw new RequestError(409, error instanceof Error ? error.message : 'The ruling could not be recorded.')
+    }
+    response.json(publicState(find(run.id)))
+  })
 
   app.post('/v1/runs/:id/:action', (request, response) => {
     const job = find(identifier.parse(request.params.id))
@@ -277,7 +291,7 @@ export async function startOrganizationControl(options: {
       database.prepare('UPDATE org_jobs SET intent = ? WHERE id = ?').run(action, job.id)
       running.get(job.id)?.signal.abort()
     } else if (action === 'pause' && job.status === 'queued') set(job.id, 'paused')
-    else if (action === 'cancel' && ['queued', 'paused', 'failed'].includes(job.status)) set(job.id, cancelJournal(job.id))
+    else if (action === 'cancel' && ['queued', 'paused', 'awaiting-adjudication', 'failed'].includes(job.status)) set(job.id, cancelJournal(job.id))
     else throw new RequestError(409, 'The action does not match the run state.')
     response.status(202).json(publicState(find(job.id)))
   })

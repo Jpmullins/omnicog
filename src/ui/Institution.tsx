@@ -13,13 +13,14 @@ const decisionReason = {
   counterexample: 'Counterexample verified',
   'no-claim': 'No claim reached review',
   'insufficient-quorum': 'Approval quorum fell short',
+  'human-adjudication': 'Human ruling recorded',
 }
 
 export function Institution({ history, displayed, position }: { history: Observation; displayed: Observation; position: ReplayPosition }) {
   const activity = useMemo(() => replayActivity(history), [history])
   const institution = displayed.institution
   if (!institution) return null
-  const { decision, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
+  const { decision, docket, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
   const used = institution.spending.at(-1)?.total
   const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
   const limit = budget.inputTokens + budget.outputTokens
@@ -31,7 +32,9 @@ export function Institution({ history, displayed, position }: { history: Observa
       <div className="panel-title"><span id="institution-decision"><ShieldCheck size={16} /> Decision</span></div>
       <div className="institution-decision">
         <div>
-          <h2>{decision ? decisionReason[decision.reason] : 'Awaiting a recorded decision'}</h2>
+          <h2>{decision ? decisionReason[decision.reason] : docket ? 'Awaiting human adjudication' : 'Awaiting a recorded decision'}</h2>
+          {docket && !docket.resolution && <p>Proposed verdict <strong>{docket.verdict}</strong>. {docket.evidence.length > 0 && <>Receipts <strong>{docket.evidence.join(', ')}</strong>.</>}</p>}
+          {docket?.resolution && <p><strong>{docket.resolution.operator}</strong> · {docket.resolution.rationale}</p>}
           {decision && <p>{decision.approvals} {decision.approvals === 1 ? 'approval' : 'approvals'} across {decision.families} {decision.families === 1 ? 'model family' : 'model families'}.</p>}
           {decision?.evidence.length ? <p>Decision evidence <strong>{decision.evidence.join(', ')}</strong></p> : null}
         </div>

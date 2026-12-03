@@ -1,5 +1,5 @@
 import { hashJson } from './canonical.js'
-import type { EvidenceReceipt, MemoryFact, OrgEvent, Submission } from './events.js'
+import type { DecisionReason, EvidenceReceipt, MemoryFact, OrgEvent, Submission } from './events.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
@@ -9,14 +9,14 @@ type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt
 type Reservation = { role: string; limit: Usage; settled: boolean }
 export type Decision = {
   verdict: 'approved' | 'rejected' | 'inconclusive'
-  reason: 'quorum' | 'counterexample' | 'no-claim' | 'insufficient-quorum'
+  reason: DecisionReason
   approvals: number
   families: number
   evidence: string[]
 }
 
 export type OrgState = {
-  status: 'running' | 'paused' | 'complete' | 'canceled' | 'budget-breached'
+  status: 'running' | 'paused' | 'awaiting-adjudication' | 'complete' | 'canceled' | 'budget-breached'
   spec: OrgSpec
   specHash: string
   artifact: ArtifactPin
@@ -30,6 +30,11 @@ export type OrgState = {
   spent: Usage
   reserved: Usage
   decision?: Decision
+  docket?: {
+    id: string
+    proposed: Decision
+    resolution?: Omit<Extract<OrgEvent, { type: 'docket.resolved' }>, 'type' | 'docket'>
+  }
   reason?: string
 }
 
@@ -116,14 +121,14 @@ function recordOutcome(state: OrgState, roleId: string, outcome: Outcome): OrgSt
   return { ...state, outcomes: [...state.outcomes, { phase: state.phase, role: roleId, outcome }] }
 }
 
-function adjudicate(state: OrgState): Decision {
+function adjudicate(state: OrgState, dismissModelCounterexamples = false): Decision {
   const latest = new Map(state.outcomes.map(({ role, outcome }) => [role, outcome]))
   const approvers = state.spec.roles.filter(role => {
     const outcome = latest.get(role.id)
     return role.kind === 'reviewer' && outcome?.kind === 'assessment' && outcome.verdict === 'approve'
   })
   const families = new Set(approvers.map(role => role.family)).size
-  const counterexamples = new Set(state.outcomes.flatMap(({ outcome }) =>
+  const counterexamples = new Set(dismissModelCounterexamples ? [] : state.outcomes.flatMap(({ outcome }) =>
     outcome.kind === 'assessment' && outcome.verdict === 'reject'
       ? outcome.evidence.filter(id => state.evidence.get(id)?.receipt.finding === 'contradicts')
       : []))
@@ -143,6 +148,37 @@ function adjudicate(state: OrgState): Decision {
   }))
   return { verdict: quorum ? 'approved' : 'inconclusive', reason: quorum ? 'quorum' : 'insufficient-quorum',
     approvals: approvers.length, families, evidence: [...evidence] }
+}
+
+function closeDecision(state: OrgState): OrgState {
+  const proposed = adjudicate(state)
+  const escalation = state.spec.adjudication.humanReview
+  if ((escalation === 'counterexample' && proposed.reason === 'counterexample')
+    || (escalation === 'nonapproval' && proposed.verdict !== 'approved')) {
+    const id = hashJson({ spec: state.specHash, artifact: state.artifact, phase: state.phase, proposed })
+    return { ...state, status: 'awaiting-adjudication', docket: { id, proposed } }
+  }
+  return { ...state, status: 'complete', decision: proposed }
+}
+
+function resolveDocket(state: OrgState, event: Extract<OrgEvent, { type: 'docket.resolved' }>): OrgState {
+  if (state.status !== 'awaiting-adjudication' || !state.docket || state.docket.id !== event.docket) {
+    throw new Error('The adjudication docket is no longer open.')
+  }
+  let decision = state.docket.proposed
+  if (event.ruling === 'dismiss-counterexample') {
+    const reviewed = adjudicate(state, true)
+    if (decision.reason !== 'counterexample' || reviewed.verdict !== 'approved' || !reviewed.evidence.some(id => {
+      const receipt = state.evidence.get(id)
+      return receipt?.checked && receipt.receipt.finding === 'supports'
+    })) throw new Error('Dismissing a model counterexample requires approval quorum and supporting independent computation.')
+    decision = reviewed
+  } else if (event.ruling === 'inconclusive') {
+    decision = { ...decision, verdict: 'inconclusive' }
+  }
+  const { operator, ruling, rationale } = event
+  return { ...state, status: 'complete', decision: { ...decision, reason: 'human-adjudication' },
+    docket: { ...state.docket, resolution: { operator, ruling, rationale } } }
 }
 
 export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgState {
@@ -190,7 +226,8 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (state.status !== 'paused') throw new Error('Only a paused run can resume.')
     return { ...state, status: 'running', reason: undefined }
   }
-  if (event.type === 'run.canceled' && (state.status === 'running' || state.status === 'paused')) {
+  if (event.type === 'docket.resolved') return resolveDocket(state, event)
+  if (event.type === 'run.canceled' && (state.status === 'running' || state.status === 'paused' || state.status === 'awaiting-adjudication')) {
     return { ...state, status: 'canceled', reason: event.reason }
   }
   if (state.status !== 'running') throw new Error('The run is not accepting participant work.')
@@ -237,7 +274,7 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
         throw new Error('Wait for every role and outstanding reservation before closing a phase.')
       }
       if (state.phase + 1 === state.spec.phases.length || (phase.kind === 'draft' && recorded.every(({ outcome }) => outcome.kind === 'failure'))) {
-        return { ...state, status: 'complete', decision: adjudicate(state) }
+        return closeDecision(state)
       }
       return { ...state, phase: state.phase + 1 }
     }
