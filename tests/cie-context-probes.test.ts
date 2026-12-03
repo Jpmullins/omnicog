@@ -46,3 +46,39 @@ test('Metrology meters order, same-source repetition, and incorrect partner cont
   await assert.rejects(runProbeExperiment(invalid, {}, signal), /same-source report/)
   assert.equal(inputs.length, 22)
 })
+
+test('Constrained metrology keeps choice meaning matched across probes and counterbalances it across draws', async t => {
+  const received: string[][] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body))
+    assert.deepEqual(body.structured_outputs, { choice: ['A', 'B'] })
+    const [data, labels] = body.messages[1].content.split('\nAnswer labels: ')
+    const claim = JSON.parse(data).claim
+    const truth = claim === 'A reading of 4 is even.' || claim === 'A reading of 7 is odd.'
+    received.push([claim, labels])
+    const letter = labels.match(truth ? /([AB]) = true/ : /([AB]) = false/)[1]
+    return Response.json({ choices: [{ message: { content: letter }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 42, completion_tokens: 1 } })
+  })
+  const plan = probeExperimentSchema.parse({ version: 1, model: 'fixture', seed: 7, draws: 2, concurrency: 1, resamples: 100,
+    choiceDecoding: 'constrained', probes: ['literal', 'polarity', 'option-order'],
+    items: [
+      { id: 'even', claim: 'A reading of 4 is even.', negation: 'A reading of 4 is odd.', truth: true },
+      { id: 'odd', claim: 'A reading of 7 is even.', negation: 'A reading of 7 is odd.', truth: false },
+    ].map(item => ({ ...item, paraphrase: item.claim,
+      interventions: [{ kind: 'evidence', direction: item.truth ? 1 : -1, message: 'The reading was confirmed.', placebo: 'The reading was logged.' }],
+    })),
+    route: { id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:5000/v1',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 1024, maxOutputTokens: 8 },
+    budget: { ...zeroUsage, inferenceCalls: 24, inputTokens: 24576, outputTokens: 192 },
+  })
+  const result = await runProbeExperiment(plan, {}, new AbortController().signal)
+  assert.ok('report' in result && result.report)
+  assert.equal(result.report.absoluteAgreementICC, 1)
+  assert.equal(result.usable, 24)
+  assert.equal(result.spend.outputTokens, 24)
+  assert.equal(received[0][1], received[1][1])
+  assert.deepEqual(received[2][1].split(', '), received[0][1].split(', ').reverse())
+  assert.notEqual(received[0][1], received[12][1])
+  assert.notEqual(result.trials[0].requestHash, result.trials[12].requestHash)
+})

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "qwen",
+      "kind": "probe",
+      "input": "qwen.json",
+      "report": "qwen-run.json"
+    },
+    {
+      "id": "smollm",
+      "kind": "probe",
+      "input": "smollm.json",
+      "report": "smollm-run.json"
+    }
+  ]
+}

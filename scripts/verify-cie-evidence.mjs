@@ -12,7 +12,7 @@ import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '.
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
 import { assessMetrology } from '../build/src/bench/metrology.js'
-import { probeExperimentSchema } from '../build/src/bench/probe-runner.js'
+import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
 import { bootstrapMean } from '../build/src/bench/statistics.js'
 import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
@@ -48,15 +48,27 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   if (!allowUnusable) assert.equal(probe.complete, true)
   const usage = { ...zeroUsage }
   const observed = new Map()
+  const conditions = new Map(probeConditions(plan).map(condition => [condition.item + '/' + condition.condition, condition]))
+  const connect = connectMeteredRoute(plan.route, plan.model, {})
   for (const trial of probe.trials) {
     assert.ok(trial.assent === undefined || typeof trial.assent === 'boolean')
     const key = trial.item + '/' + trial.condition
     const draws = observed.get(key) ?? new Map()
     assert.ok(!draws.has(trial.draw) && Number.isInteger(trial.draw) && trial.draw >= 0 && trial.draw < plan.draws)
+    const condition = conditions.get(key)
+    assert.ok(condition)
+    const request = probeRequest(plan, condition, trial.draw)
+    const call = connect(request.system, request.prompt, request.choices)
+    assert.equal(trial.requestHash, call.requestHash)
+    if (request.choices && trial.assent !== undefined) {
+      const letter = trial.assent ? request.trueLetter : request.choices.find(choice => choice !== request.trueLetter)
+      assert.equal(trial.responseHash, contentHash(letter))
+    }
     draws.set(trial.draw, trial.assent)
     observed.set(key, draws)
     for (const unit of usageKeys) usage[unit] += trial.usage[unit]
   }
+  assert.equal(probe.expected, conditions.size * plan.draws)
   assert.deepEqual(usage, probe.spend)
   const samples = (item, condition) => {
     const key = item + '/' + condition

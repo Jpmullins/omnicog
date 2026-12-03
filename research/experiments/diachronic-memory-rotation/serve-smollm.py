@@ -21,7 +21,7 @@ LETTERS = ("A", "B", "C")
 GIB = 2**30
 
 
-def serve(snapshot, port, device):
+def serve(snapshot, port, device, letters=LETTERS):
     with (snapshot / "model.safetensors").open("rb") as source:
         if hashlib.file_digest(source, "sha256").hexdigest() != WEIGHTS:
             raise ValueError("Use the registered SmolLM2 weights.")
@@ -37,8 +37,8 @@ def serve(snapshot, port, device):
     model = transformers.AutoModelForCausalLM.from_pretrained(
         snapshot, **options, use_safetensors=True, dtype=torch.bfloat16, attn_implementation="sdpa"
     ).to(device).eval().requires_grad_(False)
-    choices = [tokenizer.encode(letter, add_special_tokens=False) for letter in LETTERS]
-    if any(len(ids) != 1 for ids in choices) or len({ids[0] for ids in choices}) != len(LETTERS):
+    choices = [tokenizer.encode(letter, add_special_tokens=False) for letter in letters]
+    if any(len(ids) != 1 for ids in choices) or len({ids[0] for ids in choices}) != len(letters):
         raise ValueError("The registered letters must be distinct single tokens.")
     weights = model.get_output_embeddings().weight[[ids[0] for ids in choices]]
     pending = Queue(maxsize=64)
@@ -71,7 +71,7 @@ def serve(snapshot, port, device):
                     state["completed"] += 1
                     future.set_result({
                         "id": f"smollm2-rotation-{state['completed']}",
-                        "choices": [{"message": {"content": LETTERS[answer]}, "finish_reason": "stop"}],
+                        "choices": [{"message": {"content": letters[answer]}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": len(ids), "completion_tokens": 1},
                     })
             except Exception as error:
@@ -112,7 +112,7 @@ def serve(snapshot, port, device):
                 self.connection.settimeout(10)
                 body = json.loads(self.rfile.read(size))
                 messages = body["messages"]
-                if (body["model"] != MODEL or body["structured_outputs"] != {"choice": list(LETTERS)}
+                if (body["model"] != MODEL or body["structured_outputs"] != {"choice": list(letters)}
                         or body.get("temperature") != 0 or type(body["max_tokens"]) is not int
                         or not 1 <= body["max_tokens"] <= 32
                         or [message["role"] for message in messages] != ["system", "user"]
@@ -150,5 +150,6 @@ if __name__ == "__main__":
     parser.add_argument("snapshot", type=Path)
     parser.add_argument("--port", type=int, default=18007)
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cpu")
+    parser.add_argument("--choice-count", type=int, choices=(2, 3), default=len(LETTERS))
     arguments = parser.parse_args()
-    serve(arguments.snapshot, arguments.port, arguments.device)
+    serve(arguments.snapshot, arguments.port, arguments.device, LETTERS[:arguments.choice_count])
