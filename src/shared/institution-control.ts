@@ -5,11 +5,21 @@ import type { Observation } from './observation.js'
 
 export const institutionRunStatus = z.enum(['queued', 'running', 'paused', 'awaiting-adjudication', 'complete', 'canceled', 'budget-breached', 'failed'])
 export const institutionPermissionSchema = z.enum(['read', 'submit', 'operate', 'rule', 'certify'])
+const calibrationCount = z.number().int().nonnegative()
+const calibrationWindow = z.object({
+  window: calibrationCount, current: z.object({ count: calibrationCount, errors: calibrationCount }),
+  previous: z.object({ count: calibrationCount, errors: calibrationCount }),
+})
+const calibrationGroup = z.object({ received: calibrationCount, pending: calibrationCount,
+  latest: calibrationWindow.nullable(), firstAlert: calibrationWindow.nullable() })
 export const institutionRunSchema = z.object({
   id: identifier, status: institutionRunStatus, head: digest.optional(), phase: identifier.optional(),
   name: z.string().min(1).max(160).optional(),
   futurePhases: z.array(identifier).max(31).optional(), error: summary.optional(),
   pendingAction: z.enum(['pause', 'cancel']).optional(), docket: z.object({ id: digest }).optional(),
+  calibration: z.object({ profile: identifier, state: z.enum(['collecting', 'clear', 'drifted']), blocked: z.boolean(),
+    windowSize: calibrationCount, groups: z.object({ clean: calibrationGroup, flawed: calibrationGroup }),
+  }).optional(),
 })
 export const institutionRunPageSchema = z.object({
   runs: z.array(institutionRunSchema).max(25), next: z.string().regex(/^[1-9][0-9]{0,14}$/).nullable(),

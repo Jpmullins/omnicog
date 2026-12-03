@@ -216,13 +216,15 @@ export async function startOrganizationControl(options: {
   }
   function publicState(job: Job) {
     const snapshot = ledger.load(job.id)
+    const profile = calibration && calibrationFor(storedConfigurationSchema.parse(JSON.parse(job.config)))
     return { id: job.id, status: job.status, pendingAction: job.intent ?? undefined, error: job.last_error ?? undefined,
       head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent,
       name: snapshot?.state.spec.name, phase: snapshot?.state.spec.phases[snapshot.state.phase].id,
       ...(snapshot?.state.viabilityPauses && { viabilityPauses: snapshot.state.viabilityPauses }),
       futurePhases: job.status === 'paused' && snapshot ? snapshot.state.spec.phases.flatMap((phase, index) =>
         index > snapshot.state.phase && !snapshot.state.steering?.some(entry => entry.phaseIndex === index) ? [phase.id] : []) : undefined,
-      ...(snapshot?.state.reorganization && { specHash: snapshot.state.specHash, reorganizations: snapshot.state.reorganizationHistory }) }
+      ...(snapshot?.state.reorganization && { specHash: snapshot.state.specHash, reorganizations: snapshot.state.reorganizationHistory }),
+      ...(profile && { calibration: calibration?.status(profile) }) }
   }
 
   function cancelJournal(id: string) {

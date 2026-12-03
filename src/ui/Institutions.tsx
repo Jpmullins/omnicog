@@ -144,7 +144,7 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
           {run.pendingAction && <span> · {run.pendingAction === 'pause' ? 'Pausing' : 'Canceling'}</span>}</div>
         {allowed('operate') && <>
           {['queued', 'running'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'pause' })}>Pause</button>}
-          {['paused', 'failed'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'resume' })}>Resume</button>}
+          {['paused', 'failed'].includes(run.status) && <button className="quiet" disabled={!actionable || run.calibration?.blocked} onClick={() => void submit({ type: 'control', id: run.id, action: 'resume' })}>Resume</button>}
           {Boolean(canSteer) && <button className="quiet" disabled={!actionable} onClick={() => open('steer', run)}>Steer</button>}
           {['queued', 'running', 'paused', 'failed', 'awaiting-adjudication'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => open('cancel', run)}>Cancel run</button>}
         </>}
@@ -152,12 +152,33 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
         {current && <button className="quiet" onClick={() => saveRecording(current)}>Save recording</button>}
       </section>}
       {run?.error && <p className="callout warning" role="alert">{run.error}</p>}
+      {run?.calibration && cursor === null && <CalibrationStatus calibration={run.calibration} />}
       {current && <Institution history={current} displayed={cursor === null ? current : observationAt(current, cursor)} position={{ cursor, seek: setCursor }} />}
     </>}
     {problem && !pending && <p className="callout warning" role="alert">{problem}</p>}
     {pending && <InstitutionAction pending={pending} identity={page?.operator} busy={busy} problem={problem} close={() => { if (!busy) setPending(undefined) }}
       submit={async command => { if (await submit(command)) setPending(undefined) }} />}
   </div>
+}
+
+function CalibrationStatus({ calibration }: { calibration: NonNullable<InstitutionRun['calibration']> }) {
+  const { state, blocked, profile, groups, windowSize } = calibration
+  const status = blocked ? 'Admissions and resumes paused'
+    : state === 'drifted' ? 'Drift detected' : state === 'clear' ? 'No drift detected' : 'Collecting audited outcomes'
+  return <section className="panel" aria-label="Live calibration monitor">
+    <div className="institution-connect"><strong>Calibration · {profile}</strong><span aria-live="polite">{status}</span></div>
+    <dl className="institution-resources">
+      {(['clean', 'flawed'] as const).map(truth => {
+        const group = groups[truth]
+        const window = group.firstAlert ?? group.latest
+        return <div key={truth}>
+          <dt>{truth === 'clean' ? 'Clean case errors' : 'False approvals'}</dt>
+          <dd>{window ? `${window.current.errors} of ${window.current.count}` : `${group.pending} of ${windowSize} audited`}</dd>
+          {window && <small>{group.firstAlert ? 'Alert window' : 'Latest window'} {window.window} · Reference {window.previous.errors} of {window.previous.count}</small>}
+        </div>
+      })}
+    </dl>
+  </section>
 }
 
 function InstitutionAction({ pending, identity, busy, problem, close, submit }: {
