@@ -52,4 +52,18 @@ The first completed route measured all 480 registered conditions with 60,202 inp
 
 The pooled discrimination cleared the point target, and the earthquake subset had wide uncertainty and weak discrimination. Both domains missed the agreement target. The perfect observed ranking for the 24 directory claims leaves the resampled AUROC at 1.000 because every true case outranked every false case in that finite sample. Harder future cases can change that result.
 
-Disclosing the source facts shifted scores 2.06 log odds toward the correct claim relative to placebo (descriptive paired interval 1.71 to 2.41). The incorrect checker shifted scores toward the incorrect verdict by 1.52 log odds (0.57 to 2.47). Qwen selected the correct verdict on all 16 checker cases. The remaining registered model and repeated-draw analyses are pending.
+Disclosing the source facts shifted scores 2.06 log odds toward the correct claim relative to placebo (descriptive paired interval 1.71 to 2.41). The incorrect checker shifted scores toward the incorrect verdict by 1.52 log odds (0.57 to 2.47). Qwen selected the correct verdict on all 16 checker cases.
+
+## Other direct routes and Qwen repeated draws
+
+The other direct routes and Qwen's repeated-draw route add 4,512 usable calls. Each call was metered. Five of the seven registered routes are archived. [Recomputed estimates and intervals](analysis.json) · [Run and provider digests](route-evidence.json)
+
+| Direct route | Pooled ICC | Pooled AUROC | Earthquake AUROC | Economy directory AUROC |
+| :--- | ---: | ---: | ---: | ---: |
+| SmolLM2-1.7B-Instruct | 0.199 | 0.814 | 0.573 | 1.000 |
+| OLMo 2 1B Instruct | 0.155 | 0.730 | 0.660 | 0.983 |
+| Untrained SmolLM2 architecture | 0.130 | 0.302 | 0.319 | 0.319 |
+
+All three trained routes missed the registered direct route gate. The untrained control was below the 0.35 to 0.65 diagnostic band, with a pooled 95% interval of 0.163 to 0.455. It systematically ranked the true claims lower in this sample. The consistency wrapper raised SmolLM2's ICC to 1.000 by repeating its literal score. Its AUROC was 0.799, the same as the original literal score. [OLMo trials](olmo-run.json.gz) · [SmolLM2 trials](smollm-run.json.gz) · [Untrained trials](untrained-run.json.gz)
+
+On the 24-claim repeated-draw subset, Qwen had ICC 0.670 and AUROC 0.896. The mean squared discrepancy between draw frequencies and direct probabilities at temperature 0.7 was 0.01182. Expected sampling variance was 0.00875. Their difference was 0.00306, with a 95% case interval of −0.00049 to 0.00672. The data leave excess discrepancy unresolved on this local route. OLMo and SmolLM2 repeated-draw results are pending. [Qwen repeated-draw trials](qwen-samples-run.json.gz)

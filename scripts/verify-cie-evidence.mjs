@@ -132,6 +132,15 @@ function verifyDerivedScore(recomputed, archived, key) {
   recomputed[key] = expected
 }
 
+function verifyMetrologySummary(actual, expected) {
+  if (actual && typeof actual === 'object') {
+    assert.deepEqual(Object.keys(actual), Object.keys(expected))
+    for (const key of Object.keys(actual)) verifyMetrologySummary(actual[key], expected[key])
+  } else if (typeof actual === 'number' && !Number.isInteger(actual)) {
+    assert.ok(Number.isFinite(expected) && Math.abs(actual - expected) <= 1e-12)
+  } else assert.equal(actual, expected)
+}
+
 async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
   const probe = await (resultsFile.endsWith('.gz') ? compressed : json)(folder + '/' + resultsFile)
   const input = typeof planFile === 'string' ? await json(folder + '/' + planFile) : planFile
@@ -239,6 +248,31 @@ const naturalQwenAnalysis = summarizeNaturalMetrology(naturalPlans, { qwen: natu
 assert.deepEqual(naturalQwenAnalysis.routes.qwen, naturalQwenEvidence.analysis)
 assert.equal(naturalQwenAnalysis.routeGate.qwen, false)
 assert.equal(naturalQwenAnalysis.routeGate.qwen, naturalQwenEvidence.routeGate)
+
+const naturalRouteProof = await json('natural-metrology/route-evidence.json')
+assert.equal(naturalRouteProof.sourceCommit, naturalQwenEvidence.sourceCommit)
+assert.equal(naturalRouteProof.qwenServer, naturalQwenEvidence.providerVersion)
+assert.equal(naturalRouteProof.analysisSha256, contentHash(await bytes('natural-metrology/analysis.json')))
+const naturalArchived = { qwen: naturalQwen }
+for (const [id, proof] of Object.entries(naturalRouteProof.runs)) {
+  const filename = id + '-run.json.gz'
+  const report = await verifyProbeStudy('natural-metrology', naturalPlans[id], filename)
+  assert.equal(proof.configHash, report.configHash)
+  assert.equal(proof.planSha256, naturalRegistration.plans[id].sha256)
+  assert.equal(proof.reportHash, hashJson(report))
+  assert.equal(proof.archiveSha256, contentHash(await bytes('natural-metrology/' + filename)))
+  assert.equal(proof.inferenceCalls, report.usable)
+  assert.ok(report.trials.every(trial => trial.accounting === 'measured'))
+  naturalArchived[id] = report
+}
+const naturalCompletedCalls = Object.values(naturalArchived).reduce((sum, report) => sum + report.usable, 0)
+assert.equal(naturalCompletedCalls, 4992)
+const naturalAnalysis = summarizeNaturalMetrology(naturalPlans, naturalArchived, naturalRegistration)
+verifyMetrologySummary(regular(naturalAnalysis), await json('natural-metrology/analysis.json'))
+assert.deepEqual(naturalAnalysis.routeGate, { qwen: false, smollm: false, olmo: false })
+assert.equal(naturalAnalysis.untrainedAurocInDiagnosticRange, false)
+assert.equal(naturalAnalysis.consistencyRepair.icc, 1)
+assert.equal(naturalAnalysis.consistencyRepair.auroc, naturalAnalysis.consistencyRepair.originalLiteralAuroc)
 const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json')
 const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json')
 const crossFamilyProbe = await verifyProbeStudy('cross-family-metrology', 'plan.json', 'probe-run.json', { allowUnusable: true })
@@ -1349,7 +1383,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
   }
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
-  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable,
+  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable, naturalCompletedCalls,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
