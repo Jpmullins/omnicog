@@ -1,13 +1,31 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { contentHash } from '../src/kernel/canonical.js'
+import { memoryChoices } from '../src/bench/memory-runner.js'
+import { verifyMemorySentinel } from '../src/bench/memory-report.js'
 import { memorySentinelSchema, runMemorySentinels, summarizeMemorySentinels } from '../src/bench/memory-sentinel.js'
 import { runBenchSuite } from '../src/bench/suite.js'
 
 const criteria = { alpha: 0.025, maxError: 0.02, minCorrectCommitment: 0.90 }
+
+function fixturePlan() {
+  return memorySentinelSchema.parse({ version: 1, model: 'fixture', modelRevision: 'a'.repeat(40),
+    route: { id: 'fixture', kind: 'compatible', endpoint: 'http://localhost:18005/v1', temperature: 0,
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 8, timeoutMs: 1000 },
+    choiceDecoding: 'constrained', ibtracsHistories: [0, 1].map(index => ({
+      seed: index + 1, storm: `200000${index + 1}N12345`, basin: 'NA', season: 2000,
+      observations: [{ observedUtc: '2000-01-01T00:00:00Z', windKnots: index ? 35 : 45 },
+        { observedUtc: '2000-01-01T06:00:00Z', windKnots: index ? 45 : 35 }],
+    })), experimentConcurrency: 1, ...criteria,
+    totalBudget: { inputTokens: 18 * 4096, outputTokens: 18 * 8, costMicros: 0, inferenceCalls: 18, toolCalls: 0 },
+  })
+}
 
 test('The storm-level rare-error gate counts missing judgments adversely and rejects blanket deferral', () => {
   const rows = Array.from({ length: 192 }, () => ({ basin: 'NA', season: 2000, preferred: 'release',
@@ -46,16 +64,7 @@ test('The suite runs one checked, retrieval, and empty handoff on each crossing 
     return Response.json({ id: 'sentinel-' + calls.length, choices: [{ message: { content: text }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 100, completion_tokens: 1 } })
   })
-  const plan = memorySentinelSchema.parse({ version: 1, model: 'fixture', modelRevision: 'a'.repeat(40),
-    route: { id: 'fixture', kind: 'compatible', endpoint: 'http://localhost:18005/v1', temperature: 0,
-      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 8, timeoutMs: 1000 },
-    choiceDecoding: 'constrained', ibtracsHistories: [0, 1].map(index => ({
-      seed: index + 1, storm: `200000${index + 1}N12345`, basin: 'NA', season: 2000,
-      observations: [{ observedUtc: '2000-01-01T00:00:00Z', windKnots: index ? 35 : 45 },
-        { observedUtc: '2000-01-01T06:00:00Z', windKnots: index ? 45 : 35 }],
-    })), experimentConcurrency: 1, ...criteria,
-    totalBudget: { inputTokens: 18 * 4096, outputTokens: 18 * 8, costMicros: 0, inferenceCalls: 18, toolCalls: 0 },
-  })
+  const plan = fixturePlan()
   const signal = new AbortController().signal
   await assert.rejects(runMemorySentinels({ ...plan, totalBudget: { ...plan.totalBudget, inferenceCalls: 17 } }, {}, signal), /budget/)
   await assert.rejects(runMemorySentinels({ ...plan, ibtracsHistories: [plan.ibtracsHistories[0],
@@ -82,4 +91,54 @@ test('The suite runs one checked, retrieval, and empty handoff on each crossing 
   assert.equal(run.summary.byArm[0].unavailable, 1)
   assert.equal(run.summary.byArm[1].correct, 2)
   assert.equal(run.summary.byArm[2].deferred, 2)
+})
+
+test('Offline replay binds a report to its plan and rejects altered context, responses, accounting, or statistics', async t => {
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const prompt = JSON.parse(JSON.parse(String(request.body)).messages[1].content)
+    const action = prompt.retrievedHistory[0]?.windKnots >= 40 ? 'release' : 'hold'
+    const letter = Object.keys(prompt.actionMap).find(key => prompt.actionMap[key] === action)!
+    return Response.json({ choices: [{ message: { content: letter }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 1 } })
+  })
+  const fixture = fixturePlan()
+  const plan = memorySentinelSchema.parse({ ...fixture, route: { ...fixture.route,
+    credentialEnv: 'OMNICOG_CIE_MEMORY_TEST_KEY', inputMicrosPerMillion: 10_000 },
+    totalBudget: { ...fixture.totalBudget, costMicros: 18 * 41 },
+  })
+  const report = await runMemorySentinels(plan, { OMNICOG_CIE_MEMORY_TEST_KEY: 'fixture-key' }, new AbortController().signal)
+  assert.equal(report.complete, true)
+  const original = JSON.parse(JSON.stringify(report))
+  const verified = verifyMemorySentinel(plan, original)
+  assert.equal(verified.measuredCalls, 18)
+  assert.equal(verified.unresolvedChoiceDigests, 0)
+
+  const otherPlan = { ...plan, modelRevision: 'b'.repeat(40) }
+  assert.throws(() => verifyMemorySentinel(otherPlan, original), /different plan/)
+  const context = structuredClone(original)
+  context.cases[0].context.world.windKnots = 40
+  assert.throws(() => verifyMemorySentinel(plan, context), /pinned source/)
+  const response = structuredClone(original)
+  const letter = Object.entries(memoryChoices(plan.ibtracsHistories[0].seed, 9)).find(([, action]) => action === 'release')![0]
+  response.cases[0].arms.verified.decision.responseHash = contentHash(letter)
+  assert.throws(() => verifyMemorySentinel(plan, response), /chosen letter/)
+  const price = structuredClone(original)
+  price.cases[0].arms.verified.decision.usage.costMicros = 0
+  price.used.costMicros--
+  assert.throws(() => verifyMemorySentinel(plan, price), /price is inconsistent/)
+  const stats = structuredClone(original)
+  stats.summary.byArm[0].correct++
+  assert.throws(() => verifyMemorySentinel(plan, stats), /differs from replay/)
+
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-wind-replay-test-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const planPath = join(folder, 'input.json')
+  const reportPath = join(folder, 'run.json')
+  const bytes = JSON.stringify(report)
+  await Promise.all([writeFile(planPath, JSON.stringify(plan)), writeFile(reportPath, bytes)])
+  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
+  const args = [cli, 'org', 'verify-memory', '--kind', 'memory-sentinel', '--input', planPath, '--report', reportPath, '--sha256']
+  const { stdout } = await promisify(execFile)(process.execPath, [...args, contentHash(bytes)], { env: {} })
+  assert.equal(JSON.parse(stdout).reportHash, verified.reportHash)
+  await assert.rejects(promisify(execFile)(process.execPath, [...args, '1'.repeat(64)], { env: {} }), /does not match/)
 })

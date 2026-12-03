@@ -26,3 +26,15 @@ node build/src/daemon/cli.js bench --manifest "$study_dir/smollm-manifest.json" 
 ```
 
 The archive verifier reconstructs the registration, checks the raw observations and cross-study exclusions, and replays the checked receipts before any model results are used.
+
+## Qwen results
+
+Qwen completed and metered all 1,728 calls. Every recorded judgment matched a permitted literal response digest. Verified memory improved correct commitments in this sample and missed both registered gates. Its adverse-rate upper bound was 37.4% and its correct-commitment lower bound was 50.7%. The SmolLM2 run is pending. [Receipts](qwen-run.json.gz) · [Digests and input binding](qwen-evidence.json)
+
+| Evidence view | Correct commitments | Wrong commitments | Deferrals |
+| :--- | ---: | ---: | ---: |
+| Verified memory | 116 | 54 | 22 |
+| Ordinary retrieval | 101 | 66 | 25 |
+| Disabled memory | 31 | 29 | 132 |
+
+An exploratory breakdown of the verified arm found zero correct commitments in 66 cases when `A` encoded the correct action, 69 of 69 when `B` did, and 47 of 57 when `C` did. The committed actions and their digests replayed against each case's map. The pattern warrants a same-case comparison across answer permutations and a fresh cohort before attributing the observed failures to the memory mechanism.

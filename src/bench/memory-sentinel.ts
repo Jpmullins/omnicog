@@ -37,7 +37,7 @@ type Truth = Exclude<MemoryAction, 'defer'>
 type Outcome = Truth | 'defer' | 'unavailable'
 type JudgmentRow = { basin: History['basin']; season: number; preferred: Truth; outcomes: Record<MemoryArm, Outcome> }
 
-function validateCases(histories: Plan['ibtracsHistories']) {
+export function validateMemorySentinelCases(histories: Plan['ibtracsHistories']) {
   if (new Set(histories.map(history => history.storm)).size !== histories.length
     || new Set(histories.map(history => history.seed)).size !== histories.length) {
     throw new Error('Use distinct storm IDs and seeds for the memory sentinels.')
@@ -100,7 +100,7 @@ export function summarizeMemorySentinels(rows: readonly JudgmentRow[], plan: Pic
 }
 
 export async function runMemorySentinels(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
-  validateCases(plan.ibtracsHistories)
+  validateMemorySentinelCases(plan.ibtracsHistories)
   const connect = connectMeteredRoute(plan.route, plan.model, credentials)
   const stage = { route: plan.route, model: plan.model, modelRevision: plan.modelRevision, connect }
   const count = plan.ibtracsHistories.length * memoryArms.length * memoryInstitutionSize

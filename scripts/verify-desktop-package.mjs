@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { makeMemorySentinelPlans } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 
 const mac = process.platform === 'darwin'
 assert.ok(mac || process.platform === 'linux')
@@ -251,6 +252,25 @@ try {
   assert.equal(copied.manifest.ledger.events, recovery.captured.sequence)
   assert.equal(copied.manifest.memory.auditHeads, restored.manifest.memory.auditHeads)
   institution.backup = { manifestVerified: true, restoredEvents: copied.manifest.ledger.events, savedJournalHeads: copied.manifest.ledger.journalHeads }
+
+  const sentinelSource = new URL('../research/experiments/ibtracs-memory-sentinel/', import.meta.url)
+  const sentinelRegistration = JSON.parse(await readFile(new URL('registration.json', sentinelSource), 'utf8'))
+  const windCorpus = JSON.parse(gunzipSync(await readFile(new URL('../ibtracs-memory-history/corpus.json.gz', sentinelSource))))
+  const sentinelExpected = JSON.parse(await readFile(new URL('qwen-evidence.json', sentinelSource), 'utf8'))
+  const sentinelInput = join(root, 'sentinel-input.json')
+  const sentinelReport = join(root, 'sentinel-report.json')
+  await Promise.all([
+    writeFile(sentinelInput, JSON.stringify(makeMemorySentinelPlans(windCorpus, sentinelRegistration).qwen)),
+    writeFile(sentinelReport, gunzipSync(await readFile(new URL('qwen-run.json.gz', sentinelSource)))),
+  ])
+  const sentinel = await packagedOrg('verify-memory', '--kind', 'memory-sentinel', '--input', sentinelInput,
+    '--report', sentinelReport, '--sha256', sentinelExpected.rawSha256)
+  assert.equal(sentinel.reportHash, sentinelExpected.reportHash)
+  assert.equal(sentinel.measuredCalls, sentinelExpected.measuredCalls)
+  assert.equal(sentinel.unresolvedChoiceDigests, 0)
+  assert.equal(sentinel.summary.verifiedGate.passed, false)
+  institution.memoryReplay = { reportHash: sentinel.reportHash, measuredCalls: sentinel.measuredCalls,
+    passedQualification: sentinel.summary.verifiedGate.passed }
 
   const dependencies = JSON.parse((await exec(executable, ['-e', `
     const assert = require('node:assert/strict')

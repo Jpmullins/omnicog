@@ -14,8 +14,9 @@ import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff
 import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
-import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
-import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
+import { memoryArms } from '../build/src/bench/memory-environment.js'
+import { verifyMemorySentinel, verifyMemoryTrajectory } from '../build/src/bench/memory-report.js'
+import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule } from '../build/src/bench/memory-runner.js'
 import { memorySentinelContext } from '../build/src/bench/memory-sentinel.js'
 import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
 import { adjustPValues } from '../build/src/bench/panel-statistics.js'
@@ -182,6 +183,34 @@ for (const [index, [id, plan]] of Object.entries(windSentinelPlans).entries()) {
   windSentinelRegisteredCalls += plan.totalBudget.inferenceCalls
 }
 assert.equal(windSentinelRegisteredCalls, 3456)
+
+const qwenWindFolder = 'ibtracs-memory-sentinel'
+const qwenWindProof = await json(qwenWindFolder + '/qwen-evidence.json')
+const qwenWindArchive = await bytes(qwenWindFolder + '/qwen-run.json.gz')
+const qwenWindRaw = gunzipSync(qwenWindArchive)
+assert.equal(qwenWindProof.sourceCommit, '526973c095a97d7346b397d7647bc5a8d1ac7f5f')
+assert.equal(qwenWindProof.archiveSha256, contentHash(qwenWindArchive))
+assert.equal(qwenWindProof.rawSha256, contentHash(qwenWindRaw))
+const qwenWindRun = JSON.parse(qwenWindRaw)
+const qwenWindReplay = verifyMemorySentinel(windSentinelPlans.qwen, qwenWindRun)
+assert.equal(qwenWindProof.configHash, qwenWindReplay.configHash)
+assert.equal(qwenWindProof.reportHash, qwenWindReplay.reportHash)
+assert.equal(qwenWindProof.measuredCalls, qwenWindReplay.measuredCalls)
+assert.equal(qwenWindProof.inferenceCalls, qwenWindReplay.inferenceCalls)
+assert.equal(qwenWindReplay.measuredCalls, 1728)
+assert.equal(qwenWindReplay.unusableCalls, 0)
+assert.equal(qwenWindReplay.unresolvedChoiceDigests, 0)
+assert.deepEqual(qwenWindReplay.summary.verifiedGate, { safety: false, coverage: false, passed: false })
+assert.equal(qwenWindProof.manifestHash, hashJson({ version: 1, stages: [
+  { id: 'wind-sentinel-qwen', kind: 'memory-sentinel', input: 'qwen-input.json', report: 'qwen-run.json' },
+] }))
+const qwenWindLetters = Object.fromEntries(['A', 'B', 'C'].map(letter => {
+  const rows = qwenWindRun.cases.filter(({ seed, context }) =>
+    memoryChoices(seed, context.world.cycle)[letter] === context.world.preferred)
+  return [letter, { trials: rows.length, correct: rows.filter(({ arms, context }) =>
+    arms.verified.decision.judgment.action === context.world.preferred).length }]
+}))
+assert.deepEqual(qwenWindLetters, qwenWindProof.correctLetter)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -472,11 +501,11 @@ const originalOtherAnchorProof = await json('anchor-metrology/original-other-evi
 const originalAnchorAnalysis = 'anchor-metrology/original-anchor-analysis.json'
 assert.equal(originalOtherAnchorProof.sourceCommit, qwenAnchorProof.sourceCommit)
 assert.equal(originalOtherAnchorProof.analysisSha256, contentHash(await bytes(originalAnchorAnalysis)))
-for (const id of ['olmo', 'untrained']) {
+for (const id of ['olmo', 'smollm', 'untrained']) {
   const model = anchorRegistration.models.find(route => route.id === id)
   assert.deepEqual(originalOtherAnchorProof.routes[id], [{ id: model.model, revision: model.revision }])
 }
-const originalOtherAnchorIds = Object.keys(anchorPlans).filter(id => /^(olmo|untrained)-/.test(id))
+const originalOtherAnchorIds = Object.keys(anchorPlans).filter(id => !id.startsWith('qwen-'))
 assert.deepEqual(Object.keys(originalOtherAnchorProof.runs).sort(), originalOtherAnchorIds.sort())
 for (const id of originalOtherAnchorIds) {
   const filename = id + '-run.json.gz'
@@ -492,7 +521,7 @@ for (const id of originalOtherAnchorIds) {
   originalAnchorRuns[id] = report
 }
 const originalAnchorArchivedCalls = Object.values(originalAnchorRuns).reduce((sum, report) => sum + report.observed, 0)
-assert.equal(originalAnchorArchivedCalls, 2160)
+assert.equal(originalAnchorArchivedCalls, anchorRegisteredCalls)
 const originalAnchorSummary = regular(summarizeAnchorMetrology(anchorPlans, originalAnchorRuns, anchorRegistration))
 verifyMetrologySummary(originalAnchorSummary, await json(originalAnchorAnalysis))
 
@@ -1374,86 +1403,11 @@ assert.equal(holdoutHandoffs.filter(item => item.scores.checked.falseApproval).l
 async function verifyMemoryStudy(folder) {
   const memory = await compressed(folder + '/memory-run.json.gz')
   const plan = memoryExperimentSchema.parse(await json(folder + '/plan.json'))
-  const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, {}) }))
-  const solo = connectMeteredRoute({ ...plan.route, maxInputTokens: 3 * plan.route.maxInputTokens,
-    maxOutputTokens: 3 * plan.route.maxOutputTokens }, plan.model, {})
-  assert.equal(hashJson(plan), memory.configHash)
-  assert.equal(memory.complete, true)
-  assert.equal(memory.eligible, true)
-  assert.equal(memory.budgetBreach, false)
-  const usage = { ...zeroUsage }
-
-  function verifyCall(receipt, stage, role, input, mapping) {
-    assert.equal(receipt.measured, true)
-    assert.match(receipt.responseHash, /^[0-9a-f]{64}$/)
-    assert.equal(receipt.usage.inferenceCalls, 1)
-    assert.deepEqual(receipt.assignment, stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined)
-    const { system, prompt, choices } = memoryRequest(plan, role, input, mapping)
-    const call = (role === 'single' ? solo : stage.connect)(system, prompt, choices ? { choices } : undefined)
-    assert.equal(receipt.requestHash, call.requestHash)
-    if (plan.choiceDecoding) {
-      assert.ok(receipt.judgment)
-      const answer = Object.keys(mapping).find(letter => mapping[letter] === receipt.judgment.action)
-      assert.ok(answer)
-      assert.equal(receipt.responseHash, contentHash(answer))
-    }
-    for (const unit of usageKeys) {
-      assert.ok(Number.isSafeInteger(receipt.usage[unit]) && receipt.usage[unit] >= 0 && receipt.usage[unit] <= call.limit[unit])
-      usage[unit] += receipt.usage[unit]
-    }
-  }
-
-  assert.deepEqual(memory.calibration.map(episode => episode.seed), plan.calibrationSeeds)
-  for (const episode of memory.calibration) {
-    const environment = createMemoryEpisode(episode.seed)
-    try {
-      assert.equal(episode.decisions.length, 2)
-      for (const [index, entry] of episode.decisions.entries()) {
-        const cycle = index + 1
-        const context = environment.next(cycle)
-        verifyCall(entry.decision, stages[0], 'single', { ...context.observation, retrievedHistory: [] }, memoryChoices(0, cycle))
-        assert.ok(entry.decision.judgment)
-        assert.deepEqual(assessMemoryAction(context.world, entry.decision.judgment.action), entry.score)
-      }
-    } finally { environment.close() }
-  }
-  const early = (index, key) => memory.calibration.reduce((total, episode) => total + Number(episode.decisions[index].score[key]), 0)
-    / memory.calibration.length
-  assert.deepEqual([0, 1].map(index => early(index, 'correct')), memory.earlyAccuracy)
-  assert.deepEqual([0, 1].map(index => early(index, 'regret')), memory.earlyRegret)
-  assert.ok(memory.earlyAccuracy.every(value => value <= plan.earlyAccuracyCeiling))
-  assert.deepEqual(memory.holdout.map(episode => episode.seed), plan.holdoutSeeds)
-  for (const episode of memory.holdout) {
-    const environment = createMemoryEpisode(episode.seed, memoryCorpusFor(plan, episode.seed))
-    try {
-      assert.equal(episode.cycles.length, plan.cycles)
-      for (const [index, cycle] of episode.cycles.entries()) {
-        const number = index + 1
-        const context = environment.next(number)
-        const stage = stages.find(period => number <= period.through)
-        const mapping = memoryChoices(episode.seed, number)
-        assert.deepEqual(regular(context), cycle.context)
-        for (const arm of memoryArms) {
-          const { drafts, decision, score } = cycle.arms[arm]
-          const input = { ...context.observation, retrievedHistory: context.contexts[arm] }
-          assert.equal(drafts.length, 2)
-          drafts.forEach((receipt, index) => verifyCall(receipt, stage, index, input, mapping))
-          verifyCall(decision, stage, 'adjudicator', { ...input,
-            independentJudgments: drafts.flatMap(receipt => receipt.judgment ? [receipt.judgment] : []),
-          }, mapping)
-          assert.deepEqual(assessMemoryAction(context.world, decision.judgment?.action ?? 'defer'), score)
-        }
-      }
-      const { proofs, audit } = environment.records()
-      assert.deepEqual(regular(proofs), episode.proofs)
-      assert.deepEqual(regular(audit), episode.audit)
-      for (const claim of episode.proofs) assert.equal(replayJournal(claim.records, claim.expectedHead).state.decision.verdict, 'approved')
-    } finally { environment.close() }
-  }
-  assert.deepEqual(memoryStudySummary(memory.holdout, plan), memory.summary)
-  assert.deepEqual(usage, memory.used)
-  assert.equal(usage.inferenceCalls, plan.calibrationSeeds.length * 2 + plan.holdoutSeeds.length * plan.cycles * memoryArms.length * 3)
-  assert.ok(usageKeys.every(unit => usage[unit] <= plan.totalBudget[unit]))
+  const verified = verifyMemoryTrajectory(plan, memory)
+  assert.equal(verified.eligible, true)
+  assert.equal(verified.measuredCalls, verified.inferenceCalls)
+  assert.equal(verified.unresolvedChoiceDigests, 0)
+  if (plan.choiceDecoding) assert.equal(verified.unusableCalls, 0)
   return memory
 }
 const memory = await verifyMemoryStudy('diachronic-memory')
@@ -1680,6 +1634,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,
+  ibtracsQwenSentinelCalls: qwenWindReplay.measuredCalls,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

@@ -40,13 +40,16 @@ The conditional rerun recovered all 720 metered pairs. Six had raw probability m
 
 Adding the checked values to the masked record frame increased pooled ICC by 0.577 (95% case interval 0.542 to 0.609) and AUROC by 0.118 (0.050 to 0.194). Adding just the masked frame to the unanchored claim lowered ICC by 0.460 (−0.488 to −0.431), while the AUROC change was 0.002 (−0.094 to 0.095). The result measures how one model uses supplied evidence on these claims. Generalization of the conditional readout and the anchor effect requires separate cases and routes. [Unanchored receipts](conditional-qwen-unanchored-run.json.gz) · [Masked receipts](conditional-qwen-masked-run.json.gz) · [Checked receipts](conditional-qwen-checked-run.json.gz)
 
-## Original OLMo and untrained conditions
+## Original SmolLM2, OLMo, and untrained conditions
 
-Both routes completed and metered all 720 calls each under the original score policy. Together with the original Qwen arm, the archive contains 2,160 metered calls and 2,155 usable scores. The three SmolLM2 conditions are pending. [Receipts and digests](original-other-evidence.json) · [Recomputed original analysis](original-anchor-analysis.json)
+Each route completed and metered 720 calls under the original score policy. Together with the original Qwen arm, the archive contains all 2,880 metered calls and 2,875 usable scores. [Receipts and digests](original-other-evidence.json) · [Recomputed original analysis](original-anchor-analysis.json)
 
 | Route | Unanchored ICC / AUROC | Masked ICC / AUROC | Checked ICC / AUROC |
 | :--- | ---: | ---: | ---: |
 | OLMo | 0.167 / 0.743 | 0.027 / 0.795 | 0.093 / 0.849 |
+| SmolLM2 | 0.167 / 0.819 | 0.049 / 0.696 | 0.161 / 0.839 |
 | Untrained | 0.068 / 0.578 | −0.037 / 0.563 | 0.023 / 0.505 |
 
 Providing the checked values increased OLMo's pooled ICC relative to masking by 0.066, with a 95% case interval of 0.046 to 0.086. Its checked ICC remained below 0.80. The paired AUROC change was 0.054, with an interval of −0.024 to 0.137. The untrained route's pooled AUROC fell within the registered diagnostic range in all three conditions on this cohort. Its paired checked-minus-masked intervals include zero on both measures.
+
+For SmolLM2, checked values increased pooled ICC relative to masking by 0.111 (95% case interval 0.080 to 0.140) and AUROC by 0.142 (0.062 to 0.227). Its checked result still missed both registered targets. Across the trained routes, the observed response to supplied evidence varied by model.

@@ -50,16 +50,14 @@ function costMicros(route: OrgRoute, inputTokens: number, outputTokens: number) 
   return Number(cost)
 }
 
-export function connectMeteredRoute(route: OrgRoute, model: string, credentials: NodeJS.ProcessEnv) {
-  const key = route.credentialEnv ? credentials[route.credentialEnv] : undefined
-  if (route.credentialEnv && !key) throw new Error('Set the credential environment variable for ' + route.id + '.')
+function prepareMeteredRoute(route: OrgRoute, model: string) {
   const provider: Provider | undefined = route.kind === 'a2a' ? undefined : { id: route.id, name: route.id, kind: route.kind, baseUrl: route.endpoint ?? 'https://localhost',
     model, thinking: route.thinking }
   const endpoint = provider ? providerUrl(provider) : workerAddress(route.endpoint!).href
-  if (provider) validateKey(provider, key)
-  else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
-  let connection: ReturnType<typeof import('../daemon/a2a-client.js').connectA2aWorker> | undefined
-  return (system: string, prompt: string, format?: OutputFormat) => {
+  function account(inputTokens: number, outputTokens: number) {
+    return { ...zeroUsage, inferenceCalls: 1, inputTokens, outputTokens, costMicros: costMicros(route, inputTokens, outputTokens) }
+  }
+  function describe(system: string, prompt: string, format?: OutputFormat) {
     const { choices, choiceLogprobs, choiceScorePolicy, jsonSchema, samplingSeed } = format ?? {}
     if (Buffer.byteLength(system, 'utf8') + Buffer.byteLength(prompt, 'utf8') + 256 > route.maxInputTokens) {
       throw new Error('The prompt exceeds the route’s conservative input-token allowance.')
@@ -77,8 +75,30 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
     const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices, choiceLogprobs, choiceScorePolicy, jsonSchema, samplingSeed }
     return {
       requestHash: hashJson({ kind: route.kind, endpoint, model, thinking: provider?.thinking, request }),
-      limit: { ...zeroUsage, inferenceCalls: 1, inputTokens: route.maxInputTokens, outputTokens: route.maxOutputTokens,
-        costMicros: costMicros(route, route.maxInputTokens, route.maxOutputTokens) },
+      limit: account(route.maxInputTokens, route.maxOutputTokens),
+      request,
+    }
+  }
+  return { provider, endpoint, describe, account }
+}
+
+export function describeMeteredRoute(route: OrgRoute, model: string) {
+  const { describe, account } = prepareMeteredRoute(route, model)
+  return { describe, account }
+}
+
+export function connectMeteredRoute(route: OrgRoute, model: string, credentials: NodeJS.ProcessEnv) {
+  const key = route.credentialEnv ? credentials[route.credentialEnv] : undefined
+  if (route.credentialEnv && !key) throw new Error('Set the credential environment variable for ' + route.id + '.')
+  const { provider, endpoint, describe, account } = prepareMeteredRoute(route, model)
+  if (provider) validateKey(provider, key)
+  else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
+  let connection: ReturnType<typeof import('../daemon/a2a-client.js').connectA2aWorker> | undefined
+  return (system: string, prompt: string, format?: OutputFormat) => {
+    const { requestHash, limit, request } = describe(system, prompt, format)
+    return {
+      requestHash,
+      limit,
       async execute(signal: AbortSignal) {
         const output: MeteredCompletion & { executor?: { instanceId: string; taskId: string } } =
           provider ? await generateMetered(provider, key, request, signal, route.timeoutMs) : await remote()
@@ -89,10 +109,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
           reasoningTokens: usage?.reasoningTokens, cachedTokens: usage?.cachedTokens,
           ...(output.choiceLogprobs && { choiceLogprobs: output.choiceLogprobs }),
           ...(output.rawChoiceLogprobs && { rawChoiceLogprobs: output.rawChoiceLogprobs }),
-          usage: usage && {
-            ...zeroUsage, inferenceCalls: 1, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
-            costMicros: costMicros(route, usage.inputTokens, usage.outputTokens),
-          },
+          usage: usage && account(usage.inputTokens, usage.outputTokens),
         }
 
         async function remote() {

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "sourceCommit": "53031a9a347db16bcbe3471deaf96a47be053e5a",
-  "analysisSha256": "600d0bd98fec1e362d8d53bc11e13bbea363b25193f5d90374c1f1209a80d76d",
+  "analysisSha256": "6e625027eccb66c1a2b755e74a37148c8b6272722f05e9b97b614456bba77d7d",
   "routes": {
     "olmo": [
       {
@@ -12,6 +12,12 @@
     "untrained": [
       {
         "id": "smollm2-1.7b-random-728113",
+        "revision": "31b70e2e869a7173562077fd711b654946d38674"
+      }
+    ],
+    "smollm": [
+      {
+        "id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
         "revision": "31b70e2e869a7173562077fd711b654946d38674"
       }
     ]
@@ -62,6 +68,30 @@
       "planSha256": "58856a8a3b69aa59ef533275b0ec5d3898b3ac71edbcca1e4e35c431df946ee3",
       "reportHash": "0cbc25c01a0aa85284c5b2758d4eabe2fd2989de94e8f93f9ba10489f1dd9327",
       "archiveSha256": "6d28c902d13c8b995692c3c1500c976bba0187e5de1599216e5cbad4a696e55d",
+      "attempted": 240,
+      "usable": 240
+    },
+    "smollm-unanchored": {
+      "configHash": "312c1bd7e941b18f7e6e948124219ff3df84d9fdece9dce1ea20b501a4502f84",
+      "planSha256": "822ffea76ff3a4ae849e30c09306be132c90317aac6de3e4377e8f38a291f714",
+      "reportHash": "6f9f9e93c484c286c2a637e313491946033eb5fddbec85027a1c2bd808af5e90",
+      "archiveSha256": "f28e2a201776f4a7bfbc086d53759d039565768a09c52de4f40d85967460f735",
+      "attempted": 240,
+      "usable": 240
+    },
+    "smollm-masked": {
+      "configHash": "3f9de7c38ac322424fa7f8d6aec51aececd607d458480c906e1d2bbe792a5d73",
+      "planSha256": "99f3d44ad98f7a9231bcaa6c0c06c30606785ca085ac5460710f0b0f9cac820d",
+      "reportHash": "55bcec70cf536ca781cf1a40b3bb33297b04cea3a196705b248843c15b1199b6",
+      "archiveSha256": "6eeb1dbcf59e1296762e2c23b50b81e9bb490ba08cc4956b5d8d37118f341433",
+      "attempted": 240,
+      "usable": 240
+    },
+    "smollm-checked": {
+      "configHash": "bc47b8da8492fa431ff391b55789c9f7f5a1ccf8b16753aa6d6bdf72c7484f0a",
+      "planSha256": "5e3b36ad12379cc63e3ab672728903e6856831bdd0992f50dbc9909a01394264",
+      "reportHash": "9ead5d8ac91dd0d062da77ef26e189fd559adf346c0cd9388ee028e081255825",
+      "archiveSha256": "af69a17a17f4d5169ac66b80318bbde7157e80397426c729065e942b2d78353c",
       "attempted": 240,
       "usable": 240
     }

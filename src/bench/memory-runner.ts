@@ -260,7 +260,7 @@ export function memoryStudySummary(episodes: readonly SummaryEpisode[], plan: Pl
     ...((plan.rotations || plan.supersededSourceSeeds || plan.npmHistories || plan.ibtracsHistories) && { extended: extendedMemorySummary(episodes, plan) }) }
 }
 
-export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+export function prepareMemoryEpisodes(plan: Plan) {
   const seeds = [...plan.calibrationSeeds, ...plan.holdoutSeeds]
   if (new Set(seeds).size !== seeds.length) throw new Error('Calibration and holdout episode seeds must be unique and disjoint.')
   const stale = plan.supersededSourceSeeds ?? []
@@ -294,12 +294,16 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
       windHistories.set(history.seed, prepareIbtracsHistory(history))
     }
   }
-  const openEpisode = (seed: number, corpus?: MemoryCorpus) => {
+  return (seed: number, corpus?: MemoryCorpus) => {
     const wind = windHistories.get(seed)
     if (wind) return createIbtracsMemoryEpisode(wind)
     const history = npmHistories.get(seed)
     return history ? createNpmMemoryEpisode(history) : createMemoryEpisode(seed, corpus)
   }
+}
+
+export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+  const openEpisode = prepareMemoryEpisodes(plan)
   const members = memoryInstitutionSize
   const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, credentials) }))
   const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,

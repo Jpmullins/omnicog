@@ -147,6 +147,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json',
+      'omnicog org verify-memory --kind compare-memory|memory-sentinel --input plan.json --report saved-report.json [--sha256 digest]',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
@@ -360,6 +361,20 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const files = { read: readText, write: saveOutput }
     if (command === 'memory') await memoryCommand(flags, files)
     else await certificateCommand(command, flags, files)
+    return
+  }
+  if (command === 'verify-memory') {
+    const { values } = parseArgs({ args: flags, options: {
+      kind: { type: 'string' }, input: { type: 'string' }, report: { type: 'string' }, sha256: { type: 'string' },
+    } })
+    const kind = z.enum(['compare-memory', 'memory-sentinel']).parse(values.kind)
+    const report = await readText(resolve(required(values.report, 'report')), archiveLimit)
+    const sha256 = contentHash(report)
+    if (values.sha256 && digest.parse(values.sha256) !== sha256) throw new Error('The saved report does not match the supplied SHA-256 digest.')
+    const input = JSON.parse(await readText(resolve(required(values.input, 'input')), archiveLimit))
+    const { verifyMemoryTrajectory, verifyMemorySentinel } = await import('../bench/memory-report.js')
+    const verify = kind === 'compare-memory' ? verifyMemoryTrajectory : verifyMemorySentinel
+    console.log(JSON.stringify({ sha256, ...verify(input, JSON.parse(report)) }))
     return
   }
   if (['analyze', 'probe', 'compare', 'compile', 'fit-compiler', 'viability', 'compare-memory'].includes(command)) {
