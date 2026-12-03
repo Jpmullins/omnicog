@@ -22,6 +22,8 @@ node build/src/daemon/cli.js org compare \
 
 Use a scenario's recorded `dataset` field with `org analyze --kind verification` to recompute its comparison. The model executions are stochastic.
 
+To verify a completed run end to end, decompress the report and run `org verify-comparison --input comparison-plan.json --report comparison-run.json --sha256 <digest>`. For the archived CSV pilot the original JSON SHA-256 is `586e0a4a17e9f92150ac3e657d1225bb2d44d4e7164287ef84c4651dc7359993`. That archive replays evidence, budgets, and decisions with its historical request receipts. Current comparison reports also reconstruct each dispatched request digest.
+
 ## JUnit and SARIF cases
 
 The same comparison runner accepts pinned JUnit and SARIF report text. Each case supplies its own `report`, check configuration, and independent binary `truth`. For example, a case with a successful JUnit test at a one-test minimum can use the following plan entry.

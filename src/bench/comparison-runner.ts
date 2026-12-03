@@ -4,7 +4,7 @@ import { defineOrg, identifier, usageKeys, usageSchema, zeroUsage } from '../ker
 import type { Usage } from '../kernel/spec.js'
 import { checkInput } from '../runtime/org-checks.js'
 import { OrgLedger } from '../runtime/org-ledger.js'
-import { connectMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
+import { connectMeteredRoute, describeMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
 import { junitCheck, sarifCheck } from '../runtime/org-report-checks.js'
 import { runOrganization } from '../runtime/org-runner.js'
 import { adjustPValues } from './panel-statistics.js'
@@ -81,7 +81,7 @@ export function prepareComparisonCase(item: ComparisonPlan['cases'][number]) {
   return { id, truth, artifactText: report, artifact, verification, objective, profile: check.kind + '/1' }
 }
 
-export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, externalSignal: AbortSignal, checkpointPath?: string) {
+export function comparisonContract(plan: ComparisonPlan) {
   if (new Set(plan.cases.map(item => item.id)).size !== plan.cases.length
     || new Set(plan.cases.map(item => contentHash('csv' in item ? item.csv : item.report))).size !== plan.cases.length) {
     throw new Error('The comparison requires distinct case IDs and artifacts.')
@@ -100,7 +100,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
   const onlyCsv = profiles.length === 1 && profiles[0] === 'csv-integer-total/1'
   const format = plan.route.structuredReports ? structuredVerdict : undefined
   const instructions = onlyCsv ? system : reportSystem
-  const institutionLimit = connectMeteredRoute(plan.route, plan.model, credentials)(instructions, '{}').limit
+  const institutionLimit = describeMeteredRoute(plan.route, plan.model).describe(instructions, '{}').limit
   const required = { ...zeroUsage }
   const sharedBudget = { ...zeroUsage }
   add(sharedBudget, institutionLimit, Math.max(...plan.scenarios.map(scenario => Math.max(scenario.reviewers, scenario.bestOf ?? 0))) + 1)
@@ -111,13 +111,12 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       ...plan.route, maxInputTokens: Math.floor(budget.inputTokens / slots), maxOutputTokens: Math.floor(budget.outputTokens / slots),
     })
     const reserved = { ...zeroUsage, toolCalls: budget.toolCalls }
-    add(reserved, connectMeteredRoute(splitRoute, plan.model, credentials)(instructions, '{}').limit, slots)
+    add(reserved, describeMeteredRoute(splitRoute, plan.model).describe(instructions, '{}').limit, slots)
     if (exceeds(reserved, budget)) throw new Error('The split reviewer budget exceeds the common ceiling.')
     const baselineSlots = (scenario.bestOf ?? 0) + 1
     const baselineRoute = orgRouteSchema.parse({ ...plan.route,
       maxInputTokens: Math.floor(budget.inputTokens / baselineSlots), maxOutputTokens: Math.floor(budget.outputTokens / baselineSlots) })
-    const baseline = connectMeteredRoute(baselineRoute, plan.model, credentials)
-    const expected = baseline(instructions, '{}').limit
+    const expected = describeMeteredRoute(baselineRoute, plan.model).describe(instructions, '{}').limit
     add(required, reserved, cases.length)
     const shadowLimit = { ...zeroUsage, toolCalls: budget.toolCalls }
     add(shadowLimit, expected, baselineSlots)
@@ -142,9 +141,17 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       adjudication: { minimumApprovals: Math.floor(scenario.reviewers / 2) + 1, minimumFamilies: 1,
         requireSupportingEvidence: scenario.sharedVerification },
     })
-    return { ...scenario, baseline, spec, budget, models: modelRouter([splitRoute], spec.roles, credentials) }
+    return { ...scenario, baselineRoute, splitRoute, spec, budget }
   })
   if (exceeds(required, plan.totalBudget)) throw new Error('The total budget does not cover the planned comparison.')
+  return { cases, scenarios, profiles, onlyCsv, instructions, format, includesIncomplete }
+}
+
+export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, externalSignal: AbortSignal, checkpointPath?: string) {
+  const contract = comparisonContract(plan)
+  const { cases, profiles, onlyCsv, instructions, format, includesIncomplete } = contract
+  const scenarios = contract.scenarios.map(scenario => ({ ...scenario, baseline: connectMeteredRoute(scenario.baselineRoute, plan.model, credentials),
+    models: modelRouter([scenario.splitRoute], scenario.spec.roles, credentials) }))
   const used = { ...zeroUsage }
   const reports = []
   const planHash = hashJson(plan)

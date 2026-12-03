@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { comparisonPlanSchema, prepareComparisonCase } from '../build/src/bench/comparison-runner.js'
+import { verifyComparisonReport } from '../build/src/bench/comparison-report.js'
 import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
 import { continuingExperimentSchema, continuingRequests, parseContinuingJudgment } from '../build/src/bench/continuing-runner.js'
 import {
@@ -20,14 +21,12 @@ import { verifyMemorySentinel, verifyMemoryTrajectory } from '../build/src/bench
 import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule } from '../build/src/bench/memory-runner.js'
 import { memorySentinelContext } from '../build/src/bench/memory-sentinel.js'
 import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
-import { adjustPValues } from '../build/src/bench/panel-statistics.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
 import { binaryMeanUpper, bootstrapMean, brierLoss, mean } from '../build/src/bench/statistics.js'
 import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
-import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
@@ -965,18 +964,12 @@ assert.equal(replayedRecoveryCalls, 3)
 assert.deepEqual(recoveredRun.state.spent, recoveryDrill.resumed.spent)
 assert.deepEqual(recoveredRun.state.decision, recoveryDrill.resumed.decision)
 
-const comparison = await compressed('paired-verification/comparison-run.json.gz')
-const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
-assert.equal(hashJson(plan123), comparison.configHash)
-for (const scenario of comparison.reports) {
-  assert.deepEqual(regular(compareVerification(scenario.dataset, { ...plan123, maxFalseRejection: 0.05 })), scenario.report)
-  for (const trial of scenario.trials) {
-    const verified = replayJournal(trial.institution.records, trial.institution.head).state
-    assert.equal(verified.decision.verdict, trial.institution.verdict)
-    const { head, ...record } = trial.baseline
-    assert.equal(hashJson(record), head)
-  }
-}
+const comparisonRaw = gunzipSync(await bytes('paired-verification/comparison-run.json.gz'))
+assert.equal(contentHash(comparisonRaw), '586e0a4a17e9f92150ac3e657d1225bb2d44d4e7164287ef84c4651dc7359993')
+const comparison = JSON.parse(comparisonRaw)
+const pairedCsv = verifyComparisonReport(await json('paired-verification/comparison-plan.json'), comparison, { trustedLegacy: true })
+assert.equal(pairedCsv.verifiedRequests, false)
+assert.equal(pairedCsv.used.inferenceCalls, 94)
 
 const npmCohort = await json('npm-report-cohort/corpus.json')
 const npmSelection = selectSources(npmCohort)
@@ -1093,115 +1086,15 @@ for (const control of ['verifiedMinusRetrieval', 'verifiedMinusDisabled']) {
 }
 
 async function verifyCheckedReportStudy(archive, plan, proof) {
-  const result = await compressed(archive)
-  assert.equal(result.configHash, hashJson(plan))
-  assert.equal(proof.configHash, result.configHash)
-  assert.equal(proof.reportHash, hashJson(result))
-  assert.equal(proof.reportSha256, contentHash(await bytes(archive)))
-  assert.equal(result.complete, true)
-  assert.equal(result.breached, false)
-  assert.equal(result.reports.length, plan.scenarios.length)
-  assert.ok(plan.cases.every(item => 'report' in item))
-  const checks = [...new Set(plan.cases.map(item => item.check.kind + '/1'))].sort()
-  const total = { ...zeroUsage }
-  const rawPValues = []
-  const includesIncomplete = plan.cases.some(item => item.truth === 'incomplete')
-  let measuredCalls = 0
-  let usableCalls = 0
-  for (const [index, scenario] of result.reports.entries()) {
-    const spec = plan.scenarios[index]
-    assert.equal(scenario.id, spec.id)
-    assert.equal(scenario.reviewers, spec.reviewers)
-    assert.equal(scenario.sharedVerification, spec.sharedVerification)
-    assert.equal(scenario.complete, true)
-    assert.deepEqual(scenario.partial, [])
-    assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: spec.sharedVerification, checks }))
-    assert.equal(scenario.trials.length, plan.cases.length)
-    assert.equal(scenario.dataset.rows.length, plan.cases.length)
-    for (const [caseIndex, trial] of scenario.trials.entries()) {
-      const fixture = plan.cases[caseIndex]
-      const { artifact, verification } = prepareComparisonCase(fixture)
-      const { state, head: journalHead } = replayJournal(trial.institution.records, trial.institution.head)
-      assert.equal(journalHead.run, `comparison-${index}-${caseIndex}`)
-      assert.deepEqual(state.artifact, artifact)
-      assert.equal(state.spec.id, spec.id)
-      assert.deepEqual(state.spec.budget, scenario.dataset.budget)
-      const checked = state.evidence.get(fixture.check.id)
-      assert.equal(state.evidence.size, Number(spec.sharedVerification))
-      if (spec.sharedVerification) {
-        assert.equal(checked?.checked, true)
-        assert.deepEqual(checked.receipt, verification)
-        assert.equal(checked.receipt.finding, fixture.truth === 'clean' ? 'supports' : fixture.truth === 'flawed' ? 'contradicts' : 'inconclusive')
-      }
-      assert.equal(trial.institution.status, state.status)
-      assert.equal(trial.institution.verdict, state.decision?.verdict ?? 'inconclusive')
-      assert.deepEqual(state.spent, trial.institution.usage)
-      const institutionalCalls = trial.institution.records.flatMap(({ event }) => event.type === 'inference.completed' ? [event] : [])
-      assert.equal(institutionalCalls.length, state.spent.inferenceCalls)
-      for (const call of institutionalCalls) {
-        assert.equal(call.receipt.model, plan.model)
-        assert.equal(call.receipt.provider, plan.route.id)
-        assert.equal(call.usage.inferenceCalls, 1)
-        assert.equal(call.usage.toolCalls, 0)
-        if (call.accounting === 'measured') {
-          assert.match(call.receipt.responseHash, /^[0-9a-f]{64}$/)
-          measuredCalls++
-        }
-        if (call.result.kind === 'report') {
-          assert.equal(call.accounting, 'measured')
-          usableCalls++
-        }
-      }
-      const { head, ...baseline } = trial.baseline
-      assert.equal(hashJson(baseline), head)
-      assert.equal(baseline.breached, false)
-      assert.equal(baseline.verdict, baseline.selection?.judgment?.verdict ?? 'inconclusive')
-      assert.equal(baseline.candidates.length, spec.bestOf)
-      assert.equal(Boolean(baseline.selection), baseline.candidates.some(call => call.judgment !== undefined))
-      const calls = [...baseline.candidates, ...(baseline.selection ? [baseline.selection] : [])]
-      assert.equal(baseline.measured, calls.every(call => call.measured))
-      const baselineUsage = { ...zeroUsage, toolCalls: Number(spec.sharedVerification) }
-      for (const call of calls) {
-        assert.match(call.requestHash, /^[0-9a-f]{64}$/)
-        assert.equal(call.usage.inferenceCalls, 1)
-        assert.equal(call.usage.toolCalls, 0)
-        if (call.measured) {
-          assert.match(call.responseHash, /^[0-9a-f]{64}$/)
-          measuredCalls++
-        }
-        if (call.judgment) {
-          assert.equal(call.measured, true)
-          usableCalls++
-        }
-        for (const unit of usageKeys) baselineUsage[unit] += call.usage[unit]
-      }
-      assert.deepEqual(baselineUsage, baseline.usage)
-      assert.equal(trial.id, fixture.id)
-      assert.equal(trial.truth, fixture.truth)
-      assert.equal(trial.artifactHash, artifact.sha256)
-      assert.equal(trial.baselineFirst, (plan.seed + index + caseIndex) % 2 === 0)
-      const baselineUsable = baseline.candidates.every(call => call.measured && call.judgment !== undefined)
-        && baseline.selection?.measured === true && baseline.selection.judgment !== undefined
-      const institutionUsable = institutionalCalls.length === spec.reviewers + 1
-        && institutionalCalls.every(call => call.accounting === 'measured' && call.result.kind === 'report')
-      assert.deepEqual(scenario.dataset.rows[caseIndex], {
-        id: fixture.id, truth: fixture.truth, artifactHash: artifact.sha256,
-        baseline: { head, verdict: baseline.verdict, usage: baselineUsage, ...(includesIncomplete && { usable: baselineUsable }) },
-        institution: { head: journalHead.hash, verdict: trial.institution.verdict, usage: state.spent, ...(includesIncomplete && { usable: institutionUsable }) },
-      })
-      for (const unit of usageKeys) total[unit] += baselineUsage[unit] + state.spent[unit]
-    }
-    const score = regular(compareVerification(scenario.dataset, { ...plan, maxFalseRejection: 0.05 }))
-    assert.deepEqual(score, scenario.report)
-    rawPValues.push(score.falseApprovals.exactPairedP, score.falseRejections.exactPairedP)
-    if (score.incompleteEvidence) rawPValues.push(score.incompleteEvidence.unfoundedDecisions.exactPairedP)
-  }
-  assert.deepEqual(result.multiplicity, { rawPValues,
-    holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') })
-  assert.deepEqual(total, result.used)
-  for (const unit of usageKeys) assert.ok(total[unit] <= plan.totalBudget[unit])
-  assert.equal(total.inferenceCalls, proof.inferenceCalls)
-  return { result, measuredCalls, usableCalls }
+  const archiveBytes = await bytes(archive)
+  assert.equal(proof.reportSha256, contentHash(archiveBytes))
+  const result = JSON.parse(gunzipSync(archiveBytes))
+  const replay = verifyComparisonReport(plan, result)
+  assert.equal(replay.verifiedRequests, true)
+  assert.equal(proof.configHash, replay.configHash)
+  assert.equal(proof.reportHash, replay.reportHash)
+  assert.equal(proof.inferenceCalls, replay.used.inferenceCalls)
+  return { result, measuredCalls: replay.measuredCalls, usableCalls: replay.usableCalls }
 }
 
 const wptPublishedPlan = await makePublishedPlan()

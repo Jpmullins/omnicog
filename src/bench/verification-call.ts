@@ -8,19 +8,19 @@ import type { ModelCall } from '../runtime/org-runner.js'
 import { BenchmarkCheckpoint } from './benchmark-checkpoint.js'
 
 export const verificationJudgment = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), explanation: z.string().max(16_384) })
-const callReceipt = z.strictObject({
+export const verificationCallReceipt = z.strictObject({
   judgment: verificationJudgment.optional(), usage: usageSchema, measured: z.boolean(), requestHash: digest,
   providerRequestId: z.string().min(1).max(256).optional(), responseHash: digest.optional(),
   elapsedMs: z.number().int().nonnegative().max(100_000_000_000), failure: inferenceFailureSchema.optional(),
 })
-type CallReceipt = z.infer<typeof callReceipt>
+type CallReceipt = z.infer<typeof verificationCallReceipt>
 type Reservation = { requestHash: string; limit: Usage }
 export type VerificationCheckpoint = BenchmarkCheckpoint<Reservation, CallReceipt>
 
 export function openVerificationCheckpoint(path: string, planHash: string): VerificationCheckpoint {
   return new BenchmarkCheckpoint(path, 'compare', planHash, {
-    label: 'benchmark', read: candidate => callReceipt.parse(candidate),
-    recover: ({ requestHash, limit }) => callReceipt.parse({ requestHash, usage: limit, measured: false,
+    label: 'benchmark', read: candidate => verificationCallReceipt.parse(candidate),
+    recover: ({ requestHash, limit }) => verificationCallReceipt.parse({ requestHash, usage: limit, measured: false,
       elapsedMs: 0, failure: { kind: 'unconfirmed-dispatch' } }),
   })
 }
@@ -59,7 +59,7 @@ export async function runVerificationCall(request: ModelCall, signal: AbortSigna
   const receipt = { judgment, usage, measured, providerRequestId, responseHash, requestHash: request.requestHash,
     elapsedMs: Math.round(performance.now() - started), failure }
   if (!saved) return receipt
-  const durable = callReceipt.parse(receipt)
+  const durable = verificationCallReceipt.parse(receipt)
   saved.checkpoint.settle(saved.slot, durable, usageKeys.some(key => usage[key] > request.limit[key]))
   return durable
 }

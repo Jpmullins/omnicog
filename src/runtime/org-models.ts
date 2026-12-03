@@ -5,7 +5,7 @@ import { hashJson } from '../kernel/canonical.js'
 import { assessmentSchema, claimSchema } from '../kernel/events.js'
 import { identifier, zeroUsage } from '../kernel/spec.js'
 import type { OrgRole } from '../kernel/spec.js'
-import type { ModelRouter } from './org-runner.js'
+import type { ModelRouter, RoleInput } from './org-runner.js'
 import type { Provider } from '../shared/protocol.js'
 import { workerAddress, workerMeteredRequest, workerToken } from '../shared/workers.js'
 
@@ -138,17 +138,19 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
   }
 }
 
-export function modelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole[], credentials: NodeJS.ProcessEnv): ModelRouter {
+type RoleConnection<Call> = (system: string, prompt: string, format?: OutputFormat) => Call
+
+function routeRoles<Call>(routes: readonly OrgRoute[], roles: readonly OrgRole[], prepare: (route: OrgRoute, model: string) => RoleConnection<Call>) {
   const routesById = new Map(routes.map(route => [route.id, route]))
   if (routesById.size !== routes.length) throw new Error('Model route IDs must be unique.')
-  const byModel = new Map<string, ReturnType<typeof connectMeteredRoute>>()
+  const byModel = new Map<string, RoleConnection<Call>>()
   const reportSchemas = new Map<OrgRole['kind'], object>()
   const roleKey = ({ id, route, model }: OrgRole) => JSON.stringify([id, route, model])
   const connections = new Map(roles.map(role => {
     const route = routesById.get(role.route)
     if (!route) throw new Error('Configure the model route ' + role.route + '.')
     const binding = JSON.stringify([role.route, role.model])
-    const connect = byModel.get(binding) ?? connectMeteredRoute(route, role.model, credentials)
+    const connect = byModel.get(binding) ?? prepare(route, role.model)
     byModel.set(binding, connect)
     if (route.structuredReports && !reportSchemas.has(role.kind)) {
       const schema = role.kind === 'author' ? claimSchema : role.kind === 'falsifier'
@@ -158,7 +160,7 @@ export function modelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole
     return [roleKey(role), connect]
   }))
 
-  return (role, input) => {
+  return (role: OrgRole, input: RoleInput) => {
     const connect = connections.get(roleKey(role))
     if (!connect) throw new Error('The role does not have a model route.')
     const response = role.kind === 'author'
@@ -177,4 +179,12 @@ export function modelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole
     const jsonSchema = routesById.get(role.route)?.structuredReports ? reportSchemas.get(role.kind) : undefined
     return connect(system, JSON.stringify(input), jsonSchema ? { jsonSchema } : undefined)
   }
+}
+
+export function modelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole[], credentials: NodeJS.ProcessEnv): ModelRouter {
+  return routeRoles(routes, roles, (route, model) => connectMeteredRoute(route, model, credentials))
+}
+
+export function describeModelRouter(routes: readonly OrgRoute[], roles: readonly OrgRole[]) {
+  return routeRoles(routes, roles, (route, model) => describeMeteredRoute(route, model).describe)
 }

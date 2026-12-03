@@ -105,7 +105,7 @@ async function runMeteredExperiment(command: string, data: unknown, signal: Abor
   }
   if (command === 'viability') {
     const { continuingExperimentSchema, runContinuingExperiment } = await import('../bench/continuing-runner.js')
-    return runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, signal)
+    return runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, signal, checkpointPath)
   }
   const { memoryExperimentSchema, runMemoryExperiment } = await import('../bench/memory-runner.js')
   const { withMemoryCheckpoint } = await import('../bench/memory-checkpoint.js')
@@ -147,7 +147,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json [--checkpoint progress.sqlite]',
-      'omnicog org viability --input continuing-plan.json --report continuing-run.json',
+      'omnicog org verify-comparison --input comparison-plan.json --report saved-report.json [--sha256 digest]',
+      'omnicog org viability --input continuing-plan.json --report continuing-run.json [--checkpoint progress.sqlite]',
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog bench --status progress.sqlite',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json [--checkpoint progress.sqlite]',
@@ -376,7 +377,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     else await certificateCommand(command, flags, files)
     return
   }
-  if (command === 'verify-memory' || command === 'verify-reorganization-study') {
+  if (command === 'verify-memory' || command === 'verify-reorganization-study' || command === 'verify-comparison') {
     const { values } = parseArgs({ args: flags, options: {
       ...(command === 'verify-memory' ? { kind: { type: 'string' } as const } : {}),
       input: { type: 'string' }, report: { type: 'string' }, sha256: { type: 'string' },
@@ -386,6 +387,11 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const sha256 = contentHash(report)
     if (values.sha256 && digest.parse(values.sha256) !== sha256) throw new Error('The saved report does not match the supplied SHA-256 digest.')
     const input = JSON.parse(await readText(resolve(required(values.input, 'input')), archiveLimit))
+    if (command === 'verify-comparison') {
+      const { verifyComparisonReport } = await import('../bench/comparison-report.js')
+      console.log(JSON.stringify({ sha256, ...verifyComparisonReport(input, JSON.parse(report), { trustedLegacy: Boolean(values.sha256) }) }))
+      return
+    }
     if (command === 'verify-reorganization-study') {
       const { verifyLiveReorganizationStudy } = await import('../bench/live-reorganization-study.js')
       console.log(JSON.stringify({ sha256, ...await verifyLiveReorganizationStudy(input, JSON.parse(report)) }))
@@ -399,7 +405,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (['analyze', 'probe', 'compare', 'compile', 'fit-compiler', 'viability', 'compare-memory'].includes(command)) {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
-      ...(command === 'compare-memory' || command === 'compare' ? { checkpoint: { type: 'string' } } as const : {}),
+      ...(['compare-memory', 'compare', 'viability'].includes(command) ? { checkpoint: { type: 'string' } } as const : {}),
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
     } })
     const input = resolve(required(values.input, 'input'))

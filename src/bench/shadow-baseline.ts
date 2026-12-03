@@ -11,6 +11,12 @@ const sampleInstructions = 'Independently assess whether the published total is 
 const selectionInstructions = 'Select the supported result after checking each independent candidate against the original artifact and evidence. ' +
   'Judge the original objective and use "inconclusive" if verification is unresolved. Reply only with a JSON object containing verdict ' +
   '("approved", "rejected", or "inconclusive") and explanation.'
+const artifactInstructions = 'Independently check the original verification claim in the objective against the pinned artifact and supplied evidence. ' +
+  'Approve when supported, reject when contradicted, and abstain when verification is incomplete. ' +
+  'Reply only with a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.'
+export function shadowPrompts(verification?: boolean) {
+  return { sample: verification ? artifactInstructions : sampleInstructions, selection: selectionInstructions }
+}
 
 /** A tool-matched best-of-N verifier, adapted from Antigravity’s shadow runner. */
 export async function runShadowBaseline(connect: ReturnType<typeof connectMeteredRoute>, input: {
@@ -33,12 +39,8 @@ export async function runShadowBaseline(connect: ReturnType<typeof connectMetere
     if (usageKeys.some(key => receipt.usage[key] > request.limit[key])) breached = true
     return receipt
   }
-  const samplePrompt = options.artifactVerification
-    ? 'Independently check the original verification claim in the objective against the pinned artifact and supplied evidence. ' +
-      'Approve when supported, reject when contradicted, and abstain when verification is incomplete. ' +
-      'Reply only with a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.'
-    : sampleInstructions
-  const settled = await Promise.allSettled(Array.from({ length: samples }, (_, index) => call(samplePrompt, input, 'sample-' + index)))
+  const prompts = shadowPrompts(options.artifactVerification)
+  const settled = await Promise.allSettled(Array.from({ length: samples }, (_, index) => call(prompts.sample, input, 'sample-' + index)))
   const candidates = settled.map(candidate => {
     if (candidate.status === 'rejected') throw candidate.reason
     return candidate.value
@@ -47,7 +49,7 @@ export async function runShadowBaseline(connect: ReturnType<typeof connectMetere
   const usable = candidates.flatMap(candidate => candidate.judgment
     ? [{ ...candidate.judgment, explanation: candidate.judgment.explanation.slice(0, 384) }] : [])
   if (!signal.aborted && !breached && usable.length) {
-    selection = await call(selectionInstructions, { ...input, candidates: usable }, 'selection')
+    selection = await call(prompts.selection, { ...input, candidates: usable }, 'selection')
   }
   const calls = [...candidates, ...(selection ? [selection] : [])]
   const usage: Usage = { ...zeroUsage, toolCalls: input.evidence.length }

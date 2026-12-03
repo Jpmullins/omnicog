@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { verifyComparisonReport } from '../src/bench/comparison-report.js'
 import { comparisonPlanSchema, runComparison } from '../src/bench/comparison-runner.js'
 import { compareVerification } from '../src/bench/verification.js'
 import type { wptCase } from '../src/bench/wpt-verification.js'
 import { replayJournal } from '../src/kernel/journal.js'
+import { contentHash, hashJson } from '../src/kernel/canonical.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 import type { z } from 'zod'
 
@@ -117,12 +123,40 @@ test('The paired comparison runs measured baselines with the same input and tool
     assert.deepEqual(report.report, compareVerification(report.dataset!, { ...plan, maxFalseRejection: 0.05 }))
     assert.equal(report.report?.falseRejectionGate.met, false)
   }
+  const offline = verifyComparisonReport(plan, result)
+  assert.equal(offline.measuredCalls, 14)
+  assert.equal(offline.verifiedRequests, true)
+  const altered = structuredClone(result)
+  const changed = altered.reports[0].trials[0].baseline
+  assert.ok('requestHash' in changed)
+  changed.requestHash = 'f'.repeat(64)
+  const { head: _discarded, ...rehashed } = changed
+  changed.head = hashJson(rehashed)
+  altered.reports[0].dataset!.rows[0].baseline.head = changed.head
+  assert.throws(() => verifyComparisonReport(plan, altered), /single-agent request differs/)
+  const dishonestSummary = structuredClone(result)
+  dishonestSummary.reports[0].report!.falseRejections.institutional++
+  assert.throws(() => verifyComparisonReport(plan, dishonestSummary), /recomputed statistics/)
+
+  const dir = await mkdtemp(join(tmpdir(), 'omnicog-verify-comparison-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const planPath = join(dir, 'plan.json')
+  const reportPath = join(dir, 'report.json')
+  const reportText = JSON.stringify(result)
+  await Promise.all([writeFile(planPath, JSON.stringify(plan)), writeFile(reportPath, reportText)])
+  const parsed = JSON.parse(execFileSync(process.execPath, [new URL('../src/daemon/cli.js', import.meta.url).pathname,
+    'org', 'verify-comparison', '--input', planPath, '--report', reportPath, '--sha256', contentHash(reportText),
+  ], { encoding: 'utf8' }))
+  assert.equal(parsed.reportHash, offline.reportHash)
+
   reads.length = 0
-  const shadow = await runComparison({ ...plan, scenarios: [{ ...plan.scenarios[1], bestOf: 2 }] }, {}, signal)
+  const shadowPlan = { ...plan, scenarios: [{ ...plan.scenarios[1], bestOf: 2 }] }
+  const shadow = await runComparison(shadowPlan, {}, signal)
   assert.equal(shadow.complete, true)
   assert.equal(shadow.used.inferenceCalls, 12)
   assert.equal(shadow.used.toolCalls, 4)
   assert.equal(shadow.reports[0].dataset?.baseline, 'Best of 2 with verifier')
+  assert.equal(verifyComparisonReport(shadowPlan, shadow).usableCalls, 12)
   for (const row of shadow.reports[0].trials) {
     assert.ok('candidates' in row.baseline && row.baseline.candidates.length === 2 && row.baseline.selection)
     assert.equal(row.baseline.verdict, row.institution.verdict)
