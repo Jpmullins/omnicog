@@ -271,6 +271,29 @@ export const listener = createCopilotNodeListener({ runtime, basePath: '/api/cop
 
 Mount the listener at `/api/copilotkit` on your local application server and use `<CopilotKit runtimeUrl="/api/copilotkit" a2ui={{ injectA2UITool: false }}><CopilotChat /></CopilotKit>` in the [CopilotKit React app](https://docs.copilotkit.ai/reference/v2/components/CopilotChat). Omnicog sends A2UI operations using the [basic catalog](https://a2ui.org/specification/v1.0-basic-catalog-implementation-guide/), so the chat can render the generated layout with its standard components. The map appears as a filtered agent list and the replay timeline appears as a read-only date range. The desktop supports interactive replay, the 3D map, agent selection, full source captures, model switching, and MCP App panels.
 
+## Collective Intelligence Suite (Institutions)
+
+Open **Tools → Institutions** to operate Chartered Artificial Organizations on top of Omnicog's local daemon, SQLite persistence layer, and 3D Cognitive Observatory.
+
+- **Pure Deterministic Institutional Kernel (`src/kernel/`):** Zero-UI, event-sourced reducer enforcing Round-1 blind visibility isolation (`self_only`), identity/model/rhetoric scrubbing (`InternalClaimRecord` → `DisclosedPeerView`), cross-family verification, executable evidence receipts, oracle-integrity tamper gating, Minority-Truth Veto escalation, content-hash-pinned Knowledge Crystals (`M_inst`), HMAC-signed `OrganizationCertificate` issuance, and SHA-256 hash-chained append-only ledgers (SQLite + JSONL).
+- **Multi-Path Telemetry & Runtime (`src/runtime/`):** Unified `InferenceReceipt` accounting across direct cloud providers (`src/daemon/providers.ts`), Docker coding-container HTTP/SSE relays (`src/daemon/coding-container.ts`), and paired A2A workers (`src/daemon/a2a-worker.ts`), alongside matched-USD live Shadow Baseline racing (`Δ_org(B)`), sandboxed command verification, and live Chaos Fault Injection drills.
+- **Persistent Control Plane & Gated MCP Tools (`src/daemon/org-service.ts`, `src/daemon/server.ts`, `src/daemon/mcp.ts`):** Exposes `/orgs/*` local Unix-socket HTTP routes and desktop IPC (`omnicog:orgs`) for charter authoring, run execution, counterfactual time-travel ledger forking, executive docket rulings with binding human precedents, and dual crystal invalidation. Opt-in read-only MCP institutional tools (`list_org_charters`, `list_org_runs`, `inspect_org_run`, `list_org_crystals`) are enabled by setting `OMNICOG_MCP_ORGS=1`.
+- **Cognitive Observatory & Governance UI (`src/ui/institution/`):** Provides Charter Studio, live Quarantine Curtain & Minority-Truth Lifeline banners, Decorrelation Prism (`n_eff`) + `Δ_org(B)` Shadow Race HUD, 3D/2D `SwarmMap` with `ReplayTransport` time-travel scrubbing, Raw ↔ Peer X-Ray provenance inspector, Crystal Vault with bit-level hash-drift detection, and the Executive Governance Console.
+- **Scientific Metrology & Benchmark CLI (`src/bench/`):** Deterministic statistical engine (Jeffreys log-odds, temperature scaling, Shrout–Fleiss `ICC(2,1)`, clustered bootstrap CIs, Holm/BH multiplicity controls, Neyman–Pearson FRR thresholds, 2D Pareto hypervolume) executing Experiments 0–3 in offline `synthetic_harness` mode.
+
+```sh
+# List built-in institutional charter blueprints and their canonical SHA-256 hashes
+node build/src/daemon/cli.js org charters
+
+# Verify one or more hash-chained institutional JSONL ledgers
+node build/src/daemon/cli.js org verify-ledger path/to/run.jsonl
+
+# Run the full Exp 0-3 deterministic benchmark harness
+npm run bench -- all --seed 2026 --trials 24 --format markdown
+```
+
+Offline verification (`npm run check && npm test && npm run build`) exercises the full kernel, runtime, benchmark CLI, daemon control plane, MCP gating, and React SSR UI instruments (118 passing tests) under deterministic `synthetic_harness` and `simulated_demo` modes. Live multi-family paid API evaluations (`live_provider` mode) require configured provider credentials in **Connections**.
+
 ## Release status
 
 Electron Builder assembled unsigned macOS ZIPs for Apple silicon and Intel on the Spark. The archive checks verified the executable and helper architectures, 14 framework symlinks per bundle, and 144 application files that matched the tested Linux x64 package byte for byte. The pinned macOS GitHub CLI and Node.js downloads matched their expected checksums and architectures. Native launch and Developer ID signing and notarization still need verification on macOS. [Electron Builder macOS targets](https://www.electron.build/v26/docs/mac/) · [Apple Developer ID and notarization](https://developer.apple.com/developer-id/)

@@ -2,7 +2,7 @@
 
 **Purpose:** Cumulative scientific, technical, and commercial ledger (§34.G). Strictly distinguishes verified primary-source evidence, preprints/corporate reports, working hypotheses, unvalidated commercial assumptions, confirmed requirements, and rejected approaches.
 
-**Last Updated:** 2026-12-02 (Post-Swarm Audit v1 + Capability-First v2 Rebuild)
+**Last Updated:** 2026-12-03 (Post-Swarm Audit v1 + Capability-First v2 Rebuild + Collective Intelligence Suite Implementation Stages 1–6)
 
 ---
 
@@ -49,9 +49,14 @@
 
 ---
 
-## 4. Experimental Results
+## 4. Experimental Results & Implementation Verification
 
-*None run yet.* (Blocked on `UQ-01` clean-room IP clearance and Phase 0 clean-room CLI / multi-path telemetry instrumentation.)
+- **Software & Offline Harness Verification (`synthetic_harness` / `simulated_demo`, Verified 2026-12-03 on branch `cie-research`):**
+  - Full Collective Intelligence Suite implemented across Stages 1–6: deterministic clean-room kernel (`src/kernel/`), multi-path inference telemetry & shadow runtime (`src/runtime/`, `src/daemon/providers.ts`, `coding-container.ts`, `a2a-worker.ts`), statistical metrology & Exp 0–3 CLI (`src/bench/`), SQLite daemon control plane + gated MCP tools (`src/daemon/org-service.ts`, `server.ts`, `mcp.ts`), and Cognitive Observatory / Governance UI (`src/ui/institution/`).
+  - Automated verification: **118/118 tests passing** (`npm run check && npm test`), including 1,000-trace deterministic kernel fuzzing, strict kernel clean-room import-boundary checks, multi-path telemetry tests, subprocess CLI tests, Unix-socket daemon restart/fork/docket tests, and React SSR + IPC schema tests, plus clean production bundling (`npm run build`).
+  - Deterministic offline `synthetic_harness` run (`node build/src/bench/cli.js all --seed 2026 --trials 24 --format markdown`) passed all mechanical & statistical metrology gates (`Exp 0`–`Exp 3`). **Note:** `synthetic_harness` validates software mechanisms, statistical estimators, ledger integrity, and UI/runtime plumbing — it does **not** constitute live LLM empirical proof of `WH-01`–`WH-05`.
+- **Live Frontier Provider Empirical Evaluations (`live_provider` mode):**
+  - *None run yet.* Requires live API credentials across distinct model families (Anthropic, OpenAI, Google, open-weight) and `UQ-01` clean-room IP clearance prior to external publication.
 
 ---
 
@@ -76,7 +81,7 @@
 | :--- | :--- | :--- | :--- |
 | **TD-01** | Consolidate `research/` into single source of truth (Deliverables A–G + `references.bib` + `omnicog-testbed-gap-analysis.md` + `reviews/`); remove stale superseded working notes. | Eliminates cross-file contradictions in experiment numbers, formulas, and product strategy. | **Completed (v2)** |
 | **TD-02** | Position product as a **Capability-First Collective Intelligence Suite (Persistent Artificial Organization Platform)** with institutional rules as internal scaling physics ("ECC/Raft"), rather than a standalone QA/compliance tool. | Aligns commercial strategy with founding thesis (§§1, 2, 25, 36) and escapes both orchestration commoditization and DevSecOps QA multiples. | **Adopted (v2)** |
-| **TD-03** | Build Phase 0 experimental CLI clean-room around an open JSONL/OTel-GenAI event schema (decoupled from Omnicog's mutable `Store`/Electron UI), and if prototyping on Omnicog (`cie-research`), fix all 5 verified `src/` blockers first. | Avoids IP coupling, eliminates 3-path telemetry blind spots, and unblocks heterogeneous coding swarms & multi-verifier panels. | **Adopted (Gated on UQ-01)** |
+| **TD-03** | Build Phase 0 experimental CLI clean-room around an open JSONL/OTel-GenAI event schema (decoupled from Omnicog's mutable `Store`/Electron UI), and if prototyping on Omnicog (`cie-research`), fix all 5 verified `src/` blockers first. | Avoids IP coupling, eliminates 3-path telemetry blind spots, and unblocks heterogeneous coding swarms & multi-verifier panels. | **Implemented on `cie-research` (clean-room `src/kernel/` + 3-path telemetry + CLI; external commercialization gated on UQ-01)** |
 | **TD-04** | Adopt MCP, A2A, rootless sandboxes (Firecracker/K8s/NVIDIA OpenShell), and PostgreSQL transactional event-sourced pure reducer for Layer 3; make `logprobs` optional/local-only. | Concentrates limited team bandwidth on proprietary institutional IP while meeting enterprise security bars. | **Adopted (v2)** |
 
 ---
