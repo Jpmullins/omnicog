@@ -149,6 +149,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog bench --manifest suite.json --report summary.json',
+      'omnicog bench --status progress.sqlite',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json [--checkpoint progress.sqlite]',
       'omnicog org verify-memory --kind compare-memory|memory-sentinel --input plan.json --report saved-report.json [--sha256 digest]',
       'omnicog org verify-reorganization-study --input plan.json --report saved-report.json [--sha256 digest]',
@@ -199,9 +200,17 @@ export async function runOrgCli(args: string[]): Promise<void> {
     return
   }
   if (command === 'suite') {
-    const { values } = parseArgs({ args: flags, options: { manifest: { type: 'string' }, report: { type: 'string' }, help: { type: 'boolean' } } })
+    const { values } = parseArgs({ args: flags, options: {
+      manifest: { type: 'string' }, report: { type: 'string' }, status: { type: 'string' }, help: { type: 'boolean' },
+    } })
     if (values.help) {
-      console.log('omnicog bench --manifest suite.json --report summary.json')
+      console.log('omnicog bench --manifest suite.json --report summary.json\nomnicog bench --status progress.sqlite')
+      return
+    }
+    if (values.status !== undefined) {
+      if (values.manifest !== undefined || values.report !== undefined) throw new Error('Use --status on its own to inspect a checkpoint.')
+      const { inspectBenchmarkCheckpoint } = await import('../bench/benchmark-checkpoint.js')
+      console.log(JSON.stringify(inspectBenchmarkCheckpoint(resolve(required(values.status, 'status')))))
       return
     }
     const manifest = resolve(required(values.manifest, 'manifest'))

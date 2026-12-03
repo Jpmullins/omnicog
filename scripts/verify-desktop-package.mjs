@@ -9,6 +9,9 @@ import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { openReorganizationCheckpoint } from '../build/src/bench/live-reorganization-trial.js'
+import { contentHash } from '../build/src/kernel/canonical.js'
+import { zeroUsage } from '../build/src/kernel/spec.js'
 import { makeMemorySentinelPlans } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 
 const mac = process.platform === 'darwin'
@@ -240,9 +243,10 @@ try {
   }
   await writeFile(join(backupSource, 'backup.json'), await readFile(new URL('backup.json', onlineBackup)))
   const recovery = JSON.parse(await readFile(new URL('summary.json', onlineBackup), 'utf8'))
-  const packagedOrg = async (...args) => JSON.parse((await exec(executable, [mcpEntry, 'org', ...args], {
+  const packagedCommand = async (...args) => JSON.parse((await exec(executable, [mcpEntry, ...args], {
     timeout: 20_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   })).stdout)
+  const packagedOrg = (...args) => packagedCommand('org', ...args)
   const restored = await packagedOrg('restore', '--backup', backupSource, '--destination', join(root, 'restored'),
     '--manifest-sha256', recovery.manifestSha256)
   const copied = await packagedOrg('backup', '--ledger', restored.ledger, '--memory', restored.memory,
@@ -271,6 +275,18 @@ try {
   assert.equal(sentinel.summary.verifiedGate.passed, false)
   institution.memoryReplay = { reportHash: sentinel.reportHash, measuredCalls: sentinel.measuredCalls,
     passedQualification: sentinel.summary.verifiedGate.passed }
+
+  const checkpointPath = join(root, 'charter-progress.sqlite')
+  const checkpointPlan = contentHash('packaged charter checkpoint fixture')
+  const checkpoint = openReorganizationCheckpoint(checkpointPath, checkpointPlan)
+  try {
+    assert.equal(checkpoint.reserve('fixture', { requestHash: contentHash('fixture request'),
+      limit: { ...zeroUsage, inputTokens: 20, outputTokens: 10, inferenceCalls: 1 } }), undefined)
+    const status = await packagedCommand('bench', '--status', checkpointPath)
+    assert.deepEqual(status, { kind: 'live-reorganization-study', planHash: checkpointPlan,
+      reserved: 1, settled: 0, unsettled: 1, leaseActive: true, budgetBreached: false })
+    institution.benchmarkCheckpoint = status
+  } finally { checkpoint.close() }
 
   const dependencies = JSON.parse((await exec(executable, ['-e', `
     const assert = require('node:assert/strict')

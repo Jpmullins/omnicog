@@ -11,6 +11,7 @@ import { defineOrg, digest, usageKeys, usageSchema, zeroUsage } from '../kernel/
 import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, describeMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
 import type { OrgRoute } from '../runtime/org-models.js'
+import { BenchmarkCheckpoint } from './benchmark-checkpoint.js'
 import type { ControlAction } from './continuing-environments.js'
 import type { ContinuingObservation } from './continuing-signals.js'
 
@@ -33,6 +34,15 @@ const captureSchema = z.union([
 type Capture = z.infer<typeof captureSchema>
 type Request = ReturnType<ReturnType<typeof describeMeteredRoute>['describe']>['request']
 type Dispatch = (slot: string, step: Step, request: Request) => Promise<unknown>
+type Reservation = { requestHash: string; limit: Usage }
+export type ReorganizationCheckpoint = BenchmarkCheckpoint<Reservation, Capture>
+
+export function openReorganizationCheckpoint(path: string, planHash: string): ReorganizationCheckpoint {
+  return new BenchmarkCheckpoint(path, 'live-reorganization-study', planHash, {
+    label: 'benchmark', read: candidate => captureSchema.parse(candidate),
+    recover: ({ requestHash }) => ({ requestHash, elapsedMs: 0, failure: { kind: 'unconfirmed-dispatch' } }),
+  })
+}
 
 export function addReorganizationUsage(left: Usage, right: Usage, copies = 1): Usage {
   return {
@@ -72,7 +82,8 @@ function inputFor(step: Step, observation: ContinuingObservation) {
     delayedFeedback: observation.delayedFeedback.map(entry => ({ ...entry, readings: [entry.readings[source]] })) }
 }
 
-export function reorganizationTrial({ route, model }: Routing, dispatch: Dispatch, budgetStop?: AbortController) {
+export function reorganizationTrial({ route, model }: Routing, dispatch: Dispatch,
+  { signal, budgetStop, checkpoint }: { signal?: AbortSignal; budgetStop?: AbortController; checkpoint?: ReorganizationCheckpoint } = {}) {
   const member = describeMeteredRoute(route, model)
   const extended = describeMeteredRoute(singleRoute(route), model)
   const memberLimit = member.account(route.maxInputTokens, route.maxOutputTokens)
@@ -92,23 +103,27 @@ export function reorganizationTrial({ route, model }: Routing, dispatch: Dispatc
   }
 
   async function infer(slot: string, step: Step, observation: ContinuingObservation) {
-    const { requestHash, limit, request: input } = request(step, observation)
-    const saved = captureSchema.parse(await dispatch(slot, step, input))
-    assert.equal(saved.requestHash, requestHash, 'A captured request differs from its registered prompt or route.')
     assert.ok(!captures.has(slot), 'A study call was recorded twice.')
-    captures.set(slot, saved)
+    signal?.throwIfAborted()
+    const { requestHash, limit, request: input } = request(step, observation)
+    const restored = checkpoint?.reserve(slot, { requestHash, limit })
+    const saved = restored ?? captureSchema.parse(await dispatch(slot, step, input))
+    assert.equal(saved.requestHash, requestHash, 'A captured request differs from its registered prompt or route.')
     const response = 'response' in saved ? saved.response : undefined
     const measured = response?.usage
     if (measured) {
       const expected = (step === 'single' ? extended : member).account(measured.inputTokens, measured.outputTokens)
       assert.deepEqual(measured, expected, 'Captured inference accounting differs from the registered price and operation.')
-      if (usageKeys.some(unit => measured[unit] > limit[unit])) {
-        const error = new Error('Measured inference exceeded its reservation.')
-        budgetStop?.abort(error)
-        throw error
-      }
     }
     const usage = measured ?? limit
+    const over = usageKeys.some(unit => usage[unit] > limit[unit])
+    if (!restored) checkpoint?.settle(slot, saved, over)
+    if (over) {
+      const error = new Error('Measured inference exceeded its reservation.')
+      budgetStop?.abort(error)
+      throw error
+    }
+    captures.set(slot, saved)
     spent = addReorganizationUsage(spent, usage)
     let judgment: z.infer<typeof report> | undefined
     let failure: z.infer<typeof inferenceFailureSchema> | undefined = 'failure' in saved ? saved.failure : undefined

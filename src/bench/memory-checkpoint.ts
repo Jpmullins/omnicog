@@ -1,135 +1,18 @@
-import { randomUUID } from 'node:crypto'
-import { closeSync, constants, fstatSync, openSync } from 'node:fs'
-import { DatabaseSync } from 'node:sqlite'
-import { hashJson } from '../kernel/canonical.js'
-import { OrganizationLeases, orgExecutionLeaseMs, sqliteWrite } from '../runtime/org-lease.js'
+import { BenchmarkCheckpoint } from './benchmark-checkpoint.js'
 import { memoryCallReceiptSchema } from './memory-receipt.js'
 import type { MemoryCallReceipt } from './memory-receipt.js'
 
-const applicationId = 0x4f4d4342
-const protocol = 1
 type MemoryKind = 'compare-memory' | 'memory-sentinel'
-type Call = { binding: string; owner: string; receipt: string | null; receipt_hash: string | null }
 
-function isEmptyRegularFile(path: string) {
-  const file = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK, 0o600)
-  try {
-    const stat = fstatSync(file)
-    if (!stat.isFile()) throw new Error('Use a regular SQLite file for the memory checkpoint.')
-    return stat.size === 0
-  } finally { closeSync(file) }
-}
-
-export class MemoryCheckpoint {
-  private readonly database: DatabaseSync
-  private readonly leases: OrganizationLeases
-  private readonly lease = { run: 'memory-checkpoint', owner: randomUUID() }
-  private readonly stopped = new AbortController()
-  private readonly heartbeat: NodeJS.Timeout
-  readonly signal = this.stopped.signal
-
+export class MemoryCheckpoint extends BenchmarkCheckpoint<MemoryCallReceipt, MemoryCallReceipt> {
   constructor(path: string, kind: MemoryKind, planHash: string) {
-    const empty = isEmptyRegularFile(path)
-    this.database = new DatabaseSync(path)
-    try {
-      this.database.exec('PRAGMA busy_timeout = 5000')
-      // Identify the file before changing its journal mode or schema.
-      const attached = this.database.prepare('PRAGMA application_id').get()?.application_id
-      if (!empty && attached !== applicationId) throw new Error('The file is not an Omnicog memory checkpoint.')
-      this.database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL')
-      sqliteWrite(this.database, () => {
-        const id = this.database.prepare('PRAGMA application_id').get()?.application_id
-        if (id === 0 && empty) {
-          if (this.database.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) throw new Error('The file is not an empty memory checkpoint.')
-          this.database.exec(`
-            PRAGMA application_id = ${applicationId};
-            CREATE TABLE memory_checkpoint (
-              protocol INTEGER PRIMARY KEY, kind TEXT NOT NULL, plan_hash TEXT NOT NULL,
-              budget_breach INTEGER NOT NULL DEFAULT 0 CHECK (budget_breach IN (0, 1))
-            ) STRICT;
-            CREATE TABLE memory_calls (
-              slot TEXT PRIMARY KEY, binding TEXT NOT NULL, owner TEXT NOT NULL,
-              receipt TEXT, receipt_hash TEXT,
-              CHECK ((receipt IS NULL) = (receipt_hash IS NULL))
-            ) STRICT;
-          `)
-          this.database.prepare('INSERT INTO memory_checkpoint (protocol, kind, plan_hash) VALUES (?, ?, ?)')
-            .run(protocol, kind, planHash)
-        } else if (id !== applicationId) throw new Error('The file is not an Omnicog memory checkpoint.')
-        const header = this.database.prepare('SELECT protocol, kind, plan_hash FROM memory_checkpoint').get()
-        if (header?.protocol !== protocol || header.kind !== kind || header.plan_hash !== planHash) {
-          throw new Error('The checkpoint belongs to a different memory plan or protocol.')
-        }
-      })
-      this.leases = new OrganizationLeases(this.database)
-      sqliteWrite(this.database, () => {
-        if (this.database.prepare('SELECT budget_breach FROM memory_checkpoint').get()?.budget_breach === 1) {
-          throw new Error('The checkpoint records a budget breach and cannot resume.')
-        }
-        if (!this.leases.acquire(this.lease)) throw new Error('Another executor owns this memory checkpoint.')
-      })
-    } catch (error) {
-      this.database.close()
-      throw error
-    }
-    this.heartbeat = setInterval(() => {
-      try { if (this.leases.renew(this.lease)) return }
-      catch { /* Lease ownership could not be established. */ }
-      this.stopped.abort(new Error('The memory checkpoint lease expired.'))
-      clearInterval(this.heartbeat)
-    }, orgExecutionLeaseMs / 4)
-    this.heartbeat.unref()
-  }
-
-  reserve(slot: string, reservation: MemoryCallReceipt): MemoryCallReceipt | undefined {
-    return this.write(() => {
-      const binding = hashJson(reservation)
-      const previous = this.database.prepare('SELECT binding, owner, receipt, receipt_hash FROM memory_calls WHERE slot = ?').get(slot) as Call | undefined
-      if (!previous) {
-        this.database.prepare('INSERT INTO memory_calls (slot, binding, owner) VALUES (?, ?, ?)').run(slot, binding, this.lease.owner)
-        return undefined
-      }
-      if (binding !== previous.binding) throw new Error('A checkpoint request differs from the registered memory call.')
-      if (previous.receipt !== null) {
-        const receipt: MemoryCallReceipt = JSON.parse(previous.receipt)
-        memoryCallReceiptSchema.parse(receipt)
-        if (hashJson(receipt) !== previous.receipt_hash) throw new Error('A checkpoint receipt failed digest verification.')
-        return receipt
-      }
-      if (previous.owner === this.lease.owner) throw new Error('The memory call is already in flight.')
-      // A former owner might have dispatched the request. Retain the full charge and abstain.
-      const recovered: MemoryCallReceipt = { ...reservation, failure: { kind: 'unconfirmed-dispatch' } }
-      this.database.prepare('UPDATE memory_calls SET receipt = ?, receipt_hash = ? WHERE slot = ?')
-        .run(JSON.stringify(recovered), hashJson(recovered), slot)
-      return recovered
+    super(path, kind, planHash, {
+      label: 'memory', read: candidate => {
+        memoryCallReceiptSchema.parse(candidate)
+        return candidate as MemoryCallReceipt
+      },
+      recover: reservation => ({ ...reservation, failure: { kind: 'unconfirmed-dispatch' } }),
     })
-  }
-
-  settle(slot: string, receipt: MemoryCallReceipt, budgetBreach: boolean) {
-    this.write(() => {
-      const changed = this.database.prepare('UPDATE memory_calls SET receipt = ?, receipt_hash = ? WHERE slot = ? AND owner = ? AND receipt IS NULL')
-        .run(JSON.stringify(receipt), hashJson(receipt), slot, this.lease.owner).changes
-      if (changed !== 1) throw new Error('The checkpoint has no matching reservation.')
-      if (budgetBreach) this.database.prepare('UPDATE memory_checkpoint SET budget_breach = 1').run()
-    })
-  }
-
-  close() {
-    clearInterval(this.heartbeat)
-    try { this.leases.release(this.lease) }
-    finally { this.database.close() }
-  }
-
-  private write<T>(operation: () => T): T {
-    try {
-      return sqliteWrite(this.database, () => {
-        if (this.leases.owner(this.lease.run) !== this.lease.owner) throw new Error('The memory checkpoint lease expired.')
-        return operation()
-      })
-    } catch (error) {
-      this.stopped.abort(error)
-      throw error
-    }
   }
 }
 

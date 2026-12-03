@@ -25,12 +25,13 @@ const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'me
   'reorganization-study', 'live-reorganization-study', 'specialist-corpus', 'specialist-reference', 'specialist-evaluation', 'handoff-study'])
 type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
+const checkpointStages = new Set<StageKind>(['compare-memory', 'memory-sentinel', 'live-reorganization-study'])
 export const suiteManifest = z.strictObject({
   version: z.literal(1),
   stages: z.array(z.strictObject({
     id: identifier, kind: stageKind, input: fileName, report: fileName, checkpoint: fileName.optional(),
-  }).refine(stage => !stage.checkpoint || stage.kind === 'compare-memory' || stage.kind === 'memory-sentinel', {
-    path: ['checkpoint'], message: 'Only memory stages support checkpoints.',
+  }).refine(stage => !stage.checkpoint || checkpointStages.has(stage.kind), {
+    path: ['checkpoint'], message: 'This stage does not support checkpoints.',
   })).min(1).max(24),
 })
 
@@ -87,7 +88,7 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     }
     case 'live-reorganization-study': {
       const plan = liveReorganizationStudySchema.parse(input)
-      return () => runLiveReorganizationStudy(plan, credentials, signal)
+      return () => runLiveReorganizationStudy(plan, credentials, signal, checkpointPath)
     }
     case 'specialist-corpus': {
       const plan = specialistStudySchema.parse(input)

@@ -23,3 +23,5 @@ cp research/experiments/live-kernel-reorganization/{plan,manifest}.json "$study_
 node build/src/daemon/cli.js bench --manifest "$study_dir/manifest.json" --report "$study_dir/summary.json"
 node build/src/daemon/cli.js org verify-reorganization-study --input "$study_dir/plan.json" --report "$study_dir/run.json"
 ```
+
+For a new execution, add `"checkpoint": "progress.sqlite"` to the copied manifest stage before starting. A resumed run reuses saved provider responses and settles an interrupted dispatch at its full reservation. The replay retains that dispatch as an unavailable vote. `bench --status` reports checkpoint progress while the study runs.

@@ -11,7 +11,7 @@ import {
   bayesDirectControl, environmentKind, initialControlState, observeEnvironment, preferredAction, stepEnvironment, summarizeTrajectory,
 } from './continuing-environments.js'
 import type { EnvironmentOptions } from './continuing-environments.js'
-import { addReorganizationUsage, captureReorganizationCalls, reorganizationTrial } from './live-reorganization-trial.js'
+import { addReorganizationUsage, captureReorganizationCalls, openReorganizationCheckpoint, reorganizationTrial } from './live-reorganization-trial.js'
 import { bootstrapMean, mean } from './statistics.js'
 
 const seed = z.number().int().min(0).max(0xffffffff)
@@ -52,8 +52,8 @@ async function ordered<T, U>(items: readonly T[], concurrency: number, evaluate:
 const exceedsBudget = (usage: Usage, limit: Usage) => usageKeys.some(unit => usage[unit] > limit[unit])
 const worldId = (seed: number, mirrored: boolean) => `${seed}-${mirrored ? 'mirror' : 'original'}`
 
-async function evaluateStudy(plan: Plan, dispatch: Dispatch, budgetStop?: AbortController) {
-  const trial = reorganizationTrial(plan, dispatch, budgetStop)
+async function evaluateStudy(plan: Plan, dispatch: Dispatch, execution?: Parameters<typeof reorganizationTrial>[2]) {
+  const trial = reorganizationTrial(plan, dispatch, execution)
   const { singleLimit, memberLimit, panelLimit, fixedTwo, fixedThree } = trial
   let reserved = addReorganizationUsage({ ...zeroUsage }, singleLimit, plan.earlySeeds.length * 4)
   reserved = addReorganizationUsage(reserved, panelLimit, plan.calibrationSeeds.length)
@@ -177,10 +177,18 @@ async function evaluateStudy(plan: Plan, dispatch: Dispatch, budgetStop?: AbortC
     reserved, used: trial.spent(), calls: trial.captures() }
 }
 
-export function runLiveReorganizationStudy(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+export async function runLiveReorganizationStudy(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
+  signal.throwIfAborted()
   const budgetStop = new AbortController()
-  const active = AbortSignal.any([signal, budgetStop.signal])
-  return evaluateStudy(plan, captureReorganizationCalls(plan, credentials, active), budgetStop)
+  const checkpoint = checkpointPath === undefined ? undefined : openReorganizationCheckpoint(checkpointPath, hashJson(plan))
+  try {
+    const active = AbortSignal.any([signal, budgetStop.signal, ...(checkpoint ? [checkpoint.signal] : [])])
+    const dispatch = captureReorganizationCalls(plan, credentials, active)
+    const report = await evaluateStudy(plan, dispatch, { signal: active, checkpoint, budgetStop })
+    active.throwIfAborted()
+    checkpoint?.assertSettled(Object.keys(report.calls).length)
+    return report
+  } finally { checkpoint?.close() }
 }
 
 export async function verifyLiveReorganizationStudy(input: unknown, candidate: unknown) {
