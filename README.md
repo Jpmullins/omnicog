@@ -137,6 +137,8 @@ Use `org probe` for behavioral measurement, `org compare` for paired verificatio
 
 For local automation, run [the institutional control service](research/operations.md). It queues runs in a durable ledger and serves status, journals pinned to a captured head, and signed decisions.
 
+Use `org charters` to list the built-in institutional templates and their required role bindings. Use `bench --manifest suite.json --report summary.json` to run a written sequence of experiment or analysis plans and record each report digest.
+
 Contained coding assignments record provider-reported tokens in **Runtime activity**. The assignment total shows how many observed responses carried usage. Receipts store request and response digests and the provider request ID when available.
 
 ## Swarms from CSV files

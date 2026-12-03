@@ -78,6 +78,8 @@ try {
     await (await import('./worker-cli.js')).runWorker(args)
   } else if (command === 'org') {
     await (await import('../runtime/org-cli.js')).runOrgCli(args)
+  } else if (command === 'bench') {
+    await (await import('../runtime/org-cli.js')).runOrgCli(['suite', ...args])
   } else if (command === 'board') {
     await board(args.find(argument => !argument.startsWith('--')) ?? 'sample', args.includes('--watch'))
   } else if (command === 'runs') {
@@ -87,11 +89,11 @@ try {
     const result = await call<Result>('/command', { type: 'control', runId: args[1], action: args[0] })
     console.log(result.runId)
   } else {
-    console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog mcp\nomnicog worker --help\nomnicog org --help')
+    console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog mcp\nomnicog worker --help\nomnicog org --help\nomnicog bench --help')
   }
 } catch (cause) {
   const failure = cause as NodeJS.ErrnoException
-  console.error(process.argv[2] !== 'org' && (failure.code === 'ENOENT' || failure.code === 'ECONNREFUSED')
+  console.error(!['org', 'bench'].includes(process.argv[2]) && (failure.code === 'ENOENT' || failure.code === 'ECONNREFUSED')
     ? 'Start the Omnicog desktop app to use the local runtime.' : failure.message)
   process.exitCode = 1
 }

@@ -10,8 +10,10 @@ import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
 import { analyzePanel, panelStudySchema } from '../bench/panel-statistics.js'
 import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
 import { analyzeScaling, scalingStudySchema } from '../bench/scaling-analysis.js'
+import { runBenchSuite } from '../bench/suite.js'
 import { compareVerification, verificationDataset } from '../bench/verification.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
+import { charterPlanSchema, createCharter, listCharters } from '../kernel/charters.js'
 import { evidenceSchema } from '../kernel/events.js'
 import type { MemoryFact } from '../kernel/events.js'
 import { parseRecord, readJournalLines, replayJournal } from '../kernel/journal.js'
@@ -98,8 +100,10 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
+      'omnicog bench --manifest suite.json --report summary.json',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
+      'omnicog org charters [--input charter-plan.json --report spec.json]',
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
@@ -109,6 +113,41 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
       'omnicog org memory list|history|remember|challenge|revise-source|resolve --database memory.sqlite --organization identifier',
     ].join('\n'))
+    return
+  }
+  if (command === 'charters') {
+    const { values } = parseArgs({ args: flags, options: { input: { type: 'string' }, report: { type: 'string' } } })
+    if (!values.input && !values.report) console.log(JSON.stringify(listCharters(), null, 2))
+    else {
+      const input = resolve(required(values.input, 'input'))
+      const output = resolve(required(values.report, 'report'))
+      if (input === output) throw new Error('Choose a charter output path separate from the input.')
+      const spec = createCharter(charterPlanSchema.parse(JSON.parse(await readText(input, configLimit))))
+      await saveOutput(output, JSON.stringify(spec, null, 2) + '\n')
+      console.log(JSON.stringify({ output, specHash: hashJson(spec) }))
+    }
+    return
+  }
+  if (command === 'suite') {
+    const { values } = parseArgs({ args: flags, options: { manifest: { type: 'string' }, report: { type: 'string' }, help: { type: 'boolean' } } })
+    if (values.help) {
+      console.log('omnicog bench --manifest suite.json --report summary.json')
+      return
+    }
+    const manifest = resolve(required(values.manifest, 'manifest'))
+    const report = resolve(required(values.report, 'report'))
+    const controller = new AbortController()
+    const interrupt = () => controller.abort()
+    process.on('SIGINT', interrupt)
+    process.on('SIGTERM', interrupt)
+    try {
+      const result = await runBenchSuite(manifest, report, path => readText(path, configLimit), saveOutput, process.env, controller.signal)
+      console.log(JSON.stringify({ output: report, complete: result.complete, stages: result.reports.length }))
+      if (!result.complete) process.exitCode = controller.signal.aborted ? 130 : 2
+    } finally {
+      process.off('SIGINT', interrupt)
+      process.off('SIGTERM', interrupt)
+    }
     return
   }
   if (command === 'serve') {

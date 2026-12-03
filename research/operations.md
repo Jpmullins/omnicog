@@ -49,3 +49,9 @@ For a cold backup, stop the service and any other writers, then copy the SQLite 
 Use `node build/src/daemon/cli.js org mcp --manifest grants.json` as a local MCP stdio server. Give each connection a manifest with `"version": 1` and a `"runs"` array of objects containing `id`, `head`, and `archive`. Under `archive`, use a JSONL file path relative to the manifest, or an absolute path. Use closed, fully exported journals that the client is authorized to read.
 
 The server lists the granted IDs and digests, verifies closed journals for inspection, and serves bounded event pages. The client supplies a granted ID and head on each inspection or page request. A replaced or altered archive fails verification. The server never accepts a client-supplied path.
+
+## Charter and benchmark manifests
+
+Run `org charters` to list the Living Research Institute, Living Codebase Guild, and Persistent Operations Council. Pass `--input charter-plan.json --report spec.json` to bind a template to specific models. A charter plan contains `version`, `archetype`, `bindings` keyed by the listed role IDs, and `budget`. Each binding supplies `route`, `model`, and `family`. Include the resulting spec in a normal institutional run configuration.
+
+Run `bench --manifest suite.json --report summary.json` from the built CLI to execute an ordered set of plans. A manifest contains `"version": 1` and a `"stages"` array. Each stage supplies `id`, `kind`, `input`, and `report`. Kinds include `probe`, `compare`, `viability`, `compare-memory`, `panel`, `scaling`, and `compile`. Stage paths are relative to the manifest. Choose fresh report paths in existing directories. The summary pins each input and result digest and records which stages completed. Experimental qualification and pass criteria remain in the stage reports.

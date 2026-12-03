@@ -1,0 +1,100 @@
+import { lstat, realpath } from 'node:fs/promises'
+import { basename, dirname, resolve } from 'node:path'
+import { z } from 'zod'
+import { hashJson } from '../kernel/canonical.js'
+import { identifier } from '../kernel/spec.js'
+import { compileOrganization, orgCompilationSchema } from '../runtime/org-compiler.js'
+import { comparisonPlanSchema, runComparison } from './comparison-runner.js'
+import { continuingExperimentSchema, runContinuingExperiment } from './continuing-runner.js'
+import { memoryExperimentSchema, runMemoryExperiment } from './memory-runner.js'
+import { analyzePanel, panelStudySchema } from './panel-statistics.js'
+import { probeExperimentSchema, runProbeExperiment } from './probe-runner.js'
+import { analyzeScaling, scalingStudySchema } from './scaling-analysis.js'
+
+const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'panel', 'scaling', 'compile'])
+type StageKind = z.infer<typeof stageKind>
+const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
+export const suiteManifest = z.strictObject({
+  version: z.literal(1),
+  stages: z.array(z.strictObject({ id: identifier, kind: stageKind, input: fileName, report: fileName })).min(1).max(24),
+})
+
+function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+  switch (kind) {
+    case 'probe': {
+      const plan = probeExperimentSchema.parse(input)
+      return () => runProbeExperiment(plan, credentials, signal)
+    }
+    case 'compare': {
+      const plan = comparisonPlanSchema.parse(input)
+      return () => runComparison(plan, credentials, signal)
+    }
+    case 'viability': {
+      const plan = continuingExperimentSchema.parse(input)
+      return () => runContinuingExperiment(plan, credentials, signal)
+    }
+    case 'compare-memory': {
+      const plan = memoryExperimentSchema.parse(input)
+      return () => runMemoryExperiment(plan, credentials, signal)
+    }
+    case 'panel': {
+      const plan = panelStudySchema.parse(input)
+      return async () => ({ ...analyzePanel(plan), complete: true })
+    }
+    case 'scaling': {
+      const plan = scalingStudySchema.parse(input)
+      return async () => ({ ...analyzeScaling(plan), complete: true })
+    }
+    case 'compile': {
+      const plan = orgCompilationSchema.parse(input)
+      return async () => ({ ...compileOrganization(plan), complete: true })
+    }
+  }
+}
+
+export async function runBenchSuite(
+  manifestPath: string,
+  summaryPath: string,
+  read: (path: string) => Promise<string>,
+  write: (path: string, value: string) => Promise<void>,
+  credentials: NodeJS.ProcessEnv,
+  signal: AbortSignal,
+) {
+  const manifest = suiteManifest.parse(JSON.parse(await read(manifestPath)))
+  const base = dirname(manifestPath)
+  const stages = manifest.stages.map(stage => ({ ...stage, input: resolve(base, stage.input), report: resolve(base, stage.report) }))
+  const inputs = new Set([manifestPath, ...stages.map(stage => stage.input)])
+  const outputs = [summaryPath, ...stages.map(stage => stage.report)]
+  if (new Set(stages.map(stage => stage.id)).size !== stages.length || new Set(outputs).size !== outputs.length || outputs.some(path => inputs.has(path))) {
+    throw new Error('Use unique stage IDs and separate report and input paths for the entire suite.')
+  }
+  const destinations = await Promise.all(outputs.map(async output => {
+    const existing = await lstat(output).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (existing) throw new Error('Choose new report paths before executing the suite.')
+    return resolve(await realpath(dirname(output)), basename(output))
+  }))
+  if (new Set(destinations).size !== outputs.length) throw new Error('Some reports resolve to the same path.')
+  const prepared = await Promise.all(stages.map(async stage => {
+    const input: unknown = JSON.parse(await read(stage.input))
+    return { ...stage, inputHash: hashJson(input), execute: prepare(stage.kind, input, credentials, signal) }
+  }))
+  const reports: { id: string; kind: StageKind; complete: boolean; inputHash: string; reportHash?: string; report: string; error?: string }[] = []
+  for (const stage of prepared) {
+    if (signal.aborted) break
+    const common = { id: stage.id, kind: stage.kind, inputHash: stage.inputHash, report: stage.report }
+    try {
+      const result = await stage.execute()
+      await write(stage.report, JSON.stringify(result, null, 2) + '\n')
+      reports.push({ ...common, complete: result.complete, reportHash: hashJson(result) })
+      if (!result.complete) break
+    } catch (error) {
+      reports.push({ ...common, complete: false, error: error instanceof Error ? error.message : 'The stage could not complete.' })
+      break
+    }
+  }
+  const summary = { version: 1, manifestHash: hashJson(manifest), complete: reports.length === stages.length && reports.every(stage => stage.complete), reports }
+  await write(summaryPath, JSON.stringify(summary, null, 2) + '\n')
+  return summary
+}
