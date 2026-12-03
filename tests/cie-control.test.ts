@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, cp, lstat, mkdtemp, open, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -13,6 +13,7 @@ import { peerView } from '../src/kernel/reducer.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
 import { EvidenceMemory } from '../src/runtime/evidence-memory.js'
+import { backupInstitution, restoreInstitution } from '../src/runtime/org-backup.js'
 import { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
@@ -38,7 +39,7 @@ const plan = {
   },
 }
 
-test('A queued run preserves its verified report snapshot across source revisions and service restart', { timeout: 12_000 }, async t => {
+test('An online backup restores the in-flight journal and the queued run’s pinned memory', { timeout: 12_000 }, async t => {
   const providerInputs: { artifact: { ref: string }; memory?: { predicate: string; id: string }[] }[] = []
   let onBlocked: (() => void) | undefined
   const model = createServer(async (request, reply) => {
@@ -99,7 +100,9 @@ test('A queued run preserves its verified report snapshot across source revision
   const fact = memory.remember(scope, { expectedHead: verified.head, records: readJournalLines(await archive.text()), artifactText: report, check })
 
   const blocked = new Promise<void>(resolve => { onBlocked = resolve })
-  assert.equal((await submit(plan, 'blocking-run')).status, 202)
+  const inFlightResponse = await submit(plan, 'blocking-run')
+  assert.equal(inFlightResponse.status, 202)
+  const inFlight = await inFlightResponse.json()
   await blocked
   const next = { ...plan, memorySubject: scope.subject }
   const unauthorized = await fetch(service.url + '/v1/runs', { method: 'POST', body: JSON.stringify(next),
@@ -110,8 +113,47 @@ test('A queued run preserves its verified report snapshot across source revision
   memory.reviseSource(scope.organization, { ...artifact, sha256: contentHash('new test report') }, artifact.sha256)
   assert.deepEqual(memory.current(scope), [])
   assert.equal((await (await submit(next, 'consume-memory')).json()).id, queued.id)
+
+  const active = await (await get('/v1/runs/' + inFlight.id)).json()
+  assert.equal(active.status, 'running')
+  const backupPath = join(dir, 'backup')
+  const backup = await backupInstitution(settings.path, backupPath, memoryPath)
+  assert.equal(backup.manifest.ledger.jobs, 3)
+  assert.equal(backup.manifest.ledger.runs, 2)
+  assert.equal(backup.manifest.memory?.claims, 1)
+  assert.equal(backup.manifest.memory?.events, 2)
+  const historyHead = memory.history(scope.organization).at(-1)!.hash
+  const later = await (await submit(plan, 'received-after-snapshot')).json()
+  assert.equal(later.status, 'queued')
+
+  const badPath = join(dir, 'bad-backup')
+  await cp(backupPath, badPath, { recursive: true })
+  const tampered = await open(join(badPath, 'ledger.sqlite'), 'r+')
+  try {
+    const value = Buffer.alloc(1)
+    await tampered.read(value, 0, 1, 64)
+    value[0] ^= 1
+    await tampered.write(value, 0, 1, 64)
+  } finally { await tampered.close() }
+  const rejectedPath = join(dir, 'rejected')
+  await assert.rejects(restoreInstitution(badPath, rejectedPath, backup.manifestSha256), /database differs/)
+  await assert.rejects(lstat(rejectedPath), { code: 'ENOENT' })
+  await assert.rejects(restoreInstitution(backupPath, rejectedPath, '0'.repeat(64)), /manifest does not match/)
+
   await service.close()
-  service = await startOrganizationControl(settings)
+  const restored = await restoreInstitution(backupPath, join(dir, 'restored'), backup.manifestSha256)
+  await assert.rejects(restoreInstitution(backupPath, restored.path), { code: 'EEXIST' })
+  service = await startOrganizationControl({ ...settings, path: restored.ledger, memoryPath: restored.memory })
+  assert.equal((await get('/v1/runs/' + later.id)).status, 404)
+  const held = await (await get('/v1/runs/' + inFlight.id)).json()
+  assert.equal(held.head, active.head)
+  assert.equal(held.status, 'paused')
+  const restoredMemory = new EvidenceMemory(restored.memory!)
+  try {
+    assert.deepEqual(restoredMemory.current(scope), [])
+    assert.equal(restoredMemory.history(scope.organization, historyHead).length, 2)
+  } finally { restoredMemory.close() }
+
   const done = await completed(queued.id)
   const recalled = await get('/v1/runs/' + queued.id + '/events?head=' + done.head)
   const records = [...readJournalLines(await recalled.text())].map(parseRecord)
@@ -123,6 +165,14 @@ test('A queued run preserves its verified report snapshot across source revision
   const fresh = await (await submit(next, 'consume-current-memory')).json()
   await completed(fresh.id)
   assert.ok(providerInputs.slice(-2).every(input => input.memory === undefined))
+
+  assert.equal((await fetch(service.url + '/v1/runs/' + inFlight.id + '/resume', { method: 'POST', headers: { authorization } })).status, 202)
+  const recovered = await completed(inFlight.id)
+  assert.equal(recovered.decision.verdict, 'approved')
+  assert.equal(recovered.spent.inferenceCalls, 3)
+  const recoveredArchive = await get('/v1/runs/' + inFlight.id + '/events?head=' + recovered.head)
+  const recoveredRecords = [...readJournalLines(await recoveredArchive.text())].map(parseRecord)
+  assert.ok(recoveredRecords.some(record => record.event.type === 'budget.settled' && record.event.accounting === 'conservative'))
 })
 
 test('The control API authenticates, deduplicates, signs decisions, and preserves lifecycle and adjudication across restarts', { timeout: 12_000 }, async t => {

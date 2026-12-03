@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import type { SQLOutputValue } from 'node:sqlite'
 import { canonicalJson, hashJson } from '../kernel/canonical.js'
 import { orgEventSchema } from '../kernel/events.js'
 import { applyRecord, makeRecord, parseRecord, replayJournal } from '../kernel/journal.js'
@@ -8,6 +10,50 @@ import { identifier, timestamp } from '../kernel/spec.js'
 type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number; owner?: string }
 
 export const orgExecutionLeaseMs = 30_000
+
+function indexedRecord(run: string, row: Record<string, SQLOutputValue>): JournalRecord {
+  const record = parseRecord(JSON.parse(String(row.record)))
+  if (record.run !== run || record.sequence !== row.sequence || record.id !== row.command || record.hash !== row.hash) {
+    throw new Error('The journal index does not match its record.')
+  }
+  return record
+}
+
+export function inspectLedgerSnapshot(database: DatabaseSync) {
+  const digest = createHash('sha256')
+  let runs = 0
+  let events = 0
+  let current: JournalSnapshot | undefined
+  const commands = new Set<string>()
+  const hasJobs = database.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'org_jobs' AND type = 'table'").get()
+  const job = hasJobs && database.prepare('SELECT config_hash FROM org_jobs WHERE id = ?')
+
+  function recordHead(snapshot: JournalSnapshot) {
+    const { run, hash, sequence } = snapshot.head
+    const admission = job && job.get(run)
+    if (admission && admission.config_hash !== snapshot.state.configurationHash) {
+      throw new Error('The saved job configuration does not match its journal.')
+    }
+    digest.update(canonicalJson({ run, hash, sequence }) + '\n')
+    runs++
+  }
+
+  for (const row of database.prepare('SELECT run_id, sequence, command, hash, record FROM org_events ORDER BY run_id, sequence').iterate()) {
+    const record = indexedRecord(String(row.run_id), row)
+    if (current && current.head.run !== record.run) {
+      recordHead(current)
+      current = undefined
+      commands.clear()
+    }
+    if (commands.has(record.id)) throw new Error('The journal contains a duplicate command ID.')
+    commands.add(record.id)
+    current = applyRecord(current, record)
+    events++
+  }
+  if (current) recordHead(current)
+  const jobs = hasJobs ? Number(database.prepare('SELECT count(*) AS count FROM org_jobs').get()?.count) : 0
+  return { runs, events, jobs, journalHeads: digest.digest('hex') }
+}
 
 export class OrgLedger {
   private readonly database: DatabaseSync
@@ -171,12 +217,6 @@ export class OrgLedger {
   private readRecords(run: string, after: number, through: number): JournalRecord[] {
     return this.database.prepare(`
       SELECT sequence, command, hash, record FROM org_events WHERE run_id = ? AND sequence > ? AND sequence <= ? ORDER BY sequence
-    `).all(run, after, through).map(row => {
-      const record = parseRecord(JSON.parse(String(row.record)))
-      if (record.run !== run || record.sequence !== row.sequence || record.id !== row.command || record.hash !== row.hash) {
-        throw new Error('The journal index does not match its record.')
-      }
-      return record
-    })
+    `).all(run, after, through).map(row => indexedRecord(run, row))
   }
 }

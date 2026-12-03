@@ -139,6 +139,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl] [--compilation compilation-plan.json] [--reorganization reorganization.json]',
       'omnicog org trace --archive events.jsonl --head sha256 --report trace.json',
       'omnicog org recovery --archive events.jsonl --head sha256 --within-ms milliseconds',
+      'omnicog org backup --ledger runs.sqlite --destination backup-directory [--memory memory.sqlite]',
+      'omnicog org restore --backup backup-directory --destination restore-directory [--manifest-sha256 sha256]',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
@@ -158,6 +160,22 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
       'omnicog org memory list|history|remember|challenge|revise-source|resolve --database memory.sqlite --organization identifier',
     ].join('\n'))
+    return
+  }
+  if (command === 'backup') {
+    const { backupInstitution } = await import('./org-backup.js')
+    const { values } = parseArgs({ args: flags, options: { ledger: { type: 'string' }, destination: { type: 'string' }, memory: { type: 'string' } } })
+    console.log(JSON.stringify(await backupInstitution(resolve(required(values.ledger, 'ledger')),
+      resolve(required(values.destination, 'destination')), values.memory && resolve(values.memory))))
+    return
+  }
+  if (command === 'restore') {
+    const { restoreInstitution } = await import('./org-backup.js')
+    const { values } = parseArgs({ args: flags, options: {
+      backup: { type: 'string' }, destination: { type: 'string' }, 'manifest-sha256': { type: 'string' },
+    } })
+    console.log(JSON.stringify(await restoreInstitution(resolve(required(values.backup, 'backup')),
+      resolve(required(values.destination, 'destination')), values['manifest-sha256'])))
     return
   }
   if (command === 'charters') {

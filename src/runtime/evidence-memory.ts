@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import type { SQLOutputValue } from 'node:sqlite'
 import { z } from 'zod'
@@ -31,6 +32,16 @@ const auditSchema = z.strictObject({
   organization: identifier, sequence: z.number().int().positive(), at: timestamp,
   previous: digest.nullable(), event: z.string().min(1).max(96), detail: z.unknown(), hash: digest,
 })
+type AuditRecord = z.infer<typeof auditSchema>
+
+function readAuditRecord(row: Record<string, SQLOutputValue>, prior?: AuditRecord): AuditRecord {
+  const record = auditSchema.parse(JSON.parse(String(row.record)))
+  const { hash, ...body } = record
+  if (body.organization !== row.organization || body.sequence !== row.sequence || body.at !== row.at || hash !== row.hash
+    || body.previous !== (prior?.hash ?? null) || body.sequence !== (prior?.sequence ?? 0) + 1 || body.at < (prior?.at ?? 0)
+    || hashJson(body) !== hash) throw new Error('The organizational memory audit chain failed verification.')
+  return record
+}
 
 function checkedProof(proof: Proof, finding: 'supports' | 'contradicts') {
   const { state, head } = replayJournal(proof.records, digest.parse(proof.expectedHead))
@@ -57,11 +68,49 @@ function readClaim(row: Record<string, SQLOutputValue>): RememberedFact {
   const { id, recordedAt: _recordedAt, expiresAt, ...body } = fact
   const { column, value } = claimIndex(fact)
   if (hashJson(body) !== id || row.id !== id || row.organization !== fact.organization || row.subject !== fact.subject
-    || row.predicate !== fact.predicate || row.column_name !== column || row.value !== value || row.expires !== (expiresAt ?? null)
+    || (row.predicate ?? 'csv-integer-total') !== fact.predicate || row.column_name !== column || row.value !== value || row.expires !== (expiresAt ?? null)
     || row.artifact_ref !== fact.artifact.ref || row.artifact_hash !== fact.artifact.sha256) {
     throw new Error('The stored memory claim does not match its proof digest and index.')
   }
   return fact
+}
+
+export function inspectMemorySnapshot(database: DatabaseSync) {
+  let sources = 0
+  for (const row of database.prepare('SELECT organization, ref, digest FROM org_memory_sources').iterate()) {
+    identifier.parse(row.organization)
+    artifactSchema.parse({ ref: row.ref, sha256: row.digest })
+    sources++
+  }
+  let claims = 0
+  for (const row of database.prepare('SELECT * FROM org_memory_claims').iterate()) {
+    readClaim(row)
+    claims++
+  }
+  if (database.prepare(`
+    SELECT 1 FROM org_memory_claims m WHERE m.status = 'current' AND NOT EXISTS (
+      SELECT 1 FROM org_memory_sources s WHERE s.organization = m.organization AND s.ref = m.artifact_ref AND s.digest = m.artifact_hash
+    ) LIMIT 1
+  `).get()) throw new Error('A current memory claim refers to a different source revision.')
+
+  const digest = createHash('sha256')
+  let organizations = 0
+  let events = 0
+  let previous: AuditRecord | undefined
+  function recordHead({ organization, sequence, hash }: AuditRecord) {
+    digest.update(canonicalJson({ organization, sequence, hash }) + '\n')
+    organizations++
+  }
+  for (const row of database.prepare('SELECT * FROM org_memory_audit ORDER BY organization, sequence').iterate()) {
+    if (previous && previous.organization !== row.organization) {
+      recordHead(previous)
+      previous = undefined
+    }
+    previous = readAuditRecord(row, previous)
+    events++
+  }
+  if (previous) recordHead(previous)
+  return { organizations, events, claims, sources, auditHeads: digest.digest('hex') }
 }
 
 export class EvidenceMemory {
@@ -248,19 +297,11 @@ export class EvidenceMemory {
 
   history(organizationId: string, expectedHead?: string) {
     const organization = identifier.parse(organizationId)
-    const rows = this.db.prepare('SELECT record FROM org_memory_audit WHERE organization = ? ORDER BY sequence').all(organization)
-    let previous: string | null = null
-    let at = 0
-    const records = rows.map((row, index) => {
-      const record = auditSchema.parse(JSON.parse(String(row.record)))
-      const { hash, ...data } = record
-      if (data.organization !== organization || data.previous !== previous || data.sequence !== index + 1 || data.at < at
-        || hashJson(data) !== hash) throw new Error('The organizational memory audit chain failed verification.')
-      previous = hash
-      at = data.at
-      return record
-    })
-    if (expectedHead !== undefined && expectedHead !== previous) throw new Error('The organizational memory audit head differs.')
+    const records: AuditRecord[] = []
+    for (const row of this.db.prepare('SELECT * FROM org_memory_audit WHERE organization = ? ORDER BY sequence').iterate(organization)) {
+      records.push(readAuditRecord(row, records.at(-1)))
+    }
+    if (expectedHead !== undefined && expectedHead !== records.at(-1)?.hash) throw new Error('The organizational memory audit head differs.')
     return records
   }
 

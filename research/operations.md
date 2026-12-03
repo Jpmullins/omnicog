@@ -96,7 +96,11 @@ Choose concurrency to fit each worker's advertised slots across active runs. The
 
 ## Backup and recovery
 
-For a cold backup, stop the service and any other writers, then copy the SQLite files with any accompanying WAL files as a set. Keep the route configuration and a copy of the public certificate key with the backup. Store the private key separately. Recover into a fresh directory and start the service with the restored journal path and matching route configuration. Check a known run's status and head, export its journal, and verify it with `org verify --head`. Verify archived study results with `node scripts/verify-cie-evidence.mjs`.
+Create and verify an online backup while the control service is running with `org backup --ledger runs.sqlite --memory memory.sqlite --destination backups/cie-2026-12-03`. Omit `--memory` for a service without a memory database. The command copies committed data from SQLite, checks the journal and memory audit, and writes a manifest with each file digest and its verified inventory. Save the printed `manifestSha256` with the recovery record. The ledger and optional memory file each have their own snapshot point. A queued run's original memory selection is part of its ledger configuration.
+
+Restore with `org restore --backup backups/cie-2026-12-03 --destination recovered --manifest-sha256 <digest>`. The command verifies the contents before publishing the recovered databases. Start the replacement with `recovered/ledger.sqlite` and, where applicable, `recovered/memory.sqlite`, using the original route, registry, and operator settings. The restored control service can immediately acquire fresh execution leases. Bring it online as the sole executor for the recovered queue. Work captured in flight returns as paused, and an operator can resume it under the original journal budget.
+
+Keep the route configuration and a copy of the public certificate key with the backup. Store the private key separately. Check a known run's status and head in the recovered service, then export its journal and verify it with `org verify --head`. Cold recovery is also supported by stopping all writers and copying the SQLite files and accompanying WAL files together. Verify archived study results with `node scripts/verify-cie-evidence.mjs`. [SQLite online backup API](https://nodejs.org/api/sqlite.html#sqlitebackupsource-db-path-options)
 
 ## MCP evidence access
 
