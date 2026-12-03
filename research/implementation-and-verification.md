@@ -56,6 +56,10 @@ A clean source checkout of [`9ac3002`](https://github.com/Jpmullins/omnicog/comm
 
 The production dependency scan reports one upstream Zod advisory through four package entries in the renderer dependency tree. Workspace imports have a byte limit and bounded component schemas. An extracted-package check confirmed that the existing collection-bounds backport is active in both nested renderer installations. The formal dependency advisory remains open in the version scan, and current A2UI packages still require Zod 3. [Upstream advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
 
+After the compiler reached the kernel, a clean source archive of [`631c7b8`](https://github.com/Jpmullins/omnicog/commit/631c7b8a7f264d7c554476656b18401738383b09) passed 149 tests, replayed every experiment archive, and built the desktop bundle. The local ARM64 Debian package from that checkout had SHA-256 `4e6b79f7a845a8a69260208b239b148c0c1ed954d3ee424421ff3cc4f612339f`. Both the inherited-fork and compiler-selected charter tests passed against its extracted Electron entry point, including changed-plan rejection and independent journal verification.
+
+The four GitHub native package jobs passed at the runtime integration commit [`7d7ee6f`](https://github.com/Jpmullins/omnicog/commit/7d7ee6f7d1b9202b4849b61999fea8f9572f298f). Both Linux architectures launched from installed Debian packages. Both macOS architectures passed the extracted-app checks using ad hoc signatures. The subsequent research and archive verifier changes were tested in the clean source archive above. [Linux package run](https://github.com/Jpmullins/omnicog/actions/runs/47021273774) · [macOS package run](https://github.com/Jpmullins/omnicog/actions/runs/47021273934)
+
 ## Review log
 
 | Stage | Published review | Evidence |
@@ -97,3 +101,4 @@ The production dependency scan reports one upstream Zod advisory through four pa
 | Adaptive compiler transfer results | [`25dd217`](https://github.com/Jpmullins/omnicog/commit/25dd2170c2d05e8ea4b0e15d2924ca4044e68e16) | Fetched the published archive, verified its manifest, input, and result digests, and regenerated the 96 full holdout episodes and their paired contrasts. |
 | Kernel compiler integration | [`7d7ee6f`](https://github.com/Jpmullins/omnicog/commit/7d7ee6f7d1b9202b4849b61999fea8f9572f298f) | Fetched the published revision and reran ten tests covering candidate and joint risk gates, compilation receipts, altered plans, resume, replay, and fork ancestry. All 149 tests passed. |
 | SmolLM2 probe registration | [`936eebf`](https://github.com/Jpmullins/omnicog/commit/936eebf364c9a91336e51c11bc4ee3827213c97f) | Fetched the pinned configuration before inference. Checked publisher weight digest, matched conditions, serial CPU-only sampling, and the probe accounting limits. |
+| SmolLM2 probe results | [`631c7b8`](https://github.com/Jpmullins/omnicog/commit/631c7b8a7f264d7c554476656b18401738383b09) | Fetched and replayed the archive. A second seeded CPU run reproduced all 72 response digests, parsed outcomes and token counts, with wall-clock durations excluded from the comparison. Both runs yielded 39 usable responses. |
