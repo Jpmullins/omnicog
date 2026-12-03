@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { continuingExperimentSchema, runContinuingExperiment } from '../src/bench/continuing-runner.js'
 import {
-  compareWithInformedControl, initialControlState, observeEnvironment, preferredAction, stepEnvironment,
+  bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, preferredAction, stepEnvironment,
 } from '../src/bench/continuing-environments.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 
@@ -33,6 +33,60 @@ test('Continuing environments delay ground truth and impose common unavoidable s
   assert.equal(stepEnvironment(common, state, 'b').round, 102)
   assert.deepEqual(state.history.map(entry => entry.unavoidableShock),
     compareWithInformedControl(common, 100).history.map(entry => entry.unavoidableShock))
+})
+
+test('Mirrored episodes share readings and shocks and reverse every preferred action', () => {
+  for (const kind of ['service-capacity', 'evidence-continuity'] as const) {
+    const original = { ...common, kind }
+    const mirror = { ...original, mirrored: true as const }
+    let left = initialControlState()
+    let right = initialControlState()
+    for (let cycle = 1; cycle <= 16; cycle++) {
+      const a = observeEnvironment(original, left)
+      const b = observeEnvironment(mirror, right)
+      assert.notEqual(preferredAction(original, cycle), preferredAction(mirror, cycle))
+      assert.deepEqual(a.observations, b.observations)
+      if (cycle <= 2) {
+        assert.deepEqual(a, b)
+        assert.ok(Math.abs(bayesDirectControl(a).probabilityA - 0.5) < 1e-12)
+        assert.equal(bayesDirectControl(a).action, kind === 'service-capacity' ? 'hedge' : 'b')
+      } else {
+        assert.ok(a.delayedFeedback.every((entry, index) => entry.preferred !== b.delayedFeedback[index].preferred))
+        assert.ok(Math.abs(bayesDirectControl(a).probabilityA + bayesDirectControl(b).probabilityA - 1) < 1e-12)
+      }
+      left = stepEnvironment(original, left, 'a')
+      right = stepEnvironment(mirror, right, 'a')
+      assert.equal(left.history.at(-1)!.unavoidableShock, right.history.at(-1)!.unavoidableShock)
+    }
+  }
+})
+
+test('Bayesian control agrees with enumeration over all regime paths and source polarities', () => {
+  const world = { ...common, seed: 9 }
+  let state = initialControlState()
+  for (let cycle = 1; cycle <= 4; cycle++) state = stepEnvironment(world, state, 'hedge')
+  const observation = observeEnvironment(world, state)
+  const frames = [...observation.delayedFeedback, { round: observation.cycle, readings: observation.observations, preferred: undefined }]
+  let jointA = 0
+  let evidence = 0
+  for (let path = 0; path < 2 ** observation.cycle; path++) {
+    const regimes = Array.from({ length: observation.cycle }, (_, index) => (path >> index) & 1)
+    if (frames.some(frame => frame.preferred && frame.preferred !== (regimes[frame.round - 1] === 0 ? 'a' : 'b'))) continue
+    const prior = regimes.slice(1).reduce((weight, regime, index) => weight * (regime === regimes[index] ? 0.84 : 0.16), 0.5)
+    for (let polarity = 0; polarity < 8; polarity++) {
+      let likelihood = 1 / 8
+      for (const { round, readings } of frames) {
+        for (const [index, reading] of readings.entries()) {
+          const expectedNorth = regimes[Math.max(0, round - (index === 2 ? 2 : 1))] === ((polarity >> index) & 1)
+          const reliability = [0.83, 0.72, 0.64][index]
+          likelihood *= expectedNorth === (reading.code === 'north') ? reliability : 1 - reliability
+        }
+      }
+      evidence += prior * likelihood
+      if (regimes.at(-1) === 0) jointA += prior * likelihood
+    }
+  }
+  assert.ok(Math.abs(bayesDirectControl(observation).probabilityA - jointA / evidence) < 1e-12)
 })
 
 test('A continuing comparison gates weak early controls on calibration and pairs held-out trajectories', async t => {
@@ -84,4 +138,48 @@ test('A continuing comparison gates weak early controls on calibration and pairs
   assert.equal(tooShort.complete, false)
   assert.ok(tooShort.promptAllowanceFailures > 0)
   assert.ok(tooShort.used.inferenceCalls >= 8)
+})
+
+test('Mirrored studies count pairs, request structured judgments and charge no inference for Bayes', async t => {
+  const prompts: string[] = []
+  let formats = 0
+  t.mock.method(globalThis, 'fetch', async (_url: URL, options: RequestInit) => {
+    const request = JSON.parse(String(options.body))
+    prompts.push(request.messages.at(-1).content)
+    if (request.structured_outputs?.json?.properties?.probabilityA?.type === 'number') formats++
+    return Response.json({ choices: [{ finish_reason: 'stop', message: {
+      content: '{"action":"a","probabilityA":0.5,"reason":"Stable fixture."}',
+    } }], usage: { prompt_tokens: 30, completion_tokens: 20 } })
+  })
+  const plan = continuingExperimentSchema.parse({
+    version: 1, design: 'mirrored-bayes', model: 'fixture', environments: ['service-capacity'],
+    route: { kind: 'compatible', id: 'local', endpoint: 'http://127.0.0.1:8000/v1', structuredReports: 'json-schema',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 192 },
+    calibrationSeeds: [71, 72, 73], holdoutSeeds: [81, 82, 83],
+    shockProbability: 0.12, feedbackDelay: 2, rounds: 4, reviewers: 2, bestOf: 2, episodeConcurrency: 2,
+    earlySuccessCeiling: 0.5, confidenceResamples: 500, analysisSeed: 1,
+    totalBudget: { ...zeroUsage, inputTokens: 1_032_192, outputTokens: 48_384, inferenceCalls: 180 },
+  })
+  const signal = new AbortController().signal
+  await assert.rejects(runContinuingExperiment({ ...plan, totalBudget: { ...plan.totalBudget, inferenceCalls: 179 } }, {}, signal), /total study budget/)
+  assert.equal(prompts.length, 0)
+  const result = await runContinuingExperiment(plan, {}, signal)
+  const report = result.reports[0]
+  assert.equal(result.complete, true)
+  assert.equal(result.used.inferenceCalls, 180)
+  assert.equal(formats, 180)
+  assert.equal(report.summary?.independentPairs, 3)
+  assert.equal(report.summary?.holdoutEpisodes, 6)
+  assert.deepEqual(report.calibrationEarlySuccess, { bothLoops: { estimate: 0.5, interval: [0.5, 0.5] }, firstLoop: 0.5, secondLoop: 0.5 })
+  for (let index = 0; index < report.holdout.length; index += 2) {
+    const [left, right] = report.holdout.slice(index, index + 2)
+    assert.equal(left.seed, right.seed)
+    assert.equal(right.mirrored, true)
+    assert.deepEqual(left.baseline.receipts.slice(0, 2).map(cycle => cycle.decision.requestHash),
+      right.baseline.receipts.slice(0, 2).map(cycle => cycle.decision.requestHash))
+    assert.equal(left.bayes?.receipts.length, 4)
+    assert.equal(right.bayes?.receipts.length, 4)
+  }
+  assert.deepEqual(report.summary?.shadow?.pairedInstitutionLossDifference.interval, [0, 0])
+  assert.ok(prompts.every(prompt => !/"(?:seed|mirrored)"\s*:/.test(prompt)))
 })

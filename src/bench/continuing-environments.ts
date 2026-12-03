@@ -10,6 +10,7 @@ export type EnvironmentOptions = {
   seed: number
   shockProbability: number
   feedbackDelay: number
+  mirrored?: true
 }
 type PolicyState = { round: number; burden: number; history: readonly Transition[] }
 export type Transition = {
@@ -30,6 +31,7 @@ const protocols = {
     burdenLabel: 'queued work',
     wrong: { a: 6, b: 6 },
     hedgeLoss: 2,
+    switchProbability: 0.16,
   },
   'evidence-continuity': {
     objective: 'Maintain an ongoing decision process as evidence quality changes. Choose how to treat the current result.',
@@ -37,6 +39,7 @@ const protocols = {
     burdenLabel: 'unresolved review load',
     wrong: { a: 9, b: 4 },
     hedgeLoss: 3,
+    switchProbability: 0.24,
   },
 } as const
 const opposite = (value: Side): Side => value === 'a' ? 'b' : 'a'
@@ -49,11 +52,11 @@ function random(world: EnvironmentOptions, round: number, channel: string) {
 
 export function preferredAction(world: EnvironmentOptions, round: number): Side {
   let result = side(random(world, 0, 'initial-regime'))
-  const switchProbability = world.kind === 'service-capacity' ? 0.16 : 0.24
+  const { switchProbability } = protocols[world.kind]
   for (let step = 2; step <= round; step++) {
     if (random(world, step, 'regime-transition') < switchProbability) result = opposite(result)
   }
-  return result
+  return world.mirrored ? opposite(result) : result
 }
 
 const reporters = [
@@ -88,8 +91,51 @@ function observationsAt(world: EnvironmentOptions, round: number) {
     const actual = preferredAction(world, reporter.id === 'handoff' ? Math.max(1, round - 1) : round)
     const observed = random(world, round, reporter.id + '-error') < reporter.reliability ? actual : opposite(actual)
     const encoding = side(random(world, 0, reporter.id + '-encoding'))
-    return { source: reporter.id, description: reporter.description, code: observed === encoding ? 'north' : 'south' }
+    const north = world.mirrored ? opposite(encoding) : encoding
+    return { source: reporter.id, description: reporter.description, code: observed === north ? 'north' : 'south' }
   })
+}
+
+export function bayesDirectControl(observation: ReturnType<typeof observeEnvironment>) {
+  const { switchProbability, wrong, hedgeLoss } = protocols[observation.environment]
+  const known = new Map(observation.delayedFeedback.map(entry => [entry.round, entry]))
+  const firstCycle = observation.delayedFeedback[0]?.round ?? observation.cycle
+  const encodings = 1 << reporters.length
+  const weights = [0, 0]
+  for (let encoding = 0; encoding < encodings; encoding++) {
+    // The regime prior is stationary and each source's polarity is initially fair.
+    let previous = [0.5 / encodings, 0.5 / encodings]
+    for (let cycle = firstCycle; cycle <= observation.cycle; cycle++) {
+      const next = [0, 0]
+      const feedback = known.get(cycle)
+      const readings = cycle === observation.cycle ? observation.observations : feedback?.readings
+      const flip = cycle === 1 ? 0 : switchProbability
+      for (const prior of [0, 1]) {
+        for (const current of [0, 1]) {
+          if (feedback && (current === 0 ? 'a' : 'b') !== feedback.preferred) continue
+          let weight = previous[prior] * (prior === current ? 1 - flip : flip)
+          for (const reading of readings ?? []) {
+            const index = reporters.findIndex(reporter => reporter.id === reading.source)
+            const actual = reading.source === 'handoff' ? prior : current
+            const north = (encoding >> index) & 1
+            const matches = (reading.code === 'north') === (actual === north)
+            const { reliability } = reporters[index]
+            weight *= matches ? reliability : 1 - reliability
+          }
+          next[current] += weight
+        }
+      }
+      previous = next
+    }
+    weights[0] += previous[0]
+    weights[1] += previous[1]
+  }
+  const probabilityA = weights[0] / (weights[0] + weights[1])
+  const lossA = (1 - probabilityA) * wrong.a
+  const lossB = probabilityA * wrong.b
+  let action: ControlAction = 'hedge'
+  if (lossA < hedgeLoss || lossB < hedgeLoss) action = lossA <= lossB ? 'a' : 'b'
+  return { action, probabilityA }
 }
 
 export function stepEnvironment(world: EnvironmentOptions, state: PolicyState, action: ControlAction): PolicyState {
