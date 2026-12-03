@@ -176,11 +176,12 @@ export async function generate(provider: Provider, key: string | undefined, prom
   return answer
 }
 
-type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number; choices?: readonly string[] }
+type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number; choices?: readonly string[]; choiceLogprobs?: true }
 export type MeteredCompletion = {
   text: string
   complete: boolean
   requestId?: string
+  choiceLogprobs?: number[]
   usage?: { inputTokens: number; outputTokens: number; reasoningTokens?: number; cachedTokens?: number }
 }
 const meteredCount = z.number().int().min(0).max(100_000_000_000)
@@ -188,11 +189,30 @@ const meteredId = z.string().min(1).max(256)
 const completionPart = z.object({ text: z.string().optional(), thought: z.boolean().optional() })
 const chatMetered = z.object({
   id: meteredId.optional(),
-  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }), finish_reason: z.string().nullish() })).default([]),
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }), finish_reason: z.string().nullish(), logprobs: z.unknown().optional() })).default([]),
   usage: z.object({ prompt_tokens: meteredCount, completion_tokens: meteredCount,
     completion_tokens_details: z.object({ reasoning_tokens: meteredCount.optional() }).nullish(),
     prompt_tokens_details: z.object({ cached_tokens: meteredCount.optional() }).nullish() }).nullish(),
 })
+const tokenScore = z.object({ token: z.string(), logprob: z.number().gt(-9_999).max(0) })
+const chatLogprobs = z.object({ content: z.array(z.unknown()).min(1).max(32) })
+const choiceTokenScore = tokenScore.extend({ top_logprobs: z.array(tokenScore).max(8) })
+
+function readChoiceLogprobs(logprobs: unknown, text: string, choices: readonly string[]) {
+  const parsed = chatLogprobs.safeParse(logprobs)
+  if (!parsed.success) return undefined
+  const firstScore = choiceTokenScore.safeParse(parsed.data.content[0])
+  if (!firstScore.success) return undefined
+  const first = firstScore.data
+  if (first.token !== text || !choices.includes(first.token)) return undefined
+  const alternatives = new Map(first.top_logprobs.map(entry => [entry.token, entry.logprob]))
+  if (alternatives.size !== first.top_logprobs.length || alternatives.get(first.token) !== first.logprob) return undefined
+  const scores = choices.map(token => alternatives.get(token))
+  if (!scores.every(score => score !== undefined)) return undefined
+  const mass = scores.reduce((sum, score) => sum + Math.exp(score), 0)
+  if (Math.abs(mass - 1) > 0.001 || Math.max(...scores) - first.logprob > 0.001) return undefined
+  return scores
+}
 const claudeMetered = z.object({
   id: meteredId.optional(),
   content: z.array(z.object({ type: z.string(), text: z.string().optional() })).default([]),
@@ -212,6 +232,7 @@ export async function generateMetered(provider: Provider, key: string | undefine
   if (provider.kind === 'openai-plan') throw new Error('Metered organization runs require an API or local model route.')
   validateKey(provider, key)
   if (input.choices && provider.kind !== 'compatible') throw new Error('Constrained text choices require a compatible endpoint.')
+  if (input.choiceLogprobs && (!input.choices || input.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
   if (provider.kind !== 'compatible' && !key) throw new Error('Configure an API credential for this model route.')
   const baseUrl = providerUrl(provider)
   const headers = { 'content-type': 'application/json', ...modelHeaders(provider.kind, key) }
@@ -255,13 +276,17 @@ export async function generateMetered(provider: Provider, key: string | undefine
     ...(provider.kind === 'openai' ? { max_completion_tokens: input.maxOutputTokens } : { max_tokens: input.maxOutputTokens }),
     ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     ...(input.choices && { structured_outputs: { choice: input.choices } }),
+    ...(input.choiceLogprobs && { logprobs: true, top_logprobs: input.choices!.length }),
     ...temperature,
   }))
   const choice = result.choices[0]
   const usage = result.usage
   const text = choice?.message.content ?? ''
+  const scores = input.choiceLogprobs ? readChoiceLogprobs(choice?.logprobs, text.trim(), input.choices!) : undefined
   return {
-    text, complete: choice?.finish_reason === 'stop' && (!input.choices || input.choices.includes(text.trim())), requestId: result.id,
+    text, complete: choice?.finish_reason === 'stop' && (!input.choices || input.choices.includes(text.trim()))
+      && (!input.choiceLogprobs || scores !== undefined), requestId: result.id,
+    ...(scores && { choiceLogprobs: scores }),
     usage: usage ? { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
       reasoningTokens: usage.completion_tokens_details?.reasoning_tokens, cachedTokens: usage.prompt_tokens_details?.cached_tokens } : undefined,
   }

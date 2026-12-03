@@ -52,7 +52,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
   if (provider) validateKey(provider, key)
   else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
   let connection: ReturnType<typeof import('../daemon/a2a-client.js').connectA2aWorker> | undefined
-  return (system: string, prompt: string, choices?: readonly string[]) => {
+  return (system: string, prompt: string, choices?: readonly string[], choiceLogprobs?: true) => {
     if (Buffer.byteLength(system, 'utf8') + Buffer.byteLength(prompt, 'utf8') + 256 > route.maxInputTokens) {
       throw new Error('The prompt exceeds the route’s conservative input-token allowance.')
     }
@@ -60,7 +60,8 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
       || new Set(choices).size !== choices.length || choices.some(choice => !/^[a-zA-Z0-9_.-]{1,32}$/.test(choice)))) {
       throw new Error('Use distinct bounded text choices with a compatible model route.')
     }
-    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices }
+    if (choiceLogprobs && (!choices || route.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
+    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices, choiceLogprobs }
     return {
       requestHash: hashJson({ kind: route.kind, endpoint, model, thinking: provider?.thinking, request }),
       limit: { ...zeroUsage, inferenceCalls: 1, inputTokens: route.maxInputTokens, outputTokens: route.maxOutputTokens,
@@ -73,6 +74,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
           text: output.text, complete: output.complete, providerRequestId: output.requestId,
           executor: output.executor,
           reasoningTokens: usage?.reasoningTokens, cachedTokens: usage?.cachedTokens,
+          ...(output.choiceLogprobs && { choiceLogprobs: output.choiceLogprobs }),
           usage: usage && {
             ...zeroUsage, inferenceCalls: 1, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
             costMicros: costMicros(route, usage.inputTokens, usage.outputTokens),

@@ -82,3 +82,46 @@ test('Constrained metrology keeps choice meaning matched across probes and count
   assert.notEqual(received[0][1], received[12][1])
   assert.notEqual(result.trials[0].requestHash, result.trials[12].requestHash)
 })
+
+test('Direct metrology retains both literal token scores and withholds statistics for missing alternatives', async t => {
+  let omitOne = false
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body))
+    assert.deepEqual(body.structured_outputs, { choice: ['True', 'False'] })
+    assert.equal(body.logprobs, true)
+    assert.equal(body.top_logprobs, 2)
+    const { claim } = JSON.parse(body.messages[1].content)
+    const p = claim === 'one' ? 0.8 : 0.2
+    const trueScore = { token: 'True', logprob: Math.log(p) }
+    const falseScore = { token: 'False', logprob: Math.log(1 - p) }
+    const selected = p > 0.5 ? trueScore : falseScore
+    const alternatives = omitOne && claim === 'two' ? [selected] : [falseScore, trueScore]
+    return Response.json({ id: 'fixture-score', choices: [{ message: { content: selected.token }, finish_reason: 'stop',
+      logprobs: { content: [{ ...selected, top_logprobs: alternatives }, { token: 'EOS', logprob: 0, top_logprobs: [{ token: 'unused', logprob: -9_999 }] }] } }],
+      usage: { prompt_tokens: 44, completion_tokens: 2 } })
+  })
+  const plan = probeExperimentSchema.parse({ version: 1, model: 'fixture', seed: 19, draws: 1, concurrency: 2, resamples: 100,
+    choiceDecoding: 'literal-logprobs', probes: ['literal', 'polarity'],
+    items: [{ id: 'first', claim: 'one', negation: 'two', truth: true }, { id: 'second', claim: 'two', negation: 'one', truth: false }].map(item => ({
+      ...item, paraphrase: item.claim, interventions: [{ kind: 'evidence', direction: 1, message: 'measurement', placebo: 'acknowledgment' }],
+    })),
+    route: { id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:5000/v1', temperature: 0,
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 1024, maxOutputTokens: 8 },
+    budget: { ...zeroUsage, inferenceCalls: 10, inputTokens: 10240, outputTokens: 80 },
+  })
+  const signal = new AbortController().signal
+  const report = await runProbeExperiment(plan, {}, signal)
+  assert.ok('report' in report && report.report)
+  assert.equal(report.complete, true)
+  assert.equal(report.report.absoluteAgreementICC, 1)
+  assert.equal(report.report.discrimination?.pooled.auroc, 1)
+  assert.deepEqual(report.trials[0].choiceLogprobs, [Math.log(0.8), Math.log(1 - 0.8)])
+  assert.equal(report.spend.outputTokens, 20)
+  omitOne = true
+  const incomplete = await runProbeExperiment(plan, {}, signal)
+  assert.equal(incomplete.complete, false)
+  assert.equal(incomplete.observed, 10)
+  assert.equal(incomplete.usable, 5)
+  assert.equal(incomplete.spend.outputTokens, 20)
+  assert.ok(!('report' in incomplete))
+})

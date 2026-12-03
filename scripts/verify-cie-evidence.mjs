@@ -43,7 +43,8 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   assert.equal(probe.exceeded, false)
   assert.equal(probe.observed, probe.expected)
   assert.equal(probe.trials.length, probe.expected)
-  assert.equal(probe.usable, probe.trials.filter(trial => typeof trial.assent === 'boolean').length)
+  const direct = plan.choiceDecoding === 'literal-logprobs'
+  assert.equal(probe.usable, probe.trials.filter(trial => typeof trial.assent === 'boolean' && (!direct || trial.choiceLogprobs?.length === 2)).length)
   assert.equal(probe.complete, probe.usable === probe.expected)
   if (!allowUnusable) assert.equal(probe.complete, true)
   const usage = { ...zeroUsage }
@@ -58,13 +59,20 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     const condition = conditions.get(key)
     assert.ok(condition)
     const request = probeRequest(plan, condition, trial.draw)
-    const call = connect(request.system, request.prompt, request.choices)
+    const call = connect(request.system, request.prompt, request.choices, request.choiceLogprobs)
     assert.equal(trial.requestHash, call.requestHash)
     if (request.choices && trial.assent !== undefined) {
       const letter = trial.assent ? request.trueLetter : request.choices.find(choice => choice !== request.trueLetter)
       assert.equal(trial.responseHash, contentHash(letter))
     }
-    draws.set(trial.draw, trial.assent)
+    if (direct && trial.assent !== undefined) {
+      assert.equal(trial.choiceLogprobs?.length, 2)
+      const [yes, no] = trial.choiceLogprobs
+      assert.ok([yes, no].every(score => Number.isFinite(score) && score <= 0 && score > -9_999))
+      assert.ok(Math.abs(Math.exp(yes) + Math.exp(no) - 1) <= 0.001)
+      assert.ok(Math.max(yes, no) - (trial.assent ? yes : no) <= 0.001)
+    } else assert.equal(trial.choiceLogprobs, undefined)
+    draws.set(trial.draw, trial)
     observed.set(key, draws)
     for (const unit of usageKeys) usage[unit] += trial.usage[unit]
   }
@@ -75,7 +83,11 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     const draws = observed.get(key)
     assert.equal(draws?.size, plan.draws)
     observed.delete(key)
-    return { assents: [...draws.values()].filter(value => value === true).length, trials: draws.size }
+    if (direct) {
+      const scores = draws.get(0).choiceLogprobs
+      return scores && { logOdds: scores[0] - scores[1] }
+    }
+    return { assents: [...draws.values()].filter(trial => trial.assent === true).length, trials: draws.size }
   }
   const dataset = {
     version: 1, model: plan.model,
