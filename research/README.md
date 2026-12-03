@@ -19,6 +19,8 @@ This research directory contains the scientific foundations, experimental roadma
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
+- [Controlled reviewer report faults](./experiments/reviewer-faults/README.md) records the 20% report intervention and matched model trajectories.
+- [Best-of-two shadow benchmark](./experiments/viability-shadow/README.md) defines the stronger baseline and amended input allowances.
 - [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.
