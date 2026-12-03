@@ -1727,6 +1727,33 @@ assert.equal(publishedHandoffFamilies.size, 8)
 for (const pairs of publishedHandoffFamilies.values()) {
   assert.deepEqual(pairs.sort(), ['abstain-complete', 'abstain-partial', 'approve-complete', 'approve-partial', 'reject-complete', 'reject-partial'])
 }
+const publishedHandoffProof = await json('published-browser-handoff/summary.json')
+assert.equal(publishedHandoffProof.sourceCommit, '257b0e1d72f91907e8a5f567e3f0009fa9766009')
+assert.deepEqual(publishedHandoffProof.provider, { version: choiceFormatProof.providerVersion,
+  models: [{ id: publishedHandoffPlan.model.id, root: 'Qwen/Qwen3.8-27B-FP8' }] })
+assert.equal(publishedHandoffProof.registrationSha256, contentHash(await bytes('published-browser-handoff/registration.json')))
+assert.equal(publishedHandoffProof.rawSha256, contentHash(gunzipSync(await bytes('published-browser-handoff/run.json.gz'))))
+assert.equal(publishedHandoffProof.replayedRawSha256, publishedHandoffProof.rawSha256)
+const publishedHandoffRun = await verifyHandoffStudy('published-browser-handoff')
+const publishedCalls = publishedHandoffRun.trials.flatMap(item => [item.extraction, ...Object.values(item.decisions).map(arm => arm.receipt)])
+assert.equal(publishedCalls.length, 240)
+assert.equal(publishedHandoffProof.measuredCalls, publishedCalls.length)
+assert.ok(publishedCalls.every(call => call.measured && call.finished))
+const publishedPartial = publishedHandoffRun.byCoverage.partial
+assert.equal(publishedPartial.verified.families, 6)
+assert.equal(publishedPartial.verified.correct, 16)
+assert.equal(publishedPartial.decisions.checked.correct, 8)
+assert.equal(publishedPartial.decisions.raw.correct, 18)
+assert.ok(publishedPartial.verified.minusCheckedAccuracy.interval[0] > 0)
+assert.equal(publishedPartial.verified.falseApprovals + publishedPartial.decisions.checked.falseApprovals, 0)
+const publishedHoldout = publishedHandoffRun.holdout
+assert.equal(publishedHoldout.decisions.raw.correct, 36)
+assert.equal(publishedHoldout.scores.learned.exact, 96)
+assert.equal(publishedHoldout.verified.added, 18)
+assert.equal(publishedHoldout.verified.refused, 0)
+assert.equal(publishedHoldout.extractionTokens.prompt + publishedHoldout.extractionTokens.completion
+  + publishedHoldout.verified.promptTokens + publishedHoldout.verified.completionTokens, 61846)
+assert.equal(publishedHoldout.decisions.raw.promptTokens + publishedHoldout.decisions.raw.completionTokens, 37723)
 
 async function verifyMemoryStudy(folder) {
   const memory = await compressed(folder + '/memory-run.json.gz')
@@ -2033,4 +2060,4 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length,
   deterministicCompressorCases: compressorCases.length, independentlyCheckedHandoffClaims,
-  generatedHandoffCalls: verifiedHandoffStudy.spent.inferenceCalls }))
+  generatedHandoffCalls: verifiedHandoffStudy.spent.inferenceCalls, publishedHandoffCalls: publishedCalls.length }))

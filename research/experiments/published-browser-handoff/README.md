@@ -11,6 +11,22 @@ This Experiment 5 replication uses aligned stable Chrome, Firefox, and Safari re
 3. An `O` or `P` record contributes its total minus its passed subtests. `F`, `E`, `C`, or `T` contributes one failure. Skipped, not-run, unmet-precondition, and absent results contribute no claim. A reviewer can approve only when all three browsers have zero nonpassing results, reject on a documented failure, or abstain when the evidence is incomplete. The four reviewers share the same pinned Qwen route. The plan reserves 240 calls, including the writer calls.
 4. Compare augmented-minus-checked accuracy on the partially checked holdout cases. Average the paired differences within each CSS family and bootstrap the six family averages. Report the interval, false approvals, unavailable decisions, accepted and refused proposed claims, and actual tokens including one writer call per generated path. The complete-coverage comparison and the raw and unverified packet results are descriptive. A pilot improvement requires an interval above zero, no observed increase in false approvals, and usable decisions in both primary arms. Six holdout families limit precision. The study evaluates a generated handoff and its validation, alongside the original post-training research.
 
+## Results
+
+The pinned Qwen route completed and metered all 240 calls. All 36 holdout cases received usable decisions in every arm. The raw-record reviewer was correct on all 36. [Metered responses and scores](run.json.gz) · [Source and report digests](summary.json)
+
+| Check coverage | Raw records | Checked packet | Generated packet | Source-verified packet |
+| :--- | ---: | ---: | ---: | ---: |
+| Partial | 18/18 | 8/18 | 14/18 | 16/18 |
+| Complete | 18/18 | 13/18 | 17/18 | 13/18 |
+| All holdout cases | 36/36 | 21/36 | 31/36 | 29/36 |
+
+On partial coverage, source verification improved accuracy over the checked packet by 44.4 percentage points, with a 95% paired family-bootstrap interval of 33.3 to 55.6 points. Neither primary arm made a false approval among the 12 cases where approval was wrong. The one-sided exact 95% upper bound under the independent-case model is 22.1%. The result meets the pilot improvement criterion on this sampled frame. On complete coverage, verification added zero claims, and the two checked arms both scored 13/18.
+
+The writer reproduced all 96 required holdout claims. The verifier recovered all 18 withheld claims and had zero candidates to refuse on the live holdout. The automated integration test exercises rejection of a generated claim backed by the wrong source. The live result measures recovery on this corpus. It gives no live estimate of refusal sensitivity.
+
+The source-verified reviewer read 15,207 prompt tokens across the holdout, compared with 37,627 for raw review. Including the writer and both stages' completions, the source-verified route used 61,846 total tokens, compared with 37,723 for raw review, a 63.9% increase. On this frame, raw review had the highest accuracy and lowest total token use among the routes that saw all available records. The settled checkpoint reproduced the archived report byte for byte.
+
 ## Reproduce
 
 ```sh
