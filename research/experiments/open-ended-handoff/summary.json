@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "manifestHash": "215c8f10a0956e94b43aef36188b563c211965fcfde0e8e06735a23207db1914",
+  "complete": true,
+  "reports": [
+    {
+      "id": "handoff",
+      "kind": "handoff-study",
+      "inputHash": "0494f5206ab97fa81394b7f0547818fa6aaaa73c8661f321222cac079df27066",
+      "report": "run.json.gz",
+      "complete": true,
+      "reportHash": "05cc3afa0030c70607535289891ba4c333b8b18a259e0d7fec65ac9c32a09f74"
+    }
+  ],
+  "reportSha256": "416dc942e962156dfe828519bb899b38dc0fae0e50ac5c42c9619bc36d2387fc",
+  "sourceCommit": "bfa2f943f8d2e37a3b535d21ac5dae240f174983",
+  "providerVersion": "0.20.1+7124b12a.dev"
+}

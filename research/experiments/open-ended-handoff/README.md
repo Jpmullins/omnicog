@@ -18,3 +18,19 @@ node build/src/daemon/cli.js bench --manifest "$study_dir/manifest.json" --repor
 ```
 
 The archive verifier reads the dossier text independently of the annotations. It reconstructed all 160 available claims, all 20 missing readings, and all 60 expected decisions before the registered inference. This control uses the simulator's fixed text templates and establishes a deterministic ceiling for this corpus. [Corpus verifier](../../../scripts/verify-cie-evidence.mjs)
+
+## Results
+
+The pinned local Qwen route completed and metered all 240 calls. The 48 holdout dossiers produced the following reviewer decisions. [Archived responses and scores](run.json.gz) · [Digests and provenance](summary.json)
+
+| Check coverage | Raw records | Kernel checked packets | Generated packets |
+| :--- | ---: | ---: | ---: |
+| Partial | 13/29 | 8/29 | 19/29 |
+| Complete | 5/19 | 15/19 | 11/19 |
+| All holdout cases | 18/48 | 23/48 | 30/48 |
+
+On the preregistered partial-coverage comparison, generated packets improved reviewer accuracy by 37.9 percentage points over checked packets, with a 95% paired interval of 10.3 to 62.1 points. Both packet arms had zero reviewer false approvals on the 17 cases in that subset where approval was wrong, meeting the pilot's observed-error condition. With zero errors in 17 cases, the one-sided 95% upper bound is 16.2%. On complete coverage, the descriptive generated-minus-checked difference was −21.1 points, with a 95% interval of −42.1 to −5.3 points.
+
+The generated packets preserved 123 of 128 required claims exactly and supplied 5 altered claims and 9 inventions. Checked packets retained 99 exact claims. All 29 checked omissions came from partial coverage by design. Across holdout cases, the model reviewers made 27 false approvals with raw records, zero with checked packets, and one with generated packets. The generated false approval used a turnaround measurement in a venue dossier whose current turnaround record was unavailable. In a separate score, directly applying the decision rules to the generated packets yielded eight false approvals. In this pilot, generated packets carry candidates for verification. The kernel's configured checks still determine which receipts can be used for checked handoffs.
+
+The generated-packet reviewer used 14,304 prompt tokens across the holdout, compared with 37,951 for the raw-record reviewer. Including extraction and both stages' completions, the generated route used 65,242 tokens versus 38,051 for the raw route, an increase of 71.5%. The experiment jointly changes evidence selection, format, and sender visibility. Its result applies to these synthetic families and this pinned model. [Metered report](run.json.gz)

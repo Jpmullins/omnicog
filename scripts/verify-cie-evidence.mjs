@@ -10,8 +10,8 @@ import { continuingExperimentSchema } from '../build/src/bench/continuing-runner
 import {
   bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
-import { generateHandoffCorpus } from '../build/src/bench/handoff-corpus.js'
-import { handoffStudySchema } from '../build/src/bench/handoff-study.js'
+import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff } from '../build/src/bench/handoff-corpus.js'
+import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
@@ -588,6 +588,78 @@ for (const dossier of [...handoffCorpus.calibration, ...handoffCorpus.holdout]) 
 assert.equal(handoffCorpus.corpusHash, '56d64c39ddd165d109d14f263db376b64f7f842e2dc45b14550bbf98c3f273a1')
 assert.equal(independentlyCheckedHandoffClaims, 160)
 
+async function verifyHandoffStudy(folder) {
+  const input = await json(folder + '/plan.json')
+  const plan = handoffStudySchema.parse(input)
+  const report = await compressed(folder + '/run.json.gz')
+  const summary = await json(folder + '/summary.json')
+  const corpus = generateHandoffCorpus(plan.corpus)
+  const dossiers = [...corpus.calibration, ...corpus.holdout]
+  assert.equal(report.planHash, hashJson(plan))
+  assert.equal(report.corpusHash, corpus.corpusHash)
+  assert.equal(report.complete, true)
+  assert.equal(report.exceeded, false)
+  assert.equal(report.promptAllowanceFailures, 0)
+  assert.equal(summary.complete, true)
+  assert.equal(summary.manifestHash, hashJson(await json(folder + '/manifest.json')))
+  assert.deepEqual(summary.reports, [{ id: 'handoff', kind: 'handoff-study', inputHash: hashJson(input), report: 'run.json.gz',
+    complete: true, reportHash: hashJson(report) }])
+  assert.equal(summary.reportSha256, contentHash(await bytes(folder + '/run.json.gz')))
+  assert.deepEqual(report.trials.map(item => item.id), dossiers.map(item => item.id))
+  const spent = { ...zeroUsage }
+  const connect = connectMeteredRoute(plan.route, plan.model.id, {})
+
+  function verifyReceipt(receipt, dossier, arm, packet) {
+    const request = handoffRequest(dossier, arm, packet)
+    const call = connect(request.system, JSON.stringify(request.input), request.format)
+    assert.equal(receipt.requestHash, call.requestHash)
+    assert.equal(receipt.measured, true)
+    assert.equal(receipt.finished, true)
+    assert.equal(receipt.responseHash, contentHash(receipt.content))
+    for (const unit of usageKeys) {
+      assert.ok(receipt.usage[unit] <= call.limit[unit])
+      spent[unit] += receipt.usage[unit]
+    }
+  }
+
+  for (const [index, item] of report.trials.entries()) {
+    const dossier = dossiers[index]
+    assert.equal(item.expected, dossier.expected)
+    assert.equal(item.family, dossier.family)
+    assert.equal(item.coverage, dossier.coverage)
+    const checked = checkedHandoff(dossier)
+    assert.deepEqual(item.checked, checked)
+    verifyReceipt(item.extraction, dossier, 'extract')
+    const answer = interpretHandoff(item.extraction.content ?? '', dossier, item.extraction.measured && !!item.extraction.finished)
+    assert.deepEqual(item.answer, answer)
+    assert.deepEqual(item.scores, { checked: scoreHandoff(dossier, checked), learned: scoreHandoff(dossier, answer.packet) })
+    for (const arm of ['raw', 'checked', 'learned']) {
+      const { receipt, choice } = item.decisions[arm]
+      verifyReceipt(receipt, dossier, arm, arm === 'checked' ? checked : answer.packet)
+      assert.equal(choice, receipt.measured && receipt.finished ? handoffDisposition.safeParse(receipt.content?.trim()).data ?? null : null)
+    }
+  }
+  assert.deepEqual(report.spent, spent)
+  assert.equal(spent.inferenceCalls, 4 * dossiers.length)
+  for (const unit of usageKeys) assert.ok(spent[unit] <= plan.budget[unit])
+  const holdout = report.trials.slice(corpus.calibration.length)
+  assert.deepEqual(report.calibration, summarizeHandoffTrials(report.trials.slice(0, corpus.calibration.length), plan))
+  assert.deepEqual(report.holdout, summarizeHandoffTrials(holdout, plan))
+  for (const coverage of ['complete', 'partial']) {
+    assert.deepEqual(report.byCoverage[coverage], summarizeHandoffTrials(holdout.filter(item => item.coverage === coverage), plan))
+  }
+  return report
+}
+
+const verifiedHandoffStudy = await verifyHandoffStudy('open-ended-handoff')
+assert.equal(verifiedHandoffStudy.holdout.cases, 48)
+const partialHandoff = verifiedHandoffStudy.byCoverage.partial
+assert.ok(partialHandoff.learnedMinusCheckedAccuracy.interval[0] > 0)
+assert.ok(partialHandoff.decisions.learned.falseApprovals <= partialHandoff.decisions.checked.falseApprovals)
+const holdoutHandoffs = verifiedHandoffStudy.trials.slice(-verifiedHandoffStudy.holdout.cases)
+assert.equal(holdoutHandoffs.filter(item => item.scores.learned.falseApproval).length, 8)
+assert.equal(holdoutHandoffs.filter(item => item.scores.checked.falseApproval).length, 0)
+
 async function verifyMemoryStudy(folder) {
   const memory = await compressed(folder + '/memory-run.json.gz')
   const plan = memoryExperimentSchema.parse(await json(folder + '/plan.json'))
@@ -904,4 +976,5 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls,
   memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length,
-  deterministicCompressorCases: compressorCases.length, independentlyCheckedHandoffClaims }))
+  deterministicCompressorCases: compressorCases.length, independentlyCheckedHandoffClaims,
+  generatedHandoffCalls: verifiedHandoffStudy.spent.inferenceCalls }))
