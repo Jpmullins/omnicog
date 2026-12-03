@@ -28,6 +28,7 @@ export const comparisonPlanSchema = z.strictObject({
   totalBudget: usageSchema,
   resamples: z.number().int().min(100).max(20_000),
   seed: z.number().int().min(0).max(0xffffffff),
+  caseConcurrency: z.number().int().min(1).max(8).optional(),
   scenarios: z.array(z.strictObject({
     id: identifier,
     reviewers: z.number().int().min(1).max(9),
@@ -69,7 +70,7 @@ function prepareCase(item: ComparisonPlan['cases'][number]) {
   return { id, truth, artifactText: report, artifact, verification, objective, profile: check.kind + '/1' }
 }
 
-export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, externalSignal: AbortSignal) {
   if (new Set(plan.cases.map(item => item.id)).size !== plan.cases.length
     || new Set(plan.cases.map(item => contentHash('csv' in item ? item.csv : item.report))).size !== plan.cases.length) {
     throw new Error('The comparison requires distinct case IDs and artifacts.')
@@ -133,13 +134,17 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
   const used = { ...zeroUsage }
   const reports = []
   const ledger = new OrgLedger(':memory:')
+  const stop = new AbortController()
+  const signal = AbortSignal.any([externalSignal, stop.signal])
   let breached = false
+  function recordBreach() {
+    breached = true
+    stop.abort()
+  }
   try {
     for (const [scenarioIndex, scenario] of scenarios.entries()) {
-      const trials = []
-      const partial = []
-      for (const [caseIndex, item] of cases.entries()) {
-        if (signal.aborted || breached) break
+      async function compareCase(caseIndex: number) {
+        const item = cases[caseIndex]
         const receipts = scenario.sharedVerification ? [item.verification] : []
         const run = 'comparison-' + scenarioIndex + '-' + caseIndex
         const institution = async () => {
@@ -148,7 +153,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
             artifactText: item.artifactText, objective: item.objective, concurrency: scenario.reviewers,
             models: scenario.models, checks: receipts, signal })
           add(used, result.state.spent)
-          breached ||= result.state.status === 'budget-breached'
+          if (result.state.status === 'budget-breached') recordBreach()
           const verdict = result.state.decision?.verdict ?? 'inconclusive'
           return { verdict, usage: result.state.spent, head: result.head.hash, status: result.state.status,
             elapsedMs: Math.round(performance.now() - time), records: ledger.records(run, result.head.hash) }
@@ -158,7 +163,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
             const result = await runShadowBaseline(scenario.baseline, { objective: item.objective, artifactText: item.artifactText, evidence: receipts },
               scenario.bestOf, signal, { artifactVerification: !onlyCsv, format })
             add(used, result.usage)
-            breached ||= result.breached
+            if (result.breached) recordBreach()
             return result
           }
           const request = scenario.baseline(instructions, JSON.stringify({ objective: item.objective, artifactText: item.artifactText, evidence: receipts }), format)
@@ -177,7 +182,7 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
             if (consumption.success) {
               measured = true
               spent = consumption.data
-              if (exceeds(spent, request.limit)) breached = true
+              if (exceeds(spent, request.limit)) recordBreach()
               else if (output.complete) ({ verdict, explanation } = baselineResponse.parse(modelJson(output.text)))
             }
           } catch {
@@ -191,24 +196,37 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
         }
         let baselineResult: Awaited<ReturnType<typeof baseline>>
         let institutionalResult: Awaited<ReturnType<typeof institution>>
-        if ((plan.seed + scenarioIndex + caseIndex) % 2 === 0) {
+        const baselineFirst = (plan.seed + scenarioIndex + caseIndex) % 2 === 0
+        if (baselineFirst) {
           baselineResult = await baseline()
-          if (signal.aborted || breached) {
-            partial.push({ id: item.id, baseline: baselineResult })
-            break
-          }
+          if (signal.aborted) return { partial: { id: item.id, baseline: baselineResult } }
           institutionalResult = await institution()
         } else {
           institutionalResult = await institution()
-          if (signal.aborted || breached) {
-            partial.push({ id: item.id, institution: institutionalResult })
-            break
-          }
+          if (signal.aborted) return { partial: { id: item.id, institution: institutionalResult } }
           baselineResult = await baseline()
         }
-        trials.push({ id: item.id, truth: item.truth, artifactHash: item.artifact.sha256, baselineFirst: (plan.seed + scenarioIndex + caseIndex) % 2 === 0,
-          baseline: baselineResult, institution: institutionalResult })
+        return { trial: { id: item.id, truth: item.truth, artifactHash: item.artifact.sha256, baselineFirst,
+          baseline: baselineResult, institution: institutionalResult } }
       }
+      let nextCase = 0
+      const finished = new Array<Awaited<ReturnType<typeof compareCase>> | undefined>(cases.length)
+      const workers = await Promise.allSettled(Array.from({ length: Math.min(plan.caseConcurrency ?? 1, cases.length) }, async () => {
+        try {
+          while (!signal.aborted && nextCase < cases.length) {
+            const index = nextCase++
+            finished[index] = await compareCase(index)
+          }
+        } catch (error) {
+          // Drain each in-flight case before closing the shared ledger.
+          stop.abort()
+          throw error
+        }
+      }))
+      const failed = workers.find(worker => worker.status === 'rejected')
+      if (failed) throw failed.reason
+      const trials = finished.flatMap(result => result?.trial ? [result.trial] : [])
+      const partial = finished.flatMap(result => result?.partial ? [result.partial] : [])
       const complete = !signal.aborted && !breached && trials.length === cases.length
       const dataset = complete ? verificationDataset.parse({
         version: 1, baseline: scenario.bestOf ? 'Best of ' + scenario.bestOf + ' with verifier' : 'Extended single agent', institution: scenario.spec.name,

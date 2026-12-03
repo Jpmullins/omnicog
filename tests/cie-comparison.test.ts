@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { comparisonPlanSchema, runComparison } from '../src/bench/comparison-runner.js'
 import { compareVerification } from '../src/bench/verification.js'
 import { replayJournal } from '../src/kernel/journal.js'
@@ -69,6 +70,8 @@ test('The paired comparison runs measured baselines with the same input and tool
 
 test('Report comparisons give both arms pinned JUnit and SARIF checks and reject unresolved labels before calling the model', async t => {
   const reads: { artifact: string; finding: string; check: string; objective: string; step: string }[] = []
+  let active = 0
+  let peak = 0
   t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
     const body = JSON.parse(String(options.body))
     assert.ok(body.structured_outputs?.json)
@@ -85,7 +88,12 @@ test('Report comparisons give both arms pinned JUnit and SARIF checks and reject
     const output = step === 'author' ? { kind: 'claim', text: 'Checked the pinned verification report.', evidence: [receipt.id] }
       : step === 'reviewer' ? { kind: 'assessment', verdict, text: 'Checked the original claim.', evidence: [receipt.id] }
         : { verdict: verdict === 'approve' ? 'approved' : 'rejected', explanation: 'Checked the original claim.' }
-    return Response.json({ id: 'call-' + reads.length, choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }],
+    const id = 'call-' + reads.length
+    active++
+    peak = Math.max(peak, active)
+    await delay(5)
+    active--
+    return Response.json({ id, choices: [{ message: { content: JSON.stringify(output) }, finish_reason: 'stop' }],
       usage: { prompt_tokens: 32, completion_tokens: 16 } })
   })
   const junit = { kind: 'junit-tests', id: 'tests', minimumExecuted: 1, maximumFailed: 0 }
@@ -94,7 +102,7 @@ test('Report comparisons give both arms pinned JUnit and SARIF checks and reject
     tool: { driver: { name: 'Static fixture' } }, invocations: [{ executionSuccessful }], results: [{ level }],
   }] })
   const plan = comparisonPlanSchema.parse({
-    version: 1, model: 'fixture', family: 'fixture', seed: 7, resamples: 100,
+    version: 1, model: 'fixture', family: 'fixture', seed: 7, resamples: 100, caseConcurrency: 3,
     route: { id: 'local', endpoint: 'http://127.0.0.1:5040/v1', kind: 'compatible', structuredReports: 'json-schema',
       inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 128, temperature: 0 },
     totalBudget: { ...zeroUsage, inferenceCalls: 24, inputTokens: 98_304, outputTokens: 3072, toolCalls: 8 },
@@ -116,6 +124,7 @@ test('Report comparisons give both arms pinned JUnit and SARIF checks and reject
   assert.equal(result.complete, true)
   assert.equal(result.used.inferenceCalls, 24)
   assert.equal(result.used.toolCalls, 8)
+  assert.ok(peak > 2)
   for (const [index, trial] of result.reports[0].trials.entries()) {
     const item = plan.cases[index]
     assert.ok('report' in item)
@@ -126,4 +135,36 @@ test('Report comparisons give both arms pinned JUnit and SARIF checks and reject
     assert.equal(replayJournal(trial.institution.records, trial.institution.head).state.decision?.verdict, verdict)
     assert.ok(calls.every(call => call.check === item.check.id && call.objective === calls[0].objective))
   }
+})
+
+test('Concurrent comparisons stop new cases on a measured overrun and preserve in-flight receipts', async t => {
+  const called = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    const input = JSON.parse(body.messages[1].content)
+    called.add(input.artifactText)
+    const first = input.artifactText.includes('a,8')
+    await delay(first ? 1 : 20, undefined, { signal: options.signal! })
+    return Response.json({ choices: [{ message: { content: '{"verdict":"approved","explanation":"Checked."}' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 9000, completion_tokens: 10 } })
+  })
+  const plan = comparisonPlanSchema.parse({
+    version: 1, model: 'fixture', family: 'fixture', seed: 0, resamples: 100, caseConcurrency: 2,
+    route: { id: 'local', endpoint: 'http://127.0.0.1:5040/v1', kind: 'compatible',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 2048, maxOutputTokens: 64 },
+    totalBudget: { ...zeroUsage, inferenceCalls: 9, inputTokens: 24_576, outputTokens: 768, toolCalls: 6 },
+    scenarios: [{ id: 'one', reviewers: 1, sharedVerification: true }],
+    cases: [
+      { id: 'first', csv: 'id,value\na,8\n', column: 'value', claimedTotal: '8', truth: 'clean' },
+      { id: 'second', csv: 'id,value\nb,5\n', column: 'value', claimedTotal: '7', truth: 'flawed' },
+      { id: 'third', csv: 'id,value\nc,8\n', column: 'value', claimedTotal: '8', truth: 'clean' },
+    ],
+  })
+  const result = await runComparison(plan, {}, new AbortController().signal)
+  assert.equal(result.complete, false)
+  assert.equal(result.breached, true)
+  assert.deepEqual([...called].sort(), ['id,value\na,8\n', 'id,value\nb,5\n'])
+  assert.deepEqual(result.reports[0].partial.map(row => row.id), ['first', 'second'])
+  assert.equal(result.reports[0].trials.length, 0)
+  assert.equal(result.used.inferenceCalls, 2)
 })

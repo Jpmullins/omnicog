@@ -1,0 +1,19 @@
+# Matched verification of published npm engine declarations
+
+This study tests whether an institution and a best-of-two verifier preserve the result of the same deterministic report check across 128 public package versions. Each case asks whether the package's published `engines.node` range admits Node.js 18.20.8. The harness evaluates the declaration with npm's SemVer parser and writes a one-test JUnit report for the comparison. It measures declared compatibility without executing package code. [npm engine declarations](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#engines) · [Node.js release](https://nodejs.org/en/blog/release/v18.20.8) · [npm SemVer](https://github.com/npm/node-semver)
+
+## Registered sampling and endpoint
+
+- The frozen registry frame takes up to 250 results per query for `keywords:node`, `keywords:cli`, `keywords:http`, and `keywords:stream`, using the search result's exact version. Deduplicate package names across queries in that order. Keep nondeprecated releases with explicit, valid nonwildcard Node ranges, SHA-512 distribution integrity, and a GitHub source repository. The [corpus](corpus.json) pins the raw response digests, the owner and repository, the exact version, the range, and the distribution integrity for each eligible capture. It keeps the version metadata fields needed for replay. [npm registry endpoints](https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md)
+- Rank eligible packages by SHA-256 of the frozen seed, name, and version. Keep the first ranked package per GitHub owner before using outcomes to form the two balanced cohorts. Take the first 64 accepted and first 64 excluded engine declarations from that owner-deduplicated frame. Restore the combined order by rank. This yields distinct source owners and repositories within the study. The sampling frame is the selected npm search queries, and packages can still share upstream dependencies.
+- A clean case admits the fixed runtime under its published range. A flawed case excludes it. The JUnit check uses one minimum executed test and a zero failure ceiling. Each arm receives the same pinned report, independently recorded check receipt, and resource ceiling. The institutional arm has an author and two reviewers. The comparator has two independent candidates and a verifier. Both use the pinned `qwen3.8-27b` model at revision `017b9c7af6b5689d5dd426a76e0bc077eb5ca20a` with structured responses, greedy decoding, and thinking disabled. The [plan](plan.json) reserves 768 model calls and 256 accounted checks. It runs at most eight cases concurrently, counterbalances arm order by case index, and preserves sample order in the archive.
+- Report false approvals in the flawed class, false rejections in the clean class, matched differences, abstentions, and resource use. Count a clean abstention as a false rejection. The registered institutional gate requires the one-sided 95% exact binomial upper bound on false rejections to be at most 5%. With 64 clean cases, zero errors gives an upper bound of approximately 4.57%. Report the observed gate outcome and all incomplete or conservatively accounted calls. Both model arms operate against a deterministic reference with the correct verdict by construction. This comparison measures whether each arm preserves that verified result.
+
+The [capture and plan generator](corpus.mjs) reproduces the frozen plan offline from the saved corpus. Use `collect` to create a fresh registry frame, and `prepare` to turn its contents into a plan. Use the tracked frame to reproduce the published comparison.
+
+```sh
+node research/experiments/npm-report-cohort/corpus.mjs prepare \
+  research/experiments/npm-report-cohort/corpus.json /tmp/omnicog-npm-plan.json
+node build/src/daemon/cli.js org compare \
+  --input /tmp/omnicog-npm-plan.json --report /tmp/omnicog-npm-report.json
+```

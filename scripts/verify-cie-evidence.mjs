@@ -23,6 +23,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { peerView } from '../build/src/kernel/reducer.js'
@@ -355,6 +356,21 @@ for (const scenario of comparison.reports) {
     const { head, ...record } = trial.baseline
     assert.equal(hashJson(record), head)
   }
+}
+
+const npmCohort = await json('npm-report-cohort/corpus.json')
+const npmSelection = selectSources(npmCohort)
+const npmPlan = comparisonPlanSchema.parse(await json('npm-report-cohort/plan.json'))
+assert.deepEqual(npmPlan, comparisonPlanSchema.parse(makePlan(npmCohort)))
+assert.equal(npmSelection.cases.length, 128)
+assert.equal(new Set(npmSelection.cases.map(item => item.repository.split('/')[0])).size, 128)
+assert.equal(npmPlan.cases.filter(item => item.truth === 'clean').length, 64)
+assert.equal(npmPlan.cases.filter(item => item.truth === 'flawed').length, 64)
+for (const item of npmPlan.cases) {
+  assert.ok('report' in item)
+  const artifact = { ref: item.id + '.xml', sha256: contentHash(item.report) }
+  const [receipt] = checkInput(artifact, item.report, [item.check])
+  assert.equal(receipt.finding, item.truth === 'clean' ? 'supports' : 'contradicts')
 }
 
 const reportComparisonArchive = 'paired-verification/report-smoke-run.json.gz'
@@ -1083,6 +1099,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   directedReviewCalls: directedCalls,
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportUsage.inferenceCalls,
+  npmCohortCases: npmPlan.cases.length,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,
