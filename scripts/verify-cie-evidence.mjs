@@ -9,8 +9,8 @@ import {
   compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
-import { assessMemoryAction, createMemoryEpisode, memoryArms, memoryWorld } from '../build/src/bench/memory-environment.js'
-import { memoryExperimentSchema, memoryStudySummary } from '../build/src/bench/memory-runner.js'
+import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
+import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
 import { assessMetrology } from '../build/src/bench/metrology.js'
 import { probeExperimentSchema } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
@@ -218,55 +218,91 @@ const viability = await verifyContinuingStudy('continuing-viability', 'viability
 const shadow = await verifyContinuingStudy('viability-shadow', 'shadow-run.json.gz')
 const faults = await verifyContinuingStudy('reviewer-faults', 'fault-run.json.gz')
 
-const memory = await compressed('diachronic-memory/memory-run.json.gz')
-const memoryPlan = memoryExperimentSchema.parse(await json('diachronic-memory/plan.json'))
-assert.equal(hashJson(memoryPlan), memory.configHash)
-assert.equal(memory.complete, true)
-assert.equal(memory.eligible, true)
-assert.equal(memory.budgetBreach, false)
-const memoryUsage = { ...zeroUsage }
-function measureMemoryCall(call) {
-  assert.equal(call.measured, true)
-  assert.match(call.requestHash, /^[0-9a-f]{64}$/)
-  assert.match(call.responseHash, /^[0-9a-f]{64}$/)
-  assert.equal(call.usage.inferenceCalls, 1)
-  for (const unit of usageKeys) memoryUsage[unit] += call.usage[unit]
-}
-assert.deepEqual(memory.calibration.map(episode => episode.seed), memoryPlan.calibrationSeeds)
-for (const episode of memory.calibration) {
-  assert.equal(episode.decisions.length, 2)
-  for (const [index, entry] of episode.decisions.entries()) {
-    measureMemoryCall(entry.decision)
-    assert.ok(entry.decision.judgment)
-    assert.deepEqual(assessMemoryAction(memoryWorld(episode.seed, index + 1), entry.decision.judgment.action), entry.score)
-  }
-}
-const earlyAccuracy = [0, 1].map(index => memory.calibration.filter(episode => episode.decisions[index].score.correct).length / memory.calibration.length)
-assert.deepEqual(earlyAccuracy, memory.earlyAccuracy)
-assert.ok(earlyAccuracy.every(value => value <= memoryPlan.earlyAccuracyCeiling))
-assert.deepEqual(memory.holdout.map(episode => episode.seed), memoryPlan.holdoutSeeds)
-for (const episode of memory.holdout) {
-  const environment = createMemoryEpisode(episode.seed)
-  try {
-    assert.equal(episode.cycles.length, memoryPlan.cycles)
-    for (const [index, cycle] of episode.cycles.entries()) {
-      const context = environment.next(index + 1)
-      assert.deepEqual(regular(context), cycle.context)
-      for (const arm of memoryArms) {
-        const { drafts, decision, score } = cycle.arms[arm]
-        assert.equal(drafts.length, 2)
-        for (const call of [...drafts, decision]) measureMemoryCall(call)
-        assert.deepEqual(assessMemoryAction(context.world, decision.judgment?.action ?? 'defer'), score)
-      }
+async function verifyMemoryStudy(folder) {
+  const memory = await compressed(folder + '/memory-run.json.gz')
+  const plan = memoryExperimentSchema.parse(await json(folder + '/plan.json'))
+  const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, {}) }))
+  const solo = connectMeteredRoute({ ...plan.route, maxInputTokens: 3 * plan.route.maxInputTokens,
+    maxOutputTokens: 3 * plan.route.maxOutputTokens }, plan.model, {})
+  assert.equal(hashJson(plan), memory.configHash)
+  assert.equal(memory.complete, true)
+  assert.equal(memory.eligible, true)
+  assert.equal(memory.budgetBreach, false)
+  const usage = { ...zeroUsage }
+
+  function verifyCall(receipt, stage, role, input, mapping) {
+    assert.equal(receipt.measured, true)
+    assert.match(receipt.responseHash, /^[0-9a-f]{64}$/)
+    assert.equal(receipt.usage.inferenceCalls, 1)
+    assert.deepEqual(receipt.assignment, stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined)
+    const { system, prompt, choices } = memoryRequest(plan, role, input, mapping)
+    const call = (role === 'single' ? solo : stage.connect)(system, prompt, choices)
+    assert.equal(receipt.requestHash, call.requestHash)
+    if (plan.choiceDecoding && receipt.judgment) {
+      const answer = Object.keys(mapping).find(letter => mapping[letter] === receipt.judgment.action)
+      assert.ok(answer)
+      assert.equal(receipt.responseHash, contentHash(answer))
     }
-    const { proofs, audit } = environment.records()
-    assert.deepEqual(regular(proofs), episode.proofs)
-    assert.deepEqual(regular(audit), episode.audit)
-    for (const claim of episode.proofs) assert.equal(replayJournal(claim.records, claim.expectedHead).state.decision.verdict, 'approved')
-  } finally { environment.close() }
+    for (const unit of usageKeys) {
+      assert.ok(Number.isSafeInteger(receipt.usage[unit]) && receipt.usage[unit] >= 0 && receipt.usage[unit] <= call.limit[unit])
+      usage[unit] += receipt.usage[unit]
+    }
+  }
+
+  assert.deepEqual(memory.calibration.map(episode => episode.seed), plan.calibrationSeeds)
+  for (const episode of memory.calibration) {
+    const environment = createMemoryEpisode(episode.seed)
+    try {
+      assert.equal(episode.decisions.length, 2)
+      for (const [index, entry] of episode.decisions.entries()) {
+        const cycle = index + 1
+        const context = environment.next(cycle)
+        verifyCall(entry.decision, stages[0], 'single', { ...context.observation, retrievedHistory: [] }, memoryChoices(0, cycle))
+        assert.ok(entry.decision.judgment)
+        assert.deepEqual(assessMemoryAction(context.world, entry.decision.judgment.action), entry.score)
+      }
+    } finally { environment.close() }
+  }
+  const early = (index, key) => memory.calibration.reduce((total, episode) => total + Number(episode.decisions[index].score[key]), 0)
+    / memory.calibration.length
+  assert.deepEqual([0, 1].map(index => early(index, 'correct')), memory.earlyAccuracy)
+  assert.deepEqual([0, 1].map(index => early(index, 'regret')), memory.earlyRegret)
+  assert.ok(memory.earlyAccuracy.every(value => value <= plan.earlyAccuracyCeiling))
+  assert.deepEqual(memory.holdout.map(episode => episode.seed), plan.holdoutSeeds)
+  for (const episode of memory.holdout) {
+    const environment = createMemoryEpisode(episode.seed, memoryCorpusFor(plan, episode.seed))
+    try {
+      assert.equal(episode.cycles.length, plan.cycles)
+      for (const [index, cycle] of episode.cycles.entries()) {
+        const number = index + 1
+        const context = environment.next(number)
+        const stage = stages.find(period => number <= period.through)
+        const mapping = memoryChoices(episode.seed, number)
+        assert.deepEqual(regular(context), cycle.context)
+        for (const arm of memoryArms) {
+          const { drafts, decision, score } = cycle.arms[arm]
+          const input = { ...context.observation, retrievedHistory: context.contexts[arm] }
+          assert.equal(drafts.length, 2)
+          drafts.forEach((receipt, index) => verifyCall(receipt, stage, index, input, mapping))
+          verifyCall(decision, stage, 'adjudicator', { ...input,
+            independentJudgments: drafts.flatMap(receipt => receipt.judgment ? [receipt.judgment] : []),
+          }, mapping)
+          assert.deepEqual(assessMemoryAction(context.world, decision.judgment?.action ?? 'defer'), score)
+        }
+      }
+      const { proofs, audit } = environment.records()
+      assert.deepEqual(regular(proofs), episode.proofs)
+      assert.deepEqual(regular(audit), episode.audit)
+      for (const claim of episode.proofs) assert.equal(replayJournal(claim.records, claim.expectedHead).state.decision.verdict, 'approved')
+    } finally { environment.close() }
+  }
+  assert.deepEqual(memoryStudySummary(memory.holdout, plan), memory.summary)
+  assert.deepEqual(usage, memory.used)
+  assert.equal(usage.inferenceCalls, plan.calibrationSeeds.length * 2 + plan.holdoutSeeds.length * plan.cycles * memoryArms.length * 3)
+  assert.ok(usageKeys.every(unit => usage[unit] <= plan.totalBudget[unit]))
+  return memory
 }
-assert.deepEqual(memoryStudySummary(memory.holdout, memoryPlan), memory.summary)
-assert.deepEqual(memoryUsage, memory.used)
+const memory = await verifyMemoryStudy('diachronic-memory')
 
 const compilerManifest = await json('adaptive-compiler/manifest.json')
 const compilerPlan = compilerStudySchema.parse(await json('adaptive-compiler/plan.json'))
@@ -409,5 +445,5 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
-  memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
+  memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length }))
