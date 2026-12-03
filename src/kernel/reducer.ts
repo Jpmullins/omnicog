@@ -237,6 +237,19 @@ function buildPhaseDispatchCommands(
   }
 }
 
+function reconcileShadowComparison(state: OrgState, raw: OrgState['shadowComparison']): OrgState['shadowComparison'] {
+  if (!raw) return undefined
+  const failedReceipts = Object.values(state.evidenceReceipts).filter(r => !r.passed && !r.oracleIntegrityFlag).length
+  const refutations = state.internalClaims.filter(c => c.stance === 'refute').length
+  const collectiveDefectsFound = Math.max(failedReceipts, refutations)
+  return {
+    ...raw,
+    collectiveDefectsFound,
+    deltaCostUsd: Number((state.usage.usd - raw.costUsd).toFixed(8)),
+    deltaDefects: collectiveDefectsFound - raw.defectsFound,
+  }
+}
+
 function finalizeRun(
   state: OrgState,
   verdict: OrganizationCertificate['verdict'],
@@ -264,6 +277,7 @@ function finalizeRun(
   const priorMeanRho = families.length >= 3 ? 0.18 : families.length === 2 ? 0.35 : 0.72
   const effectiveIndependentVotes = computeEffectiveSampleDiagnostic(n, priorMeanRho)
 
+  const reconciledShadow = reconcileShadowComparison(state, state.shadowComparison)
   const certBody: Omit<OrganizationCertificate, 'signature'> = {
     runId: state.runId,
     orgId: state.orgId,
@@ -278,7 +292,7 @@ function finalizeRun(
     unresolvedMinorityReports: state.dissentDossiers.filter(d => d.status === 'open').map(d => d.id),
     evidenceReceiptIds: Object.keys(state.evidenceReceipts),
     totalUsage: { ...state.usage },
-    shadowComparison: state.shadowComparison ? { ...state.shadowComparison } : undefined,
+    shadowComparison: reconciledShadow,
     issuedAt: at,
     expiresAt: at + 30 * 24 * 60 * 60 * 1000,
     signingKeyId: 'cie-kernel-hmac-v1',
@@ -331,6 +345,7 @@ function finalizeRun(
       status: verdict,
       reservations: {},
       crystals: nextCrystals,
+      shadowComparison: reconciledShadow,
       certificate,
       updatedAt: at,
     },
@@ -896,13 +911,14 @@ export function reduceOrg(
     }
 
     case 'shadow_completed': {
+      const reconciled = reconcileShadowComparison(baseState, event.comparison)!
       const nextState: OrgState = {
         ...baseState,
-        shadowComparison: event.comparison,
+        shadowComparison: reconciled,
       }
       if (nextState.certificate) {
         const { signature: _old, ...rest } = nextState.certificate
-        const updatedBody = { ...rest, shadowComparison: { ...event.comparison } }
+        const updatedBody = { ...rest, shadowComparison: reconciled }
         const reSigned: OrganizationCertificate = {
           ...updatedBody,
           signature: signCertificatePayload(updatedBody, signingSecret),

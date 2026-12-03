@@ -29,7 +29,7 @@ async function startHttpServer(handler: RequestListener) {
   }
 }
 
-test('providers.infer captures full InferenceReceipt telemetry, system separation, logprobs, and retries HTTP 429', async () => {
+test('providers.infer captures exact non-double-counted OpenAI reasoning tokens, system separation, logprobs, and retries HTTP 429', async () => {
   let attempts = 0
   let capturedBody: Record<string, unknown> | undefined
 
@@ -53,7 +53,7 @@ test('providers.infer captures full InferenceReceipt telemetry, system separatio
       }],
       usage: {
         prompt_tokens: 1000,
-        completion_tokens: 250,
+        completion_tokens: 250, // OpenAI completion_tokens INCLUDES the 150 reasoning tokens!
         completion_tokens_details: { reasoning_tokens: 150 },
         prompt_tokens_details: { cached_tokens: 400 },
       },
@@ -77,10 +77,13 @@ test('providers.infer captures full InferenceReceipt telemetry, system separatio
     assert.equal(result.receipt.providerRequestId, 'req-upstream-42')
     assert.equal(result.receipt.modelSnapshot, 'gpt-5-mini-2026-01')
     assert.equal(result.receipt.inputTokens, 1000)
-    assert.equal(result.receipt.outputTokens, 250)
+    // OpenAI completion_tokens=250 with reasoning_tokens=150 -> visible outputTokens=100, reasoningTokens=150 (total output=250, NEVER 400!)
+    assert.equal(result.receipt.outputTokens, 100)
     assert.equal(result.receipt.reasoningTokens, 150)
     assert.equal(result.receipt.cachedTokens, 400)
-    assert.ok(result.receipt.costUsd > 0)
+    // Exact USD check for gpt-5-mini ($0.40/M uncached in, $0.10/M cached in, $1.60/M out):
+    // (600 * 0.4 + 400 * 0.1 + 250 * 1.6) / 1e6 = (240 + 40 + 400) / 1e6 = 0.00068
+    assert.equal(result.receipt.costUsd, 0.00068)
     assert.ok(result.receipt.estimatedFlops > 0)
     assert.equal(result.receipt.logprobs?.[0]?.token, 'Verified')
 
@@ -94,8 +97,8 @@ test('providers.infer captures full InferenceReceipt telemetry, system separatio
   }
 })
 
-test('RelayMeterTransform parses Anthropic SSE, OpenAI Responses SSE, Chat Completions, and Gemini usage losslessly', async () => {
-  const runCase = async (protocol: 'messages' | 'responses' | 'completions' | 'gemini', contentType: string, payload: string) => {
+test('RelayMeterTransform normalizes Anthropic cache tokens, handles chunked multi-line SSE and >4MB streams losslessly', async () => {
+  const runChunkedCase = async (protocol: 'messages' | 'responses' | 'completions' | 'gemini', contentType: string, chunks: Buffer[]) => {
     let captured: InferenceReceipt | undefined
     const meter = createRelayMeterTransform({
       protocol,
@@ -109,43 +112,52 @@ test('RelayMeterTransform parses Anthropic SSE, OpenAI Responses SSE, Chat Compl
     })
     const out: Buffer[] = []
     await pipeline(
-      Readable.from([Buffer.from(payload)]),
+      Readable.from(chunks),
       meter,
       async function (source) { for await (const chunk of source) out.push(Buffer.from(chunk)) },
     )
-    assert.equal(Buffer.concat(out).toString('utf8'), payload, 'Relay meter must be byte-for-byte lossless')
+    assert.equal(Buffer.concat(out).toString('utf8'), Buffer.concat(chunks).toString('utf8'), 'Relay meter must be byte-for-byte lossless')
     assert.ok(captured)
     return captured!
   }
 
+  // 1. Anthropic multi-line data: SSE split across tiny chunks with cache_read + cache_creation!
   const anthropicSse = [
     'event: message_start',
-    'data: {"type":"message_start","message":{"id":"msg_1","usage":{"input_tokens":500,"cache_read_input_tokens":100}}}',
+    'data: {"type":"message_start",',
+    'data: "message":{"id":"msg_1","usage":{"input_tokens":50,"cache_read_input_tokens":10000,"cache_creation_input_tokens":200}}}',
     '',
     'event: message_delta',
     'data: {"type":"message_delta","usage":{"output_tokens":120}}',
     '',
   ].join('\n')
-  const r1 = await runCase('messages', 'text/event-stream', anthropicSse)
-  assert.equal(r1.inputTokens, 500)
+  const tinyChunks: Buffer[] = []
+  for (let i = 0; i < anthropicSse.length; i += 17) tinyChunks.push(Buffer.from(anthropicSse.slice(i, i + 17)))
+  const r1 = await runChunkedCase('messages', 'text/event-stream', tinyChunks)
+  assert.equal(r1.inputTokens, 10250, 'Anthropic inputTokens must include uncached + cache_read + cache_creation')
+  assert.equal(r1.cachedTokens, 10000)
   assert.equal(r1.outputTokens, 120)
-  assert.equal(r1.cachedTokens, 100)
   assert.equal(r1.providerRequestId, 'msg_1')
+  // claude-sonnet-4: (50*3 + 10000*0.3 + 200*3.75 + 120*15) / 1e6 = (150 + 3000 + 750 + 1800) / 1e6 = 0.0057
+  assert.equal(r1.costUsd, 0.0057)
 
-  const responsesSse = [
-    'event: response.completed',
-    'data: {"type":"response.completed","response":{"id":"resp_9","usage":{"input_tokens":800,"output_tokens":300,"output_tokens_details":{"reasoning_tokens":90}}}}',
-    '',
-  ].join('\n')
-  const r2 = await runCase('responses', 'text/event-stream', responsesSse)
+  // 2. OpenAI Responses SSE > 4.2 MB stream must STILL capture final response.completed usage!
+  const fillerChunk = Buffer.from('data: {"type":"response.output_text.delta","delta":"' + 'x'.repeat(65_000) + '"}\n\n')
+  const bigStream: Buffer[] = Array.from({ length: 68 }, () => fillerChunk) // ~4.4 MB
+  bigStream.push(Buffer.from(
+    'event: response.completed\n' +
+    'data: {"type":"response.completed","response":{"id":"resp_big","usage":{"input_tokens":800,"output_tokens":300,"output_tokens_details":{"reasoning_tokens":90}}}}\n\n',
+  ))
+  const r2 = await runChunkedCase('responses', 'text/event-stream', bigStream)
   assert.equal(r2.inputTokens, 800)
-  assert.equal(r2.outputTokens, 300)
+  assert.equal(r2.outputTokens, 210, 'Visible outputTokens = 300 - 90 reasoning')
   assert.equal(r2.reasoningTokens, 90)
 
+  // 3. Gemini JSON (candidatesTokenCount excludes thoughtsTokenCount)
   const geminiJson = JSON.stringify({
     usageMetadata: { promptTokenCount: 600, candidatesTokenCount: 200, thoughtsTokenCount: 50, cachedContentTokenCount: 120 },
   })
-  const r3 = await runCase('gemini', 'application/json', geminiJson)
+  const r3 = await runChunkedCase('gemini', 'application/json', [Buffer.from(geminiJson)])
   assert.equal(r3.inputTokens, 600)
   assert.equal(r3.outputTokens, 200)
   assert.equal(r3.reasoningTokens, 50)
@@ -155,7 +167,7 @@ test('RelayMeterTransform parses Anthropic SSE, OpenAI Responses SSE, Chat Compl
   assert.ok(estimateActiveFlops('qwen-32b', 1000) > 1e13)
 })
 
-test('Telemetry Path 2: serveCodingRelay meters SSE tokens over Unix socket and enforces live budget cutoff', async () => {
+test('Telemetry Path 2: serveCodingRelay meters SSE over Unix socket, enforces budget cutoff, and catches throwing checkBudget', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cie-relay-'))
   const mockUpstream = await startHttpServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'text/event-stream' })
@@ -167,7 +179,7 @@ test('Telemetry Path 2: serveCodingRelay meters SSE tokens over Unix socket and 
   try {
     const sockPath = join(dir, 'relay.sock')
     const receipts: InferenceReceipt[] = []
-    let budgetAllowed = true
+    let mode: 'allow' | 'deny' | 'throw' = 'allow'
     const stop = await serveCodingRelay(
       sockPath,
       'codex',
@@ -177,7 +189,10 @@ test('Telemetry Path 2: serveCodingRelay meters SSE tokens over Unix socket and 
       {
         agentId: 'coder-codex',
         onReceipt: r => receipts.push(r),
-        checkBudget: () => budgetAllowed ? { allowed: true } : { allowed: false, reason: 'USD cap reached' },
+        checkBudget: () => {
+          if (mode === 'throw') throw new Error('db offline')
+          return mode === 'allow' ? { allowed: true } : { allowed: false, reason: 'USD cap reached' }
+        },
       },
     )
 
@@ -197,11 +212,14 @@ test('Telemetry Path 2: serveCodingRelay meters SSE tokens over Unix socket and 
     assert.equal(receipts[0].inputTokens, 420)
     assert.equal(receipts[0].outputTokens, 80)
 
-    // Flip live budget cutoff -> relay must block request before calling upstream!
-    budgetAllowed = false
+    mode = 'deny'
     const second = await postUnix({ model: 'gpt-5-mini', input: 'over budget' })
     assert.equal(second.status, 429)
     assert.match(second.text, /USD cap reached/)
+
+    mode = 'throw'
+    const third = await postUnix({ model: 'gpt-5-mini', input: 'throws' })
+    assert.equal(third.status, 500)
 
     await stop()
   } finally {
@@ -210,7 +228,7 @@ test('Telemetry Path 2: serveCodingRelay meters SSE tokens over Unix socket and 
   }
 })
 
-test('Telemetry Path 3: remote A2A worker emits validated InferenceReceipt through WorkerPool', async () => {
+test('Telemetry Path 3: remote A2A worker emits validated InferenceReceipt verified locally by WorkerPool', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cie-a2a-'))
   const mockLlm = await startHttpServer((_req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -236,16 +254,16 @@ test('Telemetry Path 3: remote A2A worker emits validated InferenceReceipt throu
     await pool.connect({ id: 'w1', baseUrl: worker.url }, token)
     const lease = pool.take(['w1'])
     assert.ok(lease)
-    let capturedReceipt: InferenceReceipt | undefined
-    const answer = await lease.generate('Analyze dataset.', AbortSignal.timeout(10_000), () => undefined, r => { capturedReceipt = r })
+    const captured: InferenceReceipt[] = []
+    const answer = await lease.generate('Analyze dataset.', AbortSignal.timeout(10_000), () => undefined, r => captured.push(r))
     lease.release()
 
     assert.equal(answer, 'Remote worker evidence report.')
-    assert.ok(capturedReceipt, 'WorkerPool must capture structured InferenceReceipt from A2A artifact metadata')
-    assert.equal(capturedReceipt.inputTokens, 300)
-    assert.equal(capturedReceipt.outputTokens, 90)
-    assert.equal(capturedReceipt.modelFamily, 'open-weight')
-    assert.ok(capturedReceipt.costUsd > 0)
+    assert.equal(captured.length, 1, 'WorkerPool must deduplicate and emit exactly one verified InferenceReceipt')
+    assert.equal(captured[0].inputTokens, 300)
+    assert.equal(captured[0].outputTokens, 90)
+    assert.equal(captured[0].modelFamily, 'open-weight')
+    assert.ok(captured[0].costUsd > 0)
   } finally {
     await worker.close()
     await mockLlm.close()

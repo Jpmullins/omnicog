@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { AGENT_CARD_PATH, Role, TaskState } from '@a2a-js/sdk'
 import { ClientFactory, DefaultAgentCardResolver, JsonRpcTransportFactory } from '@a2a-js/sdk/client'
 import type { Client } from '@a2a-js/sdk/client'
+import { sha256Hex } from '../kernel/spec.js'
 import { inferenceReceiptSchema } from '../kernel/types.js'
 import type { InferenceReceipt } from '../kernel/types.js'
+import { computeInferenceCostUsd, estimateActiveFlops, inferModelFamily } from '../runtime/pricing.js'
 import type { ExecutorReceipt, WorkerConfig, WorkerProfile, WorkerStatus } from '../shared/workers.js'
 import { workerAddress, workerExtension, workerInfoSchema, workerSkill } from '../shared/workers.js'
 import { textFrom, textPart } from './a2a-worker.js'
@@ -140,10 +142,37 @@ export class WorkerPool {
     const artifacts = new Map<string, string>()
     let remoteId = ''
     let terminal = false
+    const expectedPromptHash = sha256Hex('\n---\n' + prompt)
+    const seenReceiptIds = new Set<string>()
     const captureMetaReceipt = (metadata: Record<string, unknown> | undefined) => {
       if (!onInferenceReceipt || !metadata || !('inferenceReceipt' in metadata)) return
       const parsed = inferenceReceiptSchema.safeParse(metadata.inferenceReceipt)
-      if (parsed.success) onInferenceReceipt(parsed.data)
+      if (!parsed.success) return
+      const raw = parsed.data
+      if (seenReceiptIds.has(raw.requestId)) return
+      seenReceiptIds.add(raw.requestId)
+
+      // Never blindly trust remote self-reported cost, model family, or spoofed prompt hash:
+      // bind to the paired WorkerProfile.model and recompute USD/FLOPs locally.
+      const trustedModel = raw.modelSnapshot.startsWith(worker.profile.model) ? raw.modelSnapshot : worker.profile.model
+      const trustedFamily = inferModelFamily('compatible', trustedModel)
+      const totalTokens = raw.inputTokens + raw.outputTokens + raw.reasoningTokens
+      const verified: InferenceReceipt = {
+        ...raw,
+        agentId: worker.profile.instanceId,
+        modelFamily: trustedFamily,
+        modelSnapshot: trustedModel,
+        promptHash: raw.promptHash === expectedPromptHash ? raw.promptHash : expectedPromptHash,
+        costUsd: computeInferenceCostUsd({
+          model: trustedModel,
+          inputTokens: raw.inputTokens,
+          outputTokens: raw.outputTokens,
+          reasoningTokens: raw.reasoningTokens,
+          cachedTokens: raw.cachedTokens,
+        }),
+        estimatedFlops: estimateActiveFlops(trustedModel, totalTokens),
+      }
+      onInferenceReceipt(verified)
     }
     try {
       for await (const event of worker.client.sendMessageStream({

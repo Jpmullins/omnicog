@@ -35,6 +35,11 @@ const FALLBACK_PRICING: Omit<ModelPricingEntry, 'pattern'> = {
   estimatedActiveParamsB: 50,
 }
 
+export function safeTokenInt(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
+  return Math.trunc(value)
+}
+
 export function lookupModelPricing(model: string, overrides?: readonly ModelPricingEntry[]): Omit<ModelPricingEntry, 'pattern'> {
   if (overrides) {
     for (const entry of overrides) {
@@ -47,21 +52,33 @@ export function lookupModelPricing(model: string, overrides?: readonly ModelPric
   return FALLBACK_PRICING
 }
 
+/**
+ * Computes inference cost in USD using standardized token semantics:
+ * - inputTokens: total input tokens (including cached read + cache creation tokens)
+ * - outputTokens: visible (non-reasoning) output tokens
+ * - reasoningTokens: separate reasoning/thought tokens billed at output rate
+ * - cachedTokens: subset of inputTokens read from prompt cache (billed at cachedInputPerMillionUsd)
+ * - cacheCreationTokens: optional subset of inputTokens written to prompt cache (billed at 1.25x input rate)
+ */
 export function computeInferenceCostUsd(params: {
   model: string
   inputTokens: number
   outputTokens: number
   reasoningTokens?: number
   cachedTokens?: number
+  cacheCreationTokens?: number
   overrides?: readonly ModelPricingEntry[]
 }): number {
   const pricing = lookupModelPricing(params.model, params.overrides)
-  const cached = Math.max(0, Math.min(params.inputTokens, params.cachedTokens ?? 0))
-  const uncachedInput = Math.max(0, params.inputTokens - cached)
-  const outputAndReasoning = Math.max(0, params.outputTokens) + Math.max(0, params.reasoningTokens ?? 0)
+  const totalInput = safeTokenInt(params.inputTokens)
+  const cachedRead = Math.min(totalInput, safeTokenInt(params.cachedTokens))
+  const cacheCreate = Math.min(Math.max(0, totalInput - cachedRead), safeTokenInt(params.cacheCreationTokens))
+  const uncachedInput = Math.max(0, totalInput - cachedRead - cacheCreate)
+  const outputAndReasoning = safeTokenInt(params.outputTokens) + safeTokenInt(params.reasoningTokens)
   const usd =
     (uncachedInput / 1_000_000) * pricing.inputPerMillionUsd +
-    (cached / 1_000_000) * pricing.cachedInputPerMillionUsd +
+    (cachedRead / 1_000_000) * pricing.cachedInputPerMillionUsd +
+    (cacheCreate / 1_000_000) * (pricing.inputPerMillionUsd * 1.25) +
     (outputAndReasoning / 1_000_000) * pricing.outputPerMillionUsd
   return Number(Math.max(0, usd).toFixed(8))
 }
@@ -72,7 +89,7 @@ export function computeInferenceCostUsd(params: {
  */
 export function estimateActiveFlops(model: string, totalTokens: number, overrides?: readonly ModelPricingEntry[]): number {
   const pricing = lookupModelPricing(model, overrides)
-  const tokens = Math.max(0, totalTokens)
+  const tokens = safeTokenInt(totalTokens)
   return 2 * pricing.estimatedActiveParamsB * 1e9 * tokens
 }
 

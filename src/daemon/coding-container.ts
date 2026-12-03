@@ -186,7 +186,13 @@ export async function serveCodingRelay(
           : path === '/v1/responses'
     if (incoming.method !== 'POST' || !path || !allowed) { fail(404, 'Use the configured model API.'); return }
     if (telemetry?.checkBudget) {
-      const check = telemetry.checkBudget()
+      let check: { allowed: boolean; reason?: string }
+      try {
+        check = telemetry.checkBudget()
+      } catch {
+        fail(500, 'Institutional budget check failed.')
+        return
+      }
       if (!check.allowed) {
         fail(429, check.reason ?? 'Institutional budget ceiling reached for coding relay.')
         return
@@ -267,6 +273,7 @@ export async function serveCodingRelay(
 export async function runContainedCoding(assistant: ContainedAssistant, binary: string, options: {
   checkout: string; directory: string; model: string; args: string[]; environment: string[]; schemaFile?: string; openCodeConfig?: string;
   prompt: string; endpoint: CodingModel; signal: AbortSignal; read: (value: unknown, result: RuntimeResult) => void;
+  telemetry?: CodingRelayTelemetryOptions;
 }) {
   const name = 'omnicog-' + assistant + '-' + randomUUID()
   const launcherPath = join(options.directory, name + '.mjs')
@@ -275,7 +282,7 @@ export async function runContainedCoding(assistant: ContainedAssistant, binary: 
   const bridgeDir = await mkdtemp(join(tmpdir(), 'omnicog-model-'))
   let stop: (() => Promise<void>) | undefined
   try {
-    stop = await serveCodingRelay(join(bridgeDir, 'model.sock'), assistant, options.endpoint, options.model, options.signal)
+    stop = await serveCodingRelay(join(bridgeDir, 'model.sock'), assistant, options.endpoint, options.model, options.signal, options.telemetry)
     const schemaMount = options.schemaFile ? bind(options.schemaFile, '/runtime/schema.json', true) : []
     const configMount = options.openCodeConfig ? bind(options.openCodeConfig, '/etc/opencode/opencode.json', true) : []
     return await runCodingProcess('docker', [

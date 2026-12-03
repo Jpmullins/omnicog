@@ -1,5 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { createInitialOrgState, HashChainedLedger, reduceOrg, sha256Hex } from '../kernel/index.js'
+import {
+  checkSeparationOfDuties,
+  createInitialOrgState,
+  HashChainedLedger,
+  phaseRoundKey,
+  projectDisclosedViews,
+  reduceOrg,
+  sha256Hex,
+} from '../kernel/index.js'
 import type {
   AdjudicationDocketItem,
   EvidenceReceipt,
@@ -36,6 +44,16 @@ export type OrgRunnerOptions = {
   onPersistCrystals?: (orgId: string, crystals: KnowledgeCrystal[]) => void | Promise<void>
 }
 
+const DERIVED_AUDIT_TYPES = new Set<OrgEvent['type']>([
+  'phase_started',
+  'barrier_revealed',
+  'minority_veto_triggered',
+  'docket_opened',
+  'crystal_minted',
+  'crystal_cracked',
+  'certificate_issued',
+])
+
 /**
  * Crash-safe live institutional runtime engine driving the pure deterministic kernel reducer,
  * hash-chained ledger, parallel barrier execution, chaos drills, matched-USD shadow race,
@@ -52,36 +70,41 @@ export class OrgRunner {
   private readonly onEvent?: (entry: LedgerEntry, state: OrgState) => void
   private readonly onPersistCrystals?: (orgId: string, crystals: KnowledgeCrystal[]) => void | Promise<void>
   private readonly initialReceipts: EvidenceReceipt[]
-  private readonly abortController = new AbortController()
+  private readonly roleAbortController = new AbortController()
+  private readonly shadowAbortController = new AbortController()
   private shadowPromise?: Promise<void>
-  private activeWorkPromise: Promise<void> = Promise.resolve()
+  private readonly activeWork = new Set<Promise<void>>()
+  private pendingForkCommands: KernelCommand[] = []
 
-  constructor(options: OrgRunnerOptions) {
+  constructor(options: OrgRunnerOptions, hydrated?: { state: OrgState; pendingCommands: KernelCommand[] }) {
     if (!options.signingSecret || options.signingSecret.trim().length === 0) {
       throw new Error('OrgRunner requires a non-empty signingSecret.')
     }
-    this.runId = options.runId ?? 'orgrun-' + randomUUID().slice(0, 12)
+    this.runId = hydrated?.state.runId ?? options.runId ?? 'orgrun-' + randomUUID().slice(0, 12)
     this.ledger = options.ledger ?? new HashChainedLedger()
     this.faultInjector = options.faultInjector ?? new ChaosFaultInjector()
     this.signingSecret = options.signingSecret
     this.gateway = options.gateway
     this.onEvent = options.onEvent
     this.onPersistCrystals = options.onPersistCrystals
-    this.initialReceipts = [...(options.initialReceipts ?? [])]
+    this.initialReceipts = hydrated ? [] : [...(options.initialReceipts ?? [])]
 
-    this.state = createInitialOrgState({
-      runId: this.runId,
-      orgId: options.spec.id,
-      spec: options.spec,
-      orgSpecHash: options.orgSpecHash,
-      objective: options.objective,
-      artifactRef: options.artifactRef,
-      versionPins: options.versionPins,
-      crystals: options.crystals,
-      precedents: options.precedents,
-      reliabilityMatrix: options.reliabilityMatrix,
-      startedAt: Date.now(),
-    })
+    this.state = hydrated
+      ? hydrated.state
+      : createInitialOrgState({
+          runId: this.runId,
+          orgId: options.spec.id,
+          spec: options.spec,
+          orgSpecHash: options.orgSpecHash,
+          objective: options.objective,
+          artifactRef: options.artifactRef,
+          versionPins: options.versionPins,
+          crystals: options.crystals,
+          precedents: options.precedents,
+          reliabilityMatrix: options.reliabilityMatrix,
+          startedAt: Date.now(),
+        })
+    this.pendingForkCommands = hydrated ? [...hydrated.pendingCommands] : []
   }
 
   getState(): OrgState {
@@ -96,30 +119,74 @@ export class OrgRunner {
     this.faultInjector.addRule(rule)
   }
 
+  private safeNotify(entry: LedgerEntry, state: OrgState): void {
+    try {
+      this.onEvent?.(entry, state)
+    } catch {
+      // UI/stream listener errors must never corrupt reducer state or leak reservations
+    }
+  }
+
   private applyEvent(event: OrgEvent): KernelCommand[] {
+    // Prevent post-terminal ledger pollution (except late shadow_completed re-signing)
+    if (this.isTerminal() && event.type !== 'shadow_completed') {
+      return []
+    }
     const entry = this.ledger.append(this.runId, event)
     const res = reduceOrg(this.state, event, this.signingSecret)
     this.state = res.state
-    this.onEvent?.(entry, this.state)
+    this.safeNotify(entry, this.state)
 
     for (const derived of res.auditEvents) {
       const derivedEntry = this.ledger.append(this.runId, derived)
-      this.onEvent?.(derivedEntry, this.state)
+      this.safeNotify(derivedEntry, this.state)
+    }
+
+    if (this.isTerminal()) {
+      this.roleAbortController.abort(new Error('Run reached terminal status: ' + this.state.status))
+      if (this.state.status === 'canceled' || this.state.status === 'aborted_toctou') {
+        this.shadowAbortController.abort(new Error('Run terminated: ' + this.state.status))
+      }
     }
     return res.commands
   }
 
   private countCollectiveDefects(): number {
-    const failedReceipts = Object.values(this.state.evidenceReceipts).filter(r => !r.passed).length
+    const failedReceipts = Object.values(this.state.evidenceReceipts).filter(r => !r.passed && !r.oracleIntegrityFlag).length
     const refutations = this.state.internalClaims.filter(c => c.stance === 'refute').length
     return Math.max(failedReceipts, refutations)
   }
 
+  private trackWork(promise: Promise<void>): Promise<void> {
+    this.activeWork.add(promise)
+    promise.finally(() => this.activeWork.delete(promise))
+    return promise
+  }
+
   /**
-   * Starts the institutional run and drives execution until either a terminal verdict
-   * OR a human adjudication docket pause (`awaiting_docket`).
+   * Starts the institutional run (or resumes a forked run from pending commands) and drives
+   * execution until either a terminal verdict OR a human adjudication docket pause (`awaiting_docket`).
    */
   async start(): Promise<OrgState> {
+    if (this.pendingForkCommands.length > 0 && this.state.status === 'running') {
+      const cmds = this.pendingForkCommands.splice(0)
+      await this.trackWork(this.executeCommands(cmds))
+      if (this.shadowPromise && this.isTerminal()) await this.shadowPromise
+      return this.state
+    }
+    if (this.state.status !== 'queued') {
+      throw new Error('Cannot start OrgRunner: run is already in status "' + this.state.status + '".')
+    }
+
+    // Record pre-captured evidence receipts BEFORE run_started so Round 1 sees them and
+    // any TOCTOU mismatch or oracle-integrity alert halts/pauses BEFORE dispatching LLMs!
+    for (const receipt of this.initialReceipts) {
+      this.applyEvent({ type: 'evidence_recorded', at: Date.now(), receipt })
+      if (this.isTerminal() || this.getState().status === 'awaiting_docket') {
+        return this.state
+      }
+    }
+
     const startCommands = this.applyEvent({
       type: 'run_started',
       at: Date.now(),
@@ -128,15 +195,7 @@ export class OrgRunner {
       versionPins: this.state.versionPins,
     })
 
-    // Record any pre-captured evidence receipts before first phase roles run
-    const extraCommands: KernelCommand[] = []
-    for (const receipt of this.initialReceipts) {
-      extraCommands.push(...this.applyEvent({ type: 'evidence_recorded', at: Date.now(), receipt }))
-    }
-
-    const work = this.executeCommands([...startCommands, ...extraCommands])
-    this.activeWorkPromise = work
-    await work
+    await this.trackWork(this.executeCommands(startCommands))
     if (this.shadowPromise && this.isTerminal()) {
       await this.shadowPromise
     }
@@ -149,9 +208,10 @@ export class OrgRunner {
   async recordEvidence(receipt: EvidenceReceipt): Promise<OrgState> {
     const commands = this.applyEvent({ type: 'evidence_recorded', at: Date.now(), receipt })
     if (commands.length > 0) {
-      const work = this.executeCommands(commands)
-      this.activeWorkPromise = work
-      await work
+      await this.trackWork(this.executeCommands(commands))
+    }
+    if (this.isTerminal()) {
+      await Promise.allSettled([...this.activeWork, this.shadowPromise ?? Promise.resolve()])
     }
     return this.state
   }
@@ -171,9 +231,13 @@ export class OrgRunner {
       ruling,
       rationale,
     })
-    const work = this.executeCommands(commands)
-    this.activeWorkPromise = work
-    await work
+    if (commands.length > 0) {
+      await this.trackWork(this.executeCommands(commands))
+    }
+    // If siblings were still in flight when an oracle docket was resolved, await their completion too
+    if (this.activeWork.size > 0) {
+      await Promise.allSettled([...this.activeWork])
+    }
     if (this.shadowPromise && this.isTerminal()) {
       await this.shadowPromise
     }
@@ -181,12 +245,13 @@ export class OrgRunner {
   }
 
   /**
-   * Cancels the run cleanly, aborting any in-flight role or shadow inference calls.
+   * Cancels the run cleanly, aborting any in-flight role and shadow inference calls.
    */
   async cancel(reason = 'Canceled by operator'): Promise<OrgState> {
-    this.abortController.abort(new Error(reason))
+    this.roleAbortController.abort(new Error(reason))
+    this.shadowAbortController.abort(new Error(reason))
     this.applyEvent({ type: 'run_canceled', at: Date.now(), reason })
-    await Promise.allSettled([this.activeWorkPromise, this.shadowPromise ?? Promise.resolve()])
+    await Promise.allSettled([...this.activeWork, this.shadowPromise ?? Promise.resolve()])
     return this.state
   }
 
@@ -201,7 +266,7 @@ export class OrgRunner {
   private async executeCommands(initialCommands: KernelCommand[]): Promise<void> {
     let queue = [...initialCommands]
 
-    while (queue.length > 0 && !this.abortController.signal.aborted) {
+    while (queue.length > 0 && !this.roleAbortController.signal.aborted && !this.isTerminal()) {
       const roleDispatches: Extract<KernelCommand, { type: 'dispatch_role' }>[] = []
       for (const cmd of queue) {
         if (cmd.type === 'dispatch_role') {
@@ -209,7 +274,11 @@ export class OrgRunner {
         } else if (cmd.type === 'dispatch_shadow') {
           this.launchShadow(cmd)
         } else if (cmd.type === 'persist_crystals') {
-          await this.onPersistCrystals?.(cmd.orgId, cmd.crystals)
+          try {
+            await this.onPersistCrystals?.(cmd.orgId, cmd.crystals)
+          } catch {
+            // Persistence failure must never strand active phase reservations
+          }
         }
       }
       queue = []
@@ -241,15 +310,17 @@ export class OrgRunner {
         collectiveCostUsd: () => this.state.usage.usd,
         collectiveDefectsFound: () => this.countCollectiveDefects(),
         gateway: this.gateway,
-        signal: this.abortController.signal,
+        signal: this.shadowAbortController.signal,
       })
-      if (!this.abortController.signal.aborted) {
+      if (!this.shadowAbortController.signal.aborted) {
         this.applyEvent({ type: 'shadow_completed', at: Date.now(), comparison })
       }
     })().catch(() => undefined)
   }
 
   private async executeSingleRole(cmd: Extract<KernelCommand, { type: 'dispatch_role' }>): Promise<KernelCommand[]> {
+    if (this.roleAbortController.signal.aborted || this.isTerminal()) return []
+
     const fault = this.faultInjector.consume(cmd.role.id, cmd.phaseId)
     if (fault) {
       this.applyEvent({
@@ -297,7 +368,17 @@ export class OrgRunner {
           oracleIntegrityFlag: 'chaos_test_harness_modified',
           capturedAt: Date.now(),
         }
-        return this.applyEvent({ type: 'evidence_recorded', at: Date.now(), receipt: tamperedReceipt })
+        const openCmds = this.applyEvent({ type: 'evidence_recorded', at: Date.now(), receipt: tamperedReceipt })
+        // Settle the tampered role's reservation & barrier slot cleanly while paused on the oracle docket
+        const failCmds = this.applyEvent({
+          type: 'role_failed',
+          at: Date.now(),
+          phaseId: cmd.phaseId,
+          roleId: cmd.role.id,
+          error: 'Role halted due to oracle integrity tamper chaos fault.',
+          reservationId: cmd.reservation.id,
+        })
+        return [...openCmds, ...failCmds]
       }
 
       if (fault.faultKind === 'malicious_sycophant') {
@@ -356,8 +437,10 @@ export class OrgRunner {
         visibleReceipts: cmd.visibleReceipts,
         relevantCrystals: cmd.relevantCrystals,
         relevantPrecedents: cmd.relevantPrecedents,
-        signal: this.abortController.signal,
+        signal: this.roleAbortController.signal,
       })
+
+      if (this.roleAbortController.signal.aborted || this.isTerminal()) return []
 
       const generatedCommands: KernelCommand[] = []
       if (output.newReceipts) {
@@ -376,7 +459,7 @@ export class OrgRunner {
       )
       return generatedCommands
     } catch (err) {
-      if (this.abortController.signal.aborted) return []
+      if (this.roleAbortController.signal.aborted || this.isTerminal()) return []
       return this.applyEvent({
         type: 'role_failed',
         at: Date.now(),
@@ -390,8 +473,8 @@ export class OrgRunner {
 
   /**
    * Counterfactual Time-Travel Forking:
-   * Replays ledger entries 1..forkSeq into a brand-new run (optionally under a modified charter spec),
-   * then re-dispatches the active phase forward so operators can test "what if?" institutional changes.
+   * Replays ledger entries 1..uptoSeq into a fresh OrgState (optionally under a modified charter spec),
+   * reconstructing any unsettled dispatch_role commands for the active phase so execution can resume cleanly.
    */
   static replayPrefixToState(params: {
     newRunId: string
@@ -402,7 +485,7 @@ export class OrgRunner {
     signingSecret: string
     crystals?: KnowledgeCrystal[]
     precedents?: HumanPrecedent[]
-  }): { state: OrgState; pendingCommands: KernelCommand[]; replayedCount: number } {
+  }): { state: OrgState; pendingCommands: KernelCommand[]; replayedCount: number; replayedEvents: OrgEvent[] } {
     const prefix = params.entries.filter(e => e.seq <= params.uptoSeq)
     const startEv = prefix.find(e => e.event.type === 'run_started')
     const objective = startEv && startEv.event.type === 'run_started' ? startEv.event.objective : 'Counterfactual Fork'
@@ -422,25 +505,134 @@ export class OrgRunner {
       startedAt: startEv?.at ?? Date.now(),
     })
 
-    const DERIVED_TYPES = new Set<OrgEvent['type']>([
-      'phase_started',
-      'barrier_revealed',
-      'minority_veto_triggered',
-      'docket_opened',
-      'crystal_minted',
-      'crystal_cracked',
-      'certificate_issued',
-    ])
-
-    let pendingCommands: KernelCommand[] = []
     let replayedCount = 0
+    const replayedEvents: OrgEvent[] = []
     for (const entry of prefix) {
-      if (DERIVED_TYPES.has(entry.event.type)) continue
+      if (DERIVED_AUDIT_TYPES.has(entry.event.type)) continue
+      // Skip derived artifact_mutated if state already aborted via evidence_recorded TOCTOU check
+      if (entry.event.type === 'artifact_mutated' && state.status === 'aborted_toctou') continue
       const res = reduceOrg(state, entry.event, params.signingSecret)
       state = res.state
-      pendingCommands = res.commands
+      replayedEvents.push(entry.event)
       replayedCount += 1
     }
-    return { state, pendingCommands, replayedCount }
+
+    // Reconstruct pending dispatch_role commands for any unsettled participants in the active phase
+    const pendingCommands: KernelCommand[] = []
+    if (state.status === 'running') {
+      const activePhase = state.spec.phases[state.currentPhaseIndex]
+      if (activePhase) {
+        const key = phaseRoundKey(activePhase.id, state.round)
+        const completed = new Set(state.phaseCompletedRoles[key] ?? [])
+        const failed = new Set((state.phaseFailedRoles[key] ?? []).map(f => f.roleId))
+        const allReceipts = Object.values(state.evidenceReceipts)
+        const validCrystals = state.spec.memory.readVerifiedCrystals
+          ? state.crystals.filter(c => c.status === 'valid')
+          : []
+
+        for (const roleId of activePhase.participants) {
+          if (completed.has(roleId) || failed.has(roleId)) continue
+          const role = state.spec.roles.find(r => r.id === roleId)
+          if (!role) continue
+          const resId = 'res-' + state.runId + '-' + activePhase.id + '-r' + state.round + '-' + role.id
+          const reservation = state.reservations[resId] ?? Object.values(state.reservations).find(
+            r => r.roleId === role.id && r.phaseId === activePhase.id,
+          )
+          if (!reservation) continue
+
+          const eligibleClaims = state.internalClaims.filter(claim => {
+            if (activePhase.visibility === 'self_only') return claim.authorAgentId === role.id
+            if (!activePhase.separationOfDuties && !activePhase.distinctFamilyFromAuthor) return true
+            return checkSeparationOfDuties({
+              authorId: claim.authorAgentId,
+              authorFamily: claim.modelFamily,
+              reviewer: role,
+              separationOfDuties: activePhase.separationOfDuties,
+              distinctFamilyFromAuthor: activePhase.distinctFamilyFromAuthor,
+            }).allowed
+          })
+          const visibleClaims = projectDisclosedViews({
+            claims: eligibleClaims,
+            mask: activePhase.visibility,
+            requestingAgentId: role.id,
+            seedKey: state.runId + '|' + activePhase.id + '|' + state.round + '|' + role.id,
+            maxPremiseChars: activePhase.maxPremiseChars,
+            roster: state.spec.roles,
+          })
+          pendingCommands.push({
+            type: 'dispatch_role',
+            runId: state.runId,
+            phaseId: activePhase.id,
+            round: state.round,
+            role,
+            reservation,
+            visibleClaims,
+            visibleReceipts: activePhase.visibility === 'self_only' ? [] : [...allReceipts],
+            relevantCrystals: validCrystals,
+            relevantPrecedents: [...state.precedents],
+            objective: state.objective,
+            artifactRef: state.artifactRef,
+            versionPins: { ...state.versionPins },
+          })
+        }
+      }
+    }
+
+    return { state, pendingCommands, replayedCount, replayedEvents }
+  }
+
+  /**
+   * Hydrates an executable OrgRunner forked from ledger prefix `1..uptoSeq` so callers
+   * can immediately call `runner.start()` or `runner.resolveDocket()` on the counterfactual branch.
+   */
+  static fromFork(params: {
+    newRunId?: string
+    sourceEntries: readonly LedgerEntry[]
+    uptoSeq: number
+    spec: OrgSpec
+    orgSpecHash: string
+    signingSecret: string
+    gateway: InferenceGateway
+    ledger?: HashChainedLedger
+    faultInjector?: ChaosFaultInjector
+    crystals?: KnowledgeCrystal[]
+    precedents?: HumanPrecedent[]
+    onEvent?: (entry: LedgerEntry, state: OrgState) => void
+    onPersistCrystals?: (orgId: string, crystals: KnowledgeCrystal[]) => void | Promise<void>
+  }): OrgRunner {
+    const newRunId = params.newRunId ?? 'orgfork-' + randomUUID().slice(0, 12)
+    const replayed = OrgRunner.replayPrefixToState({
+      newRunId,
+      entries: params.sourceEntries,
+      uptoSeq: params.uptoSeq,
+      spec: params.spec,
+      orgSpecHash: params.orgSpecHash,
+      signingSecret: params.signingSecret,
+      crystals: params.crystals,
+      precedents: params.precedents,
+    })
+    const ledger = params.ledger ?? new HashChainedLedger()
+    for (const ev of replayed.replayedEvents) {
+      ledger.append(newRunId, ev)
+    }
+    return new OrgRunner(
+      {
+        runId: newRunId,
+        spec: params.spec,
+        orgSpecHash: params.orgSpecHash,
+        objective: replayed.state.objective,
+        artifactRef: replayed.state.artifactRef,
+        versionPins: replayed.state.versionPins,
+        signingSecret: params.signingSecret,
+        gateway: params.gateway,
+        ledger,
+        faultInjector: params.faultInjector,
+        crystals: replayed.state.crystals,
+        precedents: replayed.state.precedents,
+        onEvent: params.onEvent,
+        onPersistCrystals: params.onPersistCrystals,
+      },
+      { state: replayed.state, pendingCommands: replayed.pendingCommands },
+    )
   }
 }

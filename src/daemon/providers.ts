@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
 import { sha256Hex } from '../kernel/spec.js'
+import { inferenceReceiptSchema } from '../kernel/types.js'
 import type { DecodingParams, InferenceReceipt, TokenLogprob } from '../kernel/types.js'
-import { computeInferenceCostUsd, estimateActiveFlops, inferModelFamily } from '../runtime/pricing.js'
+import { computeInferenceCostUsd, estimateActiveFlops, inferModelFamily, safeTokenInt } from '../runtime/pricing.js'
 import { providerSchema } from '../shared/protocol.js'
 import type { Discovery, Provider, ProviderModel, ProviderRoute } from '../shared/protocol.js'
 
@@ -176,13 +177,26 @@ async function requestJsonWithRetry(
 ): Promise<{ data: unknown; requestId?: string }> {
   const maxAttempts = Math.max(1, Math.min(6, retry.maxAttempts ?? 3))
   const baseDelayMs = Math.max(50, retry.baseDelayMs ?? 350)
+  const overallDeadline = Date.now() + Math.max(1_000, timeoutMs)
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const response = await fetch(url, {
-      ...options,
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-    })
+    const remainingMs = overallDeadline - Date.now()
+    if (remainingMs <= 0) throw new Error('Provider request exceeded overall timeout.')
+    let response: Response
+    try {
+      response = await fetch(url, {
+        ...options,
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(remainingMs)]),
+      })
+    } catch (err) {
+      if (signal.aborted || attempt >= maxAttempts) throw err
+      const jitter = 0.5 + Math.random() * 0.5
+      const backoff = Math.min(remainingMs, Math.min(15_000, Math.round(baseDelayMs * (2 ** (attempt - 1)) * jitter)))
+      await sleepWithAbort(backoff, signal)
+      continue
+    }
+
     const requestId = response.headers.get('x-request-id') ?? response.headers.get('request-id') ?? undefined
     if (!response.ok) {
       const retryAfterHeader = response.headers.get('retry-after')
@@ -190,10 +204,12 @@ async function requestJsonWithRetry(
       const transient = response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504
       if (transient && attempt < maxAttempts && !signal.aborted) {
         const retryAfterSec = retryAfterHeader ? Number(retryAfterHeader) : Number.NaN
-        const backoff = Number.isFinite(retryAfterSec) && retryAfterSec > 0
+        const jitter = 0.5 + Math.random() * 0.5
+        const rawBackoff = Number.isFinite(retryAfterSec) && retryAfterSec > 0
           ? Math.min(15_000, retryAfterSec * 1000)
-          : Math.min(15_000, baseDelayMs * (2 ** (attempt - 1)))
-        await sleepWithAbort(backoff, signal)
+          : Math.min(15_000, Math.round(baseDelayMs * (2 ** (attempt - 1)) * jitter))
+        const sleepMs = Math.min(Math.max(0, overallDeadline - Date.now()), rawBackoff)
+        await sleepWithAbort(sleepMs, signal)
         continue
       }
       if (response.status === 429) throw new Error('Provider quota or rate limit reached.')
@@ -255,35 +271,36 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
   const agentId = req.agentId ?? 'daemon'
 
   if (provider.kind === 'openai-plan' && key) {
-    const plan = await planResponseWithUsage(provider.model, key, userPrompt, signal, undefined, timeoutMs, systemPrompt)
+    const plan = await planResponseWithUsage(provider.model, key, userPrompt, signal, undefined, timeoutMs, systemPrompt, decoding, retry)
     const now = Date.now()
-    const totalTokens = plan.inputTokens + plan.outputTokens + plan.reasoningTokens
+    const visibleOutputTokens = Math.max(0, plan.outputTokens - plan.reasoningTokens)
+    const totalTokens = plan.inputTokens + visibleOutputTokens + plan.reasoningTokens
     return {
       text: plan.text,
-      receipt: {
+      receipt: inferenceReceiptSchema.parse({
         requestId: 'inf-' + randomUUID(),
         providerRequestId: plan.requestId,
         agentId,
         modelFamily,
         modelSnapshot: provider.model,
         inputTokens: plan.inputTokens,
-        outputTokens: plan.outputTokens,
+        outputTokens: visibleOutputTokens,
         reasoningTokens: plan.reasoningTokens,
-        cachedTokens: plan.cachedTokens,
+        cachedTokens: Math.min(plan.inputTokens, plan.cachedTokens),
         estimatedFlops: estimateActiveFlops(provider.model, totalTokens),
         costUsd: computeInferenceCostUsd({
           model: provider.model,
           inputTokens: plan.inputTokens,
-          outputTokens: plan.outputTokens,
+          outputTokens: visibleOutputTokens,
           reasoningTokens: plan.reasoningTokens,
-          cachedTokens: plan.cachedTokens,
+          cachedTokens: Math.min(plan.inputTokens, plan.cachedTokens),
         }),
         latencyMs: Math.max(0, now - startedAt),
         decoding,
         promptHash,
         outputHash: sha256Hex(plan.text),
         at: now,
-      },
+      }),
     }
   }
 
@@ -319,13 +336,17 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
       ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
       { role: 'user', content: userPrompt },
     ]
+    const usesMaxCompletionTokens = provider.kind === 'openai' && /\b(?:o[134](?:-|$)|gpt-5)/i.test(provider.model)
     body = {
       model: provider.model,
       messages,
       ...(decoding?.temperature !== undefined ? { temperature: decoding.temperature } : {}),
       ...(decoding?.topP !== undefined ? { top_p: decoding.topP } : {}),
-      ...(decoding?.maxTokens !== undefined ? { max_tokens: decoding.maxTokens } : {}),
+      ...(decoding?.maxTokens !== undefined
+        ? (usesMaxCompletionTokens ? { max_completion_tokens: decoding.maxTokens } : { max_tokens: decoding.maxTokens })
+        : {}),
       ...(decoding?.seed !== undefined ? { seed: decoding.seed } : {}),
+      ...(decoding?.reasoningEffort ? { reasoning_effort: decoding.reasoningEffort } : {}),
       ...(decoding?.requestLogprobs ? { logprobs: true, top_logprobs: 5 } : {}),
       ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     }
@@ -349,6 +370,7 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
       input_tokens?: number
       output_tokens?: number
       cache_read_input_tokens?: number
+      cache_creation_input_tokens?: number
       completion_tokens_details?: { reasoning_tokens?: number }
       prompt_tokens_details?: { cached_tokens?: number }
     }
@@ -368,32 +390,38 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
   let outputTokens = 0
   let reasoningTokens = 0
   let cachedTokens = 0
+  let cacheCreationTokens = 0
   let logprobs: TokenLogprob[] | undefined
 
   if (provider.kind === 'anthropic') {
     text = (result.content?.filter(part => part.type !== 'thinking').map(part => part.text).filter(Boolean).join('\n') ?? '').trim()
     const thoughts = result.content?.filter(part => part.type === 'thinking').map(part => part.thinking ?? part.text).filter(Boolean).join('\n').trim()
     if (thoughts) reasoningText = thoughts
-    inputTokens = result.usage?.input_tokens ?? 0
-    outputTokens = result.usage?.output_tokens ?? 0
-    cachedTokens = result.usage?.cache_read_input_tokens ?? 0
+    const rawInput = safeTokenInt(result.usage?.input_tokens)
+    cachedTokens = safeTokenInt(result.usage?.cache_read_input_tokens)
+    cacheCreationTokens = safeTokenInt(result.usage?.cache_creation_input_tokens)
+    // Anthropic input_tokens excludes cache_read and cache_creation -> sum to canonical total inputTokens
+    inputTokens = rawInput + cachedTokens + cacheCreationTokens
+    outputTokens = safeTokenInt(result.usage?.output_tokens)
   } else if (provider.kind === 'gemini') {
     const parts = result.candidates?.[0]?.content?.parts ?? []
     text = parts.filter(part => !part.thought).map(part => part.text).filter(Boolean).join('\n').trim()
     const thoughts = parts.filter(part => part.thought).map(part => part.text).filter(Boolean).join('\n').trim()
     if (thoughts) reasoningText = thoughts
-    inputTokens = result.usageMetadata?.promptTokenCount ?? 0
-    outputTokens = result.usageMetadata?.candidatesTokenCount ?? 0
-    reasoningTokens = result.usageMetadata?.thoughtsTokenCount ?? 0
-    cachedTokens = result.usageMetadata?.cachedContentTokenCount ?? 0
+    inputTokens = safeTokenInt(result.usageMetadata?.promptTokenCount)
+    outputTokens = safeTokenInt(result.usageMetadata?.candidatesTokenCount)
+    reasoningTokens = safeTokenInt(result.usageMetadata?.thoughtsTokenCount)
+    cachedTokens = Math.min(inputTokens, safeTokenInt(result.usageMetadata?.cachedContentTokenCount))
   } else {
     text = (result.choices?.[0]?.message?.content ?? '').trim()
     const rc = result.choices?.[0]?.message?.reasoning_content?.trim()
     if (rc) reasoningText = rc
-    inputTokens = result.usage?.prompt_tokens ?? result.usage?.input_tokens ?? 0
-    outputTokens = result.usage?.completion_tokens ?? result.usage?.output_tokens ?? 0
-    reasoningTokens = result.usage?.completion_tokens_details?.reasoning_tokens ?? 0
-    cachedTokens = result.usage?.prompt_tokens_details?.cached_tokens ?? 0
+    inputTokens = safeTokenInt(result.usage?.prompt_tokens ?? result.usage?.input_tokens)
+    const rawOutput = safeTokenInt(result.usage?.completion_tokens ?? result.usage?.output_tokens)
+    reasoningTokens = safeTokenInt(result.usage?.completion_tokens_details?.reasoning_tokens)
+    // OpenAI completion_tokens INCLUDES reasoning_tokens -> store visible non-reasoning tokens in outputTokens
+    outputTokens = Math.max(0, rawOutput - reasoningTokens)
+    cachedTokens = Math.min(inputTokens, safeTokenInt(result.usage?.prompt_tokens_details?.cached_tokens))
     logprobs = extractOpenAiLogprobs(result.choices?.[0]?.logprobs?.content)
   }
 
@@ -402,7 +430,7 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
   const now = Date.now()
   const modelSnapshot = typeof result.model === 'string' && result.model.trim() ? result.model.trim() : provider.model
   const totalTokens = inputTokens + outputTokens + reasoningTokens
-  const receipt: InferenceReceipt = {
+  const receipt: InferenceReceipt = inferenceReceiptSchema.parse({
     requestId: 'inf-' + randomUUID(),
     providerRequestId: requestId ?? (typeof result.id === 'string' ? result.id : undefined),
     agentId,
@@ -419,6 +447,7 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
       outputTokens,
       reasoningTokens,
       cachedTokens,
+      cacheCreationTokens,
     }),
     latencyMs: Math.max(0, now - startedAt),
     decoding,
@@ -426,7 +455,7 @@ export async function infer(req: ProviderInferRequest): Promise<ProviderInferRes
     promptHash,
     outputHash: sha256Hex(text),
     at: now,
-  }
+  })
   return { text, reasoningText, receipt }
 }
 
@@ -595,24 +624,48 @@ async function planResponseWithUsage(
   format?: object,
   timeoutMs = 120_000,
   systemPrompt?: string,
+  decoding?: DecodingParams,
+  retry: { maxAttempts?: number; baseDelayMs?: number } = {},
 ): Promise<{ text: string; requestId?: string; inputTokens: number; outputTokens: number; reasoningTokens: number; cachedTokens: number }> {
-  const response = await fetch(origins['openai-plan'] + '/responses', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
-    body: JSON.stringify({
-      model,
-      ...(systemPrompt ? { instructions: systemPrompt } : {}),
-      input: [{ role: 'user', content: prompt }],
-      stream: true,
-      store: false,
-      ...(format ? { text: { format } } : {}),
-    }),
-  })
-  const requestId = response.headers.get('x-request-id') ?? undefined
-  if (!response.ok || !response.body) {
-    await readPlanResponse(response)
+  const maxAttempts = Math.max(1, Math.min(4, retry.maxAttempts ?? 3))
+  const baseDelayMs = Math.max(50, retry.baseDelayMs ?? 350)
+  const overallDeadline = Date.now() + Math.max(1_000, timeoutMs)
+
+  let response: Response | undefined
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remainingMs = overallDeadline - Date.now()
+    if (remainingMs <= 0) throw new Error('ChatGPT plan request exceeded overall timeout.')
+    response = await fetch(origins['openai-plan'] + '/responses', {
+      method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(remainingMs)]),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+      body: JSON.stringify({
+        model,
+        ...(systemPrompt ? { instructions: systemPrompt } : {}),
+        input: [{ role: 'user', content: prompt }],
+        stream: true,
+        store: false,
+        ...(decoding?.maxTokens !== undefined ? { max_output_tokens: decoding.maxTokens } : {}),
+        ...(decoding?.temperature !== undefined ? { temperature: decoding.temperature } : {}),
+        ...(decoding?.topP !== undefined ? { top_p: decoding.topP } : {}),
+        ...(decoding?.reasoningEffort ? { reasoning: { effort: decoding.reasoningEffort } } : {}),
+        ...(format ? { text: { format } } : {}),
+      }),
+    })
+    const transient = response.status === 429 || response.status === 502 || response.status === 503 || response.status === 504
+    if (transient && attempt < maxAttempts && !signal.aborted) {
+      await response.body?.cancel()
+      const jitter = 0.5 + Math.random() * 0.5
+      await sleepWithAbort(Math.min(Math.max(0, overallDeadline - Date.now()), Math.round(baseDelayMs * (2 ** (attempt - 1)) * jitter)), signal)
+      continue
+    }
+    break
   }
-  const reader = response.body!.getReader()
+
+  const requestId = response!.headers.get('x-request-id') ?? undefined
+  if (!response!.ok || !response!.body) {
+    await readPlanResponse(response!)
+  }
+  const reader = response!.body!.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let text = ''
@@ -632,14 +685,20 @@ async function planResponseWithUsage(
         if ((line !== '' && line !== '\r') || !data.length) continue
         const eventData = data.splice(0).join('\n')
         if (eventData === '[DONE]') continue
-        const event = JSON.parse(eventData)
+        let event: Record<string, unknown>
+        try {
+          event = JSON.parse(eventData) as Record<string, unknown>
+        } catch {
+          continue
+        }
         if (event.type === 'response.output_text.delta' && typeof event.delta === 'string') text += event.delta
         if (event.type === 'response.completed') {
-          const output = event.response?.output as { content?: { type: string; text?: string }[] }[] | undefined
+          const resp = event.response as Record<string, unknown> | undefined
+          const output = resp?.output as { content?: { type: string; text?: string }[] }[] | undefined
           const final = output?.flatMap(item => item.content ?? []).filter(item => item.type === 'output_text').map(item => item.text ?? '').join('')
           const answer = (final?.trim() || text.trim())
           if (!answer) throw new Error('The ChatGPT response completed without text.')
-          const usage = event.response?.usage as {
+          const usage = resp?.usage as {
             input_tokens?: number
             output_tokens?: number
             output_tokens_details?: { reasoning_tokens?: number }
@@ -647,15 +706,16 @@ async function planResponseWithUsage(
           } | undefined
           return {
             text: answer,
-            requestId: requestId ?? (typeof event.response?.id === 'string' ? event.response.id : undefined),
-            inputTokens: usage?.input_tokens ?? 0,
-            outputTokens: usage?.output_tokens ?? 0,
-            reasoningTokens: usage?.output_tokens_details?.reasoning_tokens ?? 0,
-            cachedTokens: usage?.input_tokens_details?.cached_tokens ?? 0,
+            requestId: requestId ?? (typeof resp?.id === 'string' ? resp.id : undefined),
+            inputTokens: safeTokenInt(usage?.input_tokens),
+            outputTokens: safeTokenInt(usage?.output_tokens),
+            reasoningTokens: safeTokenInt(usage?.output_tokens_details?.reasoning_tokens),
+            cachedTokens: safeTokenInt(usage?.input_tokens_details?.cached_tokens),
           }
         }
-        if (['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
-          throw planError(response.status, event.response?.error?.code ?? event.code, requestId ?? null)
+        if (typeof event.type === 'string' && ['response.failed', 'response.incomplete', 'error'].includes(event.type)) {
+          const resp = event.response as { error?: { code?: unknown } } | undefined
+          throw planError(response!.status, resp?.error?.code ?? event.code, requestId ?? null)
         }
       }
     }
