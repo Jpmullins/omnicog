@@ -59,6 +59,8 @@ The [paired verification comparison](../experiments/paired-verification/README.m
 
 The [evidence memory check](../experiments/verified-memory/README.md) reproduced a source update across two model-backed decisions, then verified the conflict and operator resolution. A deterministic 100-revision check covers stale-state exclusion. The Experiment 4 comparative effect remains open.
 
+The [continuing viability pilot](../experiments/continuing-viability/README.md) met the early baseline identification gate in both environments. With four independent held-out episodes each, institutional cumulative loss was higher in service capacity and lower in evidence continuity. Both paired intervals touched zero. The wider viability and scaling claims remain open.
+
 ---
 
 ## 5. Commercial Assumptions (Unvalidated — To Be Tested in 30 Discovery Interviews)

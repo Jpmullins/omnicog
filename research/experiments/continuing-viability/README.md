@@ -26,3 +26,16 @@ node build/src/daemon/cli.js org viability \
   --input research/experiments/continuing-viability/plan.json \
   --report /tmp/omnicog-continuing-viability.json
 ```
+
+## Local model results
+
+Both environments qualified on the distinct calibration seeds. The single agent chose to hedge at every first and second calibration decision, so its preferred-action success was zero despite returning valid decisions. The same was true for both policies' first two holdout decisions. This is weak early identification of the best committed action. Hedging is an available risk-reduction strategy and its actual cost is included in the evaluation.
+
+| Six-cycle holdout outcome | Extended single agent | Institution | Paired difference, institution minus baseline |
+| :--- | ---: | ---: | :--- |
+| Service capacity mean cumulative loss | 18.06 | 19.90 | +1.84, percentile interval [0.00, 5.51] |
+| Evidence continuity mean cumulative loss | 27.07 | 22.09 | −4.99, percentile interval [−14.96, 0.00] |
+
+All 208 model calls were metered. In each environment the four held-out pairs experienced six common disturbances. In the evidence environment, the institution had one unresolved recovery at the horizon and the single agent had two. The intervals touch zero, and the institution did worse in service capacity. These results identify a workload-dependent difference worth measuring with more independent episodes.
+
+The [run archive](./viability-run.json.gz) stores raw per-cycle observations, independent judgments, decision receipts, outcomes, and the paired report. After compiling the project, `node scripts/verify-cie-evidence.mjs` replays the environment, recomputes the registered paired effect, and verifies the aggregate resource accounting.
