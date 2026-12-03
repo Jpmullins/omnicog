@@ -40,6 +40,8 @@ export type RoleExecutionOutput = {
 export type ProviderRegistryEntry = {
   provider: Provider
   key?: string
+  /** Optional live key resolver evaluated per infer() call so rotated/revoked credentials take effect immediately. */
+  getKey?: () => string | undefined
 }
 
 export type InferenceGateway = {
@@ -235,18 +237,19 @@ export class ProviderInferenceGateway implements InferenceGateway {
     this.registry = new Map(Object.entries(entries))
   }
 
-  private resolveEntry(providerId: string, modelOverride?: string): ProviderRegistryEntry {
+  private resolveEntry(providerId: string, modelOverride?: string): { provider: Provider; key?: string } {
     const entry = this.registry.get(providerId)
     if (!entry) {
       throw new Error(`Provider "${providerId}" is not configured in the InferenceGateway registry.`)
     }
+    const key = entry.getKey ? entry.getKey() : entry.key
     if (modelOverride && modelOverride !== entry.provider.model) {
       return {
         provider: { ...entry.provider, model: modelOverride },
-        key: entry.key,
+        key,
       }
     }
-    return entry
+    return { provider: entry.provider, key }
   }
 
   async executeRawPrompt(params: {

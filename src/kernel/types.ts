@@ -146,8 +146,12 @@ export type ViabilityPolicy = z.infer<typeof viabilityPolicySchema>
 export const orgArchetypeSchema = z.enum(['living_research_institute', 'living_codebase_guild', 'persistent_war_room', 'custom'])
 export type OrgArchetype = z.infer<typeof orgArchetypeSchema>
 
+export const RESERVED_ORG_IDS = new Set(['runs', 'snapshot'])
+
 export const orgSpecSchema = z.strictObject({
-  id: z.string().regex(/^[a-z][a-z0-9._-]{1,79}$/),
+  id: z.string().regex(/^[a-z][a-z0-9._-]{1,79}$/).refine(id => !RESERVED_ORG_IDS.has(id) && !id.includes('..'), {
+    message: 'Organization ID cannot be a reserved name ("runs", "snapshot") or contain "..".',
+  }),
   name: z.string().trim().min(1).max(120),
   version: z.string().trim().min(1).max(32),
   archetype: orgArchetypeSchema.default('living_research_institute'),

@@ -8,7 +8,7 @@ import { mcpDraftInput, mcpDraftStatusSchema, swarmAppData, swarmAppRefresh, swa
 import type { McpDraftInput, McpDraftStatus, SwarmViewData, SwarmViewUpdate } from '../shared/mcp-swarm.js'
 import type { Result, Run, Snapshot } from '../shared/protocol.js'
 import { verifiedDeliverable } from '../shared/deliverable.js'
-import type { OrgRecord, OrgRunDetail } from '../shared/org-protocol.js'
+import type { OrgRecord, OrgRunDetail, OrgRunSummary } from '../shared/org-protocol.js'
 import { orgIdParamSchema, runIdParamSchema } from '../shared/org-protocol.js'
 import type { KnowledgeCrystal } from '../kernel/types.js'
 import { call } from './transport.js'
@@ -168,6 +168,21 @@ export function swarmMcpServer({ allowedRuns, allowedTemplates, providerId, work
       })))
     })
 
+    server.registerTool('list_org_runs', {
+      description: 'List institutional organization runs for a charter (or all charters if orgId is omitted).',
+      inputSchema: { orgId: orgIdParamSchema.optional() },
+      annotations: { readOnlyHint: true },
+      _meta: security,
+    }, async ({ orgId }) => {
+      const path = orgId ? '/orgs/' + encodeURIComponent(orgId) + '/runs' : '/orgs/snapshot'
+      if (orgId) {
+        const runs = await call<OrgRunSummary[]>(path, undefined, socketPath)
+        return show(runs)
+      }
+      const snap = await call<{ runs: OrgRunSummary[] }>(path, undefined, socketPath)
+      return show(snap.runs)
+    })
+
     server.registerTool('inspect_org_run', {
       description: 'Inspect an institutional organization run, its open adjudication dockets, shadow Delta_org comparison, and ledger integrity.',
       inputSchema: { runId: runIdParamSchema },
@@ -204,7 +219,7 @@ export function swarmMcpServer({ allowedRuns, allowedTemplates, providerId, work
 
 export async function runMcp(onClose?: () => void) {
   const scope = z.uuid().optional().parse(process.env.OMNICOG_MCP_DRAFT_SCOPE || undefined)
-  const server = swarmMcpServer({ sample: true, allowOrgs: true, allowedRuns: list(process.env.OMNICOG_MCP_RUNS),
+  const server = swarmMcpServer({ sample: true, allowOrgs: process.env.OMNICOG_MCP_ORGS === '1', allowedRuns: list(process.env.OMNICOG_MCP_RUNS),
     allowedTemplates: list(process.env.OMNICOG_MCP_TEMPLATES), providerId: process.env.OMNICOG_MCP_PROVIDER,
     workspace: z.uuid().optional().parse(process.env.OMNICOG_MCP_VIEW || undefined), drafts: scope ? {
       submit: draft => call<McpDraftStatus>('/mcp-drafts', { type: 'submit', scope, draft }),

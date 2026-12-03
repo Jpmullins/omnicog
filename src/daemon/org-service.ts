@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
   createLivingCodebaseGuildCharter,
@@ -53,30 +53,57 @@ import type {
 } from '../shared/org-protocol.js'
 import type { Provider } from '../shared/protocol.js'
 
+export class OrgNotFoundError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'OrgNotFoundError'
+  }
+}
+
 export type ProviderResolver = {
   listProviders: () => Provider[]
   getProviderKey: (providerId: string) => string | undefined
+  isProviderAvailable: (provider: Provider) => boolean
 }
 
-type ActiveRunHandle = {
-  runner: OrgRunner
+type RunMeta = {
   executionMode: 'live_provider' | 'simulated_demo'
   demoScenario?: StartOrgRunRequest['demoScenario']
   parentRunId?: string
   forkedFromSeq?: number
-  inFlight?: Promise<OrgState>
 }
 
+type ActiveRunHandle = {
+  runner: OrgRunner
+  meta: RunMeta
+  inFlight: Set<Promise<unknown>>
+}
+
+/**
+ * Atomically creates `org-signing.key` (O_CREAT | O_EXCL, 0600) or verifies an existing regular file.
+ * Refuses to silently overwrite a corrupted/short key file so historical certificates are never invalidated.
+ */
 function loadOrCreateSigningSecret(directory: string): string {
   const keyPath = join(directory, 'org-signing.key')
-  if (existsSync(keyPath)) {
-    const existing = readFileSync(keyPath, 'utf8').trim()
-    if (existing.length >= 32) return existing
+  const candidate = randomBytes(32).toString('hex')
+  try {
+    writeFileSync(keyPath, candidate + '\n', { mode: 0o600, flag: 'wx' })
+    chmodSync(keyPath, 0o600)
+    return candidate
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code !== 'EEXIST') throw err
   }
-  const secret = randomBytes(32).toString('hex')
-  writeFileSync(keyPath, secret + '\n', { mode: 0o600 })
+  const stat = lstatSync(keyPath)
+  if (!stat.isFile()) {
+    throw new Error('org-signing.key is not a regular file; refusing to follow symlink or directory.')
+  }
   chmodSync(keyPath, 0o600)
-  return secret
+  const existing = readFileSync(keyPath, 'utf8').trim()
+  if (existing.length < 32) {
+    throw new Error('Existing org-signing.key is corrupted (< 32 chars); refusing to rotate automatically.')
+  }
+  return existing
 }
 
 /**
@@ -88,10 +115,9 @@ function createDemoGateway(scenario: StartOrgRunRequest['demoScenario'] = 'clean
     async executeRawPrompt(params) {
       const now = Date.now()
       const shadowMisses = scenario === 'minority_veto' || scenario === 'oracle_tamper'
-      const verdict = shadowMisses ? 'verified' : 'verified'
       return {
         text: JSON.stringify({
-          verdict,
+          verdict: 'verified',
           defectsFound: 0,
           summary: shadowMisses
             ? 'Single-model shadow baseline approved without catching the counterexample.'
@@ -211,15 +237,16 @@ function createDemoGateway(scenario: StartOrgRunRequest['demoScenario'] = 'clean
 }
 
 /**
- * Persistent Institutional Control Plane backed by SQLite WAL (`orgs.sqlite`) and
- * per-run hash-chained JSONL audit ledgers (`org-ledgers/<runId>.jsonl`).
+ * Persistent Institutional Control Plane backed by a single shared SQLite WAL connection (`orgs.sqlite`)
+ * and per-run hash-chained JSONL audit ledgers (`org-ledgers/<runId>.jsonl`).
  */
 export class OrgService {
   private readonly db: DatabaseSync
   private readonly ledgerDir: string
-  private readonly sqlitePath: string
   private readonly signingSecret: string
   private readonly activeRuns = new Map<string, ActiveRunHandle>()
+  private readonly busyRuns = new Set<string>()
+  private closing = false
   onChange?: () => void
 
   constructor(
@@ -230,9 +257,8 @@ export class OrgService {
     this.ledgerDir = join(directory, 'org-ledgers')
     mkdirSync(this.ledgerDir, { recursive: true, mode: 0o700 })
     this.signingSecret = loadOrCreateSigningSecret(directory)
-    this.sqlitePath = join(directory, 'orgs.sqlite')
 
-    this.db = new DatabaseSync(this.sqlitePath)
+    this.db = new DatabaseSync(join(directory, 'orgs.sqlite'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS orgs (
@@ -242,6 +268,16 @@ export class OrgService {
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS org_events (
+        run_id TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        prev_hash TEXT NOT NULL,
+        entry_hash TEXT NOT NULL,
+        event_json TEXT NOT NULL,
+        PRIMARY KEY (run_id, seq)
+      );
+      CREATE INDEX IF NOT EXISTS idx_org_events_run ON org_events(run_id, seq);
       CREATE TABLE IF NOT EXISTS org_runs (
         run_id TEXT PRIMARY KEY,
         org_id TEXT NOT NULL,
@@ -274,6 +310,11 @@ export class OrgService {
     `)
 
     this.seedDefaultChartersIfEmpty()
+    this.reconcileInterruptedRunsOnStartup()
+  }
+
+  private assertNotClosing(): void {
+    if (this.closing) throw new Error('OrgService is shutting down.')
   }
 
   private seedDefaultChartersIfEmpty(): void {
@@ -293,6 +334,70 @@ export class OrgService {
     }
   }
 
+  /**
+   * Transitions any runs left in `running`/`queued` after an unclean crash (SIGKILL/OOM)
+   * cleanly to `canceled` in the hash-chained ledger while leaving `awaiting_docket` runs intact.
+   */
+  private reconcileInterruptedRunsOnStartup(): void {
+    const rows = this.db
+      .prepare(`SELECT run_id, execution_mode, demo_scenario, parent_run_id, forked_from_seq, state_json FROM org_runs WHERE status IN ('running', 'queued')`)
+      .all() as {
+        run_id: string
+        execution_mode: 'live_provider' | 'simulated_demo'
+        demo_scenario: StartOrgRunRequest['demoScenario'] | null
+        parent_run_id: string | null
+        forked_from_seq: number | null
+        state_json: string
+      }[]
+
+    for (const row of rows) {
+      try {
+        const persisted = JSON.parse(row.state_json) as OrgState
+        const entries = this.getRunEvents(row.run_id)
+        const ledger = this.makeLedger(row.run_id)
+        const replayed = OrgRunner.replayPrefixToState({
+          newRunId: row.run_id,
+          sourceRunId: row.run_id,
+          entries,
+          uptoSeq: entries.at(-1)?.seq ?? 0,
+          spec: persisted.spec,
+          orgSpecHash: persisted.orgSpecHash,
+          signingSecret: this.signingSecret,
+          fallbackObjective: persisted.objective,
+          fallbackArtifactRef: persisted.artifactRef,
+          fallbackVersionPins: persisted.versionPins,
+          fallbackStartedAt: persisted.startedAt,
+        })
+        const runner = new OrgRunner(
+          {
+            runId: row.run_id,
+            spec: persisted.spec,
+            orgSpecHash: persisted.orgSpecHash,
+            objective: persisted.objective,
+            artifactRef: persisted.artifactRef,
+            versionPins: persisted.versionPins,
+            signingSecret: this.signingSecret,
+            gateway: createDemoGateway('clean_verify'),
+            ledger,
+          },
+          { state: replayed.state, pendingCommands: [] },
+        )
+        void runner.cancel('Daemon restarted unexpectedly while run was in flight.').then(finalState => {
+          if (!this.closing) {
+            this.persistRunState(finalState, {
+              executionMode: row.execution_mode,
+              demoScenario: row.demo_scenario ?? undefined,
+              parentRunId: row.parent_run_id ?? undefined,
+              forkedFromSeq: row.forked_from_seq ?? undefined,
+            })
+          }
+        })
+      } catch {
+        // Never prevent daemon startup if an old corrupted row cannot be replayed
+      }
+    }
+  }
+
   private emitChange(): void {
     try {
       this.onChange?.()
@@ -302,9 +407,14 @@ export class OrgService {
   }
 
   private makeLedger(runId: string): HashChainedLedger {
+    const jsonlPath = resolve(this.ledgerDir, runId + '.jsonl')
+    const baseDir = resolve(this.ledgerDir) + sep
+    if (!jsonlPath.startsWith(baseDir)) {
+      throw new Error('Invalid runId ledger path containment violation.')
+    }
     return new HashChainedLedger({
-      sqlitePath: this.sqlitePath,
-      jsonlPath: join(this.ledgerDir, runId + '.jsonl'),
+      db: this.db,
+      jsonlPath,
     })
   }
 
@@ -325,15 +435,20 @@ export class OrgService {
     if (spec.shadowBaseline?.enabled) requiredIds.add(spec.shadowBaseline.providerId)
 
     const missing: string[] = []
+    const unavailable: string[] = []
     for (const pid of requiredIds) {
       const matched = byId.get(pid) ?? configured.find(p => p.name.toLowerCase() === pid.toLowerCase())
       if (!matched) {
         missing.push(pid)
         continue
       }
+      if (!this.providerResolver.isProviderAvailable(matched)) {
+        unavailable.push(pid)
+        continue
+      }
       entries[pid] = {
         provider: matched,
-        key: this.providerResolver.getProviderKey(matched.id),
+        getKey: () => this.providerResolver.getProviderKey(matched.id),
       }
     }
 
@@ -341,6 +456,11 @@ export class OrgService {
       throw new Error(
         `Missing configured provider connection(s) for charter roles: ${missing.join(', ')}. ` +
         'Connect these providers in Omnicog or pass simulateDemo: true for an offline demo run.',
+      )
+    }
+    if (unavailable.length > 0) {
+      throw new Error(
+        `Provider connection(s) require reconnection (missing/expired credential or SSH tunnel): ${unavailable.join(', ')}.`,
       )
     }
 
@@ -374,7 +494,14 @@ export class OrgService {
     }
   }
 
+  private requireOrg(orgId: string): OrgRecord {
+    const org = this.getOrg(orgId)
+    if (!org) throw new OrgNotFoundError(`Unknown organization "${orgId}".`)
+    return org
+  }
+
   createOrg(req: CreateOrgRequest): OrgRecord {
+    this.assertNotClosing()
     const defined = 'spec' in req
       ? defineOrg(req.spec)
       : req.blueprint === 'living_research_institute'
@@ -401,8 +528,8 @@ export class OrgService {
   }
 
   updateCharter(orgId: string, specInput: OrgSpec): OrgRecord {
-    const existing = this.getOrg(orgId)
-    if (!existing) throw new Error(`Unknown organization "${orgId}".`)
+    this.assertNotClosing()
+    const existing = this.requireOrg(orgId)
     if (specInput.id !== orgId) {
       throw new Error(`Charter spec.id ("${specInput.id}") must match path orgId ("${orgId}").`)
     }
@@ -422,6 +549,7 @@ export class OrgService {
   }
 
   listCrystals(orgId?: string): KnowledgeCrystal[] {
+    if (orgId) this.requireOrg(orgId)
     const rows = orgId
       ? (this.db.prepare('SELECT crystal_json FROM org_crystals WHERE org_id = ? ORDER BY updated_at DESC').all(orgId) as { crystal_json: string }[])
       : (this.db.prepare('SELECT crystal_json FROM org_crystals ORDER BY updated_at DESC').all() as { crystal_json: string }[])
@@ -429,7 +557,7 @@ export class OrgService {
   }
 
   private upsertCrystals(crystals: readonly KnowledgeCrystal[]): void {
-    if (crystals.length === 0) return
+    if (crystals.length === 0 || this.closing) return
     const stmt = this.db.prepare(`
       INSERT INTO org_crystals (id, org_id, status, crystal_json, updated_at)
       VALUES (?, ?, ?, ?, ?)
@@ -451,13 +579,14 @@ export class OrgService {
   }
 
   invalidateCrystals(orgId: string, req: InvalidateCrystalsRequest): { crystals: KnowledgeCrystal[]; affectedIds: string[] } {
-    if (!this.getOrg(orgId)) throw new Error(`Unknown organization "${orgId}".`)
+    this.assertNotClosing()
+    this.requireOrg(orgId)
     const existing = this.listCrystals(orgId)
     const now = Date.now()
 
     if ('crystalId' in req) {
       if (!existing.some(c => c.id === req.crystalId)) {
-        throw new Error(`Unknown Knowledge Crystal "${req.crystalId}" in organization "${orgId}".`)
+        throw new OrgNotFoundError(`Unknown Knowledge Crystal "${req.crystalId}" in organization "${orgId}".`)
       }
       const next = tombstoneCrystal(existing, req.crystalId, req.tombstoneReason, now)
       const changed = next.filter(c => c.id === req.crystalId)
@@ -476,6 +605,7 @@ export class OrgService {
   }
 
   listPrecedents(orgId?: string): HumanPrecedent[] {
+    if (orgId) this.requireOrg(orgId)
     const rows = orgId
       ? (this.db.prepare('SELECT precedent_json FROM org_precedents WHERE org_id = ? ORDER BY created_at DESC').all(orgId) as { precedent_json: string }[])
       : (this.db.prepare('SELECT precedent_json FROM org_precedents ORDER BY created_at DESC').all() as { precedent_json: string }[])
@@ -483,7 +613,7 @@ export class OrgService {
   }
 
   private upsertPrecedents(precedents: readonly HumanPrecedent[]): void {
-    if (precedents.length === 0) return
+    if (precedents.length === 0 || this.closing) return
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO org_precedents (id, org_id, docket_id, precedent_json, created_at)
       VALUES (?, ?, ?, ?, ?)
@@ -493,10 +623,8 @@ export class OrgService {
     }
   }
 
-  private persistRunState(
-    state: OrgState,
-    meta: { executionMode: 'live_provider' | 'simulated_demo'; demoScenario?: StartOrgRunRequest['demoScenario']; parentRunId?: string; forkedFromSeq?: number },
-  ): void {
+  private persistRunState(state: OrgState, meta: RunMeta): void {
+    if (this.closing) return
     this.db
       .prepare(`
         INSERT INTO org_runs (run_id, org_id, status, execution_mode, demo_scenario, parent_run_id, forked_from_seq, state_json, started_at, updated_at)
@@ -540,9 +668,17 @@ export class OrgService {
       } | undefined
   }
 
+  private trackHandleWork<T>(handle: ActiveRunHandle, promise: Promise<T>): Promise<T> {
+    handle.inFlight.add(promise)
+    promise.finally(() => {
+      handle.inFlight.delete(promise)
+    })
+    return promise
+  }
+
   async startRun(orgId: string, req: StartOrgRunRequest): Promise<OrgRunSummary> {
-    const org = this.getOrg(orgId)
-    if (!org) throw new Error(`Unknown organization "${orgId}".`)
+    this.assertNotClosing()
+    const org = this.requireOrg(orgId)
 
     const { gateway, executionMode } = this.resolveGateway(org.spec, req.simulateDemo, req.demoScenario)
     const runId = 'orgrun-' + randomUUID().slice(0, 12)
@@ -576,7 +712,7 @@ export class OrgService {
       })
     }
 
-    const meta = { executionMode, demoScenario: req.demoScenario }
+    const meta: RunMeta = { executionMode, demoScenario: req.simulateDemo ? req.demoScenario : undefined }
     const runner = new OrgRunner({
       runId,
       spec: org.spec,
@@ -601,19 +737,21 @@ export class OrgService {
       },
     })
 
-    const handle: ActiveRunHandle = { runner, executionMode, demoScenario: req.demoScenario }
+    const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(runId, handle)
     this.persistRunState(runner.getState(), meta)
 
-    const work = runner.start().finally(() => {
-      this.persistRunState(runner.getState(), meta)
-      if (runner.isTerminal()) {
-        runner.ledger.close()
-        this.activeRuns.delete(runId)
-      }
-      this.emitChange()
-    })
-    handle.inFlight = work
+    const work = this.trackHandleWork(
+      handle,
+      runner.start().finally(() => {
+        this.persistRunState(runner.getState(), meta)
+        if (runner.isTerminal()) {
+          runner.ledger.close()
+          this.activeRuns.delete(runId)
+        }
+        this.emitChange()
+      }),
+    )
 
     if (req.awaitSettled) {
       await work
@@ -624,11 +762,7 @@ export class OrgService {
     return this.toRunSummary(runner.getState(), org.spec, meta)
   }
 
-  private toRunSummary(
-    state: OrgState,
-    spec: OrgSpec,
-    meta: { executionMode: 'live_provider' | 'simulated_demo'; parentRunId?: string; forkedFromSeq?: number },
-  ): OrgRunSummary {
+  private toRunSummary(state: OrgState, spec: OrgSpec, meta: RunMeta): OrgRunSummary {
     return {
       runId: state.runId,
       orgId: state.orgId,
@@ -652,10 +786,12 @@ export class OrgService {
     }
   }
 
-  listRuns(orgId?: string): OrgRunSummary[] {
+  listRuns(orgId?: string, limit = 100): OrgRunSummary[] {
+    if (orgId) this.requireOrg(orgId)
+    const safeLimit = Math.max(1, Math.min(500, Math.trunc(limit)))
     const rows = orgId
-      ? (this.db.prepare('SELECT state_json, execution_mode, parent_run_id, forked_from_seq FROM org_runs WHERE org_id = ? ORDER BY updated_at DESC').all(orgId) as { state_json: string; execution_mode: 'live_provider' | 'simulated_demo'; parent_run_id: string | null; forked_from_seq: number | null }[])
-      : (this.db.prepare('SELECT state_json, execution_mode, parent_run_id, forked_from_seq FROM org_runs ORDER BY updated_at DESC').all() as { state_json: string; execution_mode: 'live_provider' | 'simulated_demo'; parent_run_id: string | null; forked_from_seq: number | null }[])
+      ? (this.db.prepare('SELECT state_json, execution_mode, parent_run_id, forked_from_seq FROM org_runs WHERE org_id = ? ORDER BY updated_at DESC LIMIT ?').all(orgId, safeLimit) as { state_json: string; execution_mode: 'live_provider' | 'simulated_demo'; parent_run_id: string | null; forked_from_seq: number | null }[])
+      : (this.db.prepare('SELECT state_json, execution_mode, parent_run_id, forked_from_seq FROM org_runs ORDER BY updated_at DESC LIMIT ?').all(safeLimit) as { state_json: string; execution_mode: 'live_provider' | 'simulated_demo'; parent_run_id: string | null; forked_from_seq: number | null }[])
 
     return rows.map(row => {
       const state = JSON.parse(row.state_json) as OrgState
@@ -670,12 +806,8 @@ export class OrgService {
   getRunEvents(runId: string): LedgerEntry[] {
     const active = this.activeRuns.get(runId)
     if (active) return active.runner.getLedgerEntries()
-    const ledger = new HashChainedLedger({ sqlitePath: this.sqlitePath })
-    try {
-      return ledger.readRun(runId)
-    } finally {
-      ledger.close()
-    }
+    const ledger = new HashChainedLedger({ db: this.db })
+    return ledger.readRun(runId)
   }
 
   getRunDetail(runId: string): OrgRunDetail | undefined {
@@ -697,7 +829,7 @@ export class OrgService {
 
   getRunCertificate(runId: string): OrgCertificateVerification {
     const detail = this.getRunDetail(runId)
-    if (!detail) throw new Error(`Unknown organization run "${runId}".`)
+    if (!detail) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
     if (!detail.state.certificate) {
       throw new Error(`Run "${runId}" has not issued an Organization Certificate yet (status: ${detail.state.status}).`)
     }
@@ -711,7 +843,7 @@ export class OrgService {
 
   getRunObservation(runId: string): Observation {
     const detail = this.getRunDetail(runId)
-    if (!detail) throw new Error(`Unknown organization run "${runId}".`)
+    if (!detail) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
     const live = this.activeRuns.has(runId) && !['verified', 'rejected', 'escalated_dissent', 'aborted_toctou', 'budget_exhausted', 'canceled'].includes(detail.state.status)
     return eventsToObservation(detail.entries, detail.state.spec, {
       runId,
@@ -720,97 +852,129 @@ export class OrgService {
     })
   }
 
-  async resolveDocket(runId: string, docketId: string, req: ResolveDocketRequest): Promise<OrgState> {
-    const row = this.readPersistedRunRow(runId)
-    if (!row) throw new Error(`Unknown organization run "${runId}".`)
+  private hydratePausedRun(runId: string, row: NonNullable<ReturnType<OrgService['readPersistedRunRow']>>, allowSimulatedFallback = false): ActiveRunHandle {
+    const persistedState = JSON.parse(row.state_json) as OrgState
+    const entries = this.getRunEvents(runId)
+    const { gateway, executionMode } = allowSimulatedFallback
+      ? { gateway: createDemoGateway('clean_verify'), executionMode: row.execution_mode }
+      : this.resolveGateway(
+          persistedState.spec,
+          row.execution_mode === 'simulated_demo',
+          row.demo_scenario ?? undefined,
+        )
 
-    let handle = this.activeRuns.get(runId)
-    if (!handle) {
-      // Crash-safe recovery: hydrate awaiting_docket run from persisted SQLite/JSONL ledger!
-      const persistedState = JSON.parse(row.state_json) as OrgState
-      if (persistedState.status !== 'awaiting_docket') {
-        throw new Error(`Run "${runId}" is not awaiting docket resolution (status: ${persistedState.status}).`)
-      }
-      const entries = this.getRunEvents(runId)
-      const { gateway, executionMode } = this.resolveGateway(
-        persistedState.spec,
-        row.execution_mode === 'simulated_demo',
-        row.demo_scenario ?? undefined,
-      )
-      const replayed = OrgRunner.replayPrefixToState({
-        newRunId: runId,
-        entries,
-        uptoSeq: entries.at(-1)?.seq ?? 0,
+    const replayed = OrgRunner.replayPrefixToState({
+      newRunId: runId,
+      sourceRunId: runId,
+      entries,
+      uptoSeq: entries.at(-1)?.seq ?? 0,
+      spec: persistedState.spec,
+      orgSpecHash: persistedState.orgSpecHash,
+      signingSecret: this.signingSecret,
+      crystals: this.listCrystals(persistedState.orgId),
+      precedents: this.listPrecedents(persistedState.orgId),
+      fallbackObjective: persistedState.objective,
+      fallbackArtifactRef: persistedState.artifactRef,
+      fallbackVersionPins: persistedState.versionPins,
+      fallbackStartedAt: persistedState.startedAt,
+    })
+
+    const meta: RunMeta = {
+      executionMode,
+      demoScenario: row.demo_scenario ?? undefined,
+      parentRunId: row.parent_run_id ?? undefined,
+      forkedFromSeq: row.forked_from_seq ?? undefined,
+    }
+    const runner = new OrgRunner(
+      {
+        runId,
         spec: persistedState.spec,
         orgSpecHash: persistedState.orgSpecHash,
+        objective: persistedState.objective,
+        artifactRef: persistedState.artifactRef,
+        versionPins: persistedState.versionPins,
         signingSecret: this.signingSecret,
-        crystals: this.listCrystals(persistedState.orgId),
-        precedents: this.listPrecedents(persistedState.orgId),
-      })
-      const meta = {
-        executionMode,
-        demoScenario: row.demo_scenario ?? undefined,
-        parentRunId: row.parent_run_id ?? undefined,
-        forkedFromSeq: row.forked_from_seq ?? undefined,
-      }
-      const runner = new OrgRunner(
-        {
-          runId,
-          spec: persistedState.spec,
-          orgSpecHash: persistedState.orgSpecHash,
-          objective: persistedState.objective,
-          artifactRef: persistedState.artifactRef,
-          versionPins: persistedState.versionPins,
-          signingSecret: this.signingSecret,
-          gateway,
-          ledger: this.makeLedger(runId),
-          crystals: replayed.state.crystals,
-          precedents: replayed.state.precedents,
-          onEvent: (_entry, state) => {
-            this.persistRunState(state, meta)
-            this.emitChange()
-          },
-          onPersistCrystals: (_oid, crystals) => {
-            this.upsertCrystals(crystals)
-            this.emitChange()
-          },
+        gateway,
+        ledger: this.makeLedger(runId),
+        crystals: replayed.state.crystals,
+        precedents: replayed.state.precedents,
+        onEvent: (_entry, state) => {
+          this.persistRunState(state, meta)
+          this.emitChange()
         },
-        { state: replayed.state, pendingCommands: replayed.pendingCommands },
-      )
-      handle = { runner, ...meta }
-      this.activeRuns.set(runId, handle)
-    }
+        onPersistCrystals: (_oid, crystals) => {
+          this.upsertCrystals(crystals)
+          this.emitChange()
+        },
+      },
+      { state: replayed.state, pendingCommands: replayed.pendingCommands },
+    )
+    const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
+    this.activeRuns.set(runId, handle)
+    return handle
+  }
 
-    const meta = {
-      executionMode: handle.executionMode,
-      demoScenario: handle.demoScenario,
-      parentRunId: handle.parentRunId,
-      forkedFromSeq: handle.forkedFromSeq,
+  async resolveDocket(runId: string, docketId: string, req: ResolveDocketRequest): Promise<OrgState> {
+    this.assertNotClosing()
+    if (this.busyRuns.has(runId)) {
+      throw new Error(`Run "${runId}" already has an adjudication or control mutation in progress.`)
     }
-    const nextState = await handle.runner.resolveDocket(docketId, req.ruling, req.rationale)
-    this.persistRunState(nextState, meta)
-    if (handle.runner.isTerminal()) {
-      handle.runner.ledger.close()
-      this.activeRuns.delete(runId)
+    const row = this.readPersistedRunRow(runId)
+    if (!row) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
+
+    this.busyRuns.add(runId)
+    try {
+      let handle = this.activeRuns.get(runId)
+      if (!handle) {
+        const persistedState = JSON.parse(row.state_json) as OrgState
+        if (persistedState.status !== 'awaiting_docket') {
+          throw new Error(`Run "${runId}" is not awaiting docket resolution (status: ${persistedState.status}).`)
+        }
+        handle = this.hydratePausedRun(runId, row)
+      }
+
+      const currentState = handle.runner.getState()
+      const targetDocket = currentState.dockets.find(d => d.id === docketId)
+      if (!targetDocket) {
+        throw new OrgNotFoundError(`Unknown docket "${docketId}" in run "${runId}".`)
+      }
+      if (targetDocket.status !== 'open') {
+        throw new Error(`Docket "${docketId}" is already resolved.`)
+      }
+
+      const nextState = await this.trackHandleWork(
+        handle,
+        handle.runner.resolveDocket(docketId, req.ruling, req.rationale),
+      )
+      this.persistRunState(nextState, handle.meta)
+      if (handle.runner.isTerminal()) {
+        handle.runner.ledger.close()
+        this.activeRuns.delete(runId)
+      }
+      this.emitChange()
+      return nextState
+    } finally {
+      this.busyRuns.delete(runId)
     }
-    this.emitChange()
-    return nextState
   }
 
   async cancelRun(runId: string, reason = 'Canceled by operator'): Promise<OrgState> {
-    const handle = this.activeRuns.get(runId)
+    this.assertNotClosing()
+    const row = this.readPersistedRunRow(runId)
+    if (!row) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
+
+    let handle = this.activeRuns.get(runId)
     if (!handle) {
-      const detail = this.getRunDetail(runId)
-      if (!detail) throw new Error(`Unknown organization run "${runId}".`)
-      throw new Error(`Run "${runId}" is not active (status: ${detail.state.status}).`)
+      const persistedState = JSON.parse(row.state_json) as OrgState
+      if (persistedState.status !== 'awaiting_docket') {
+        throw new Error(`Run "${runId}" is not active (status: ${persistedState.status}).`)
+      }
+      // Hydrate paused awaiting_docket run after restart so operator can cleanly cancel it!
+      handle = this.hydratePausedRun(runId, row, true)
     }
-    const nextState = await handle.runner.cancel(reason)
-    this.persistRunState(nextState, {
-      executionMode: handle.executionMode,
-      demoScenario: handle.demoScenario,
-      parentRunId: handle.parentRunId,
-      forkedFromSeq: handle.forkedFromSeq,
-    })
+
+    const nextState = await this.trackHandleWork(handle, handle.runner.cancel(reason))
+    this.persistRunState(nextState, handle.meta)
     handle.runner.ledger.close()
     this.activeRuns.delete(runId)
     this.emitChange()
@@ -818,9 +982,12 @@ export class OrgService {
   }
 
   injectChaos(runId: string, req: InjectChaosRequest): { ok: true; rule: ChaosFaultRule } {
+    this.assertNotClosing()
     const handle = this.activeRuns.get(runId)
     if (!handle) {
-      throw new Error(`Cannot inject chaos into inactive run "${runId}".`)
+      const row = this.readPersistedRunRow(runId)
+      if (!row) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
+      throw new Error(`Cannot inject chaos into inactive run "${runId}" (status: ${row.status}).`)
     }
     const rule: ChaosFaultRule = {
       id: req.id ?? 'chaos-' + randomUUID().slice(0, 8),
@@ -835,8 +1002,9 @@ export class OrgService {
   }
 
   async forkRun(sourceRunId: string, req: ForkOrgRunRequest): Promise<OrgRunSummary> {
+    this.assertNotClosing()
     const sourceRow = this.readPersistedRunRow(sourceRunId)
-    if (!sourceRow) throw new Error(`Unknown source run "${sourceRunId}".`)
+    if (!sourceRow) throw new OrgNotFoundError(`Unknown source run "${sourceRunId}".`)
     const sourceState = JSON.parse(sourceRow.state_json) as OrgState
     const sourceEntries = this.getRunEvents(sourceRunId)
     if (sourceEntries.length === 0) throw new Error(`Source run "${sourceRunId}" has no ledger events to fork.`)
@@ -844,17 +1012,24 @@ export class OrgService {
     if (req.uptoSeq > maxSeq) {
       throw new Error(`Cannot fork at seq ${req.uptoSeq}: source run only has ${maxSeq} events.`)
     }
+    const startEntry = sourceEntries.find(e => e.event.type === 'run_started')
+    if (startEntry && req.uptoSeq < startEntry.seq) {
+      throw new Error(`Cannot fork at seq ${req.uptoSeq} before run_started (seq ${startEntry.seq}).`)
+    }
 
+    if (req.modifiedSpec && req.modifiedSpec.id !== sourceState.orgId) {
+      throw new Error(`Fork modifiedSpec.id ("${req.modifiedSpec.id}") must match source organization "${sourceState.orgId}".`)
+    }
     const defined = req.modifiedSpec
       ? defineOrg(req.modifiedSpec)
       : { spec: sourceState.spec, orgSpecHash: sourceState.orgSpecHash }
 
     const useDemo = req.simulateDemo ?? (sourceRow.execution_mode === 'simulated_demo')
-    const demoScenario = req.demoScenario ?? sourceRow.demo_scenario ?? 'clean_verify'
+    const demoScenario = useDemo ? (req.demoScenario ?? sourceRow.demo_scenario ?? 'clean_verify') : undefined
     const { gateway, executionMode } = this.resolveGateway(defined.spec, useDemo, demoScenario)
 
     const newRunId = 'orgfork-' + randomUUID().slice(0, 12)
-    const meta = {
+    const meta: RunMeta = {
       executionMode,
       demoScenario,
       parentRunId: sourceRunId,
@@ -863,6 +1038,7 @@ export class OrgService {
 
     const runner = OrgRunner.fromFork({
       newRunId,
+      sourceRunId,
       sourceEntries,
       uptoSeq: req.uptoSeq,
       spec: defined.spec,
@@ -872,6 +1048,10 @@ export class OrgService {
       ledger: this.makeLedger(newRunId),
       crystals: this.listCrystals(defined.spec.id),
       precedents: this.listPrecedents(defined.spec.id),
+      fallbackObjective: sourceState.objective,
+      fallbackArtifactRef: sourceState.artifactRef,
+      fallbackVersionPins: sourceState.versionPins,
+      fallbackStartedAt: sourceState.startedAt,
       onEvent: (_entry, state) => {
         this.persistRunState(state, meta)
         this.emitChange()
@@ -882,20 +1062,23 @@ export class OrgService {
       },
     })
 
-    const handle: ActiveRunHandle = { runner, ...meta }
+    const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(newRunId, handle)
     this.persistRunState(runner.getState(), meta)
 
-    if (runner.getState().status === 'running') {
-      const work = runner.start().finally(() => {
-        this.persistRunState(runner.getState(), meta)
-        if (runner.isTerminal()) {
-          runner.ledger.close()
-          this.activeRuns.delete(newRunId)
-        }
-        this.emitChange()
-      })
-      handle.inFlight = work
+    const initialStatus = runner.getState().status
+    if (initialStatus === 'running' || initialStatus === 'queued') {
+      const work = this.trackHandleWork(
+        handle,
+        runner.start().finally(() => {
+          this.persistRunState(runner.getState(), meta)
+          if (runner.isTerminal()) {
+            runner.ledger.close()
+            this.activeRuns.delete(newRunId)
+          }
+          this.emitChange()
+        }),
+      )
       if (req.awaitSettled) await work
       else work.catch(() => undefined)
     } else if (runner.isTerminal()) {
@@ -910,16 +1093,21 @@ export class OrgService {
   snapshot(): OrgSnapshot {
     const orgs = this.listOrgs()
     const orgNames = new Map(orgs.map(o => [o.id, o.spec.name]))
-    const runs = this.listRuns()
-    const crystals = this.listCrystals()
-    const precedents = this.listPrecedents()
+    const rows = this.db
+      .prepare('SELECT state_json, execution_mode, parent_run_id, forked_from_seq FROM org_runs ORDER BY updated_at DESC LIMIT 100')
+      .all() as { state_json: string; execution_mode: 'live_provider' | 'simulated_demo'; parent_run_id: string | null; forked_from_seq: number | null }[]
 
+    const runs: OrgRunSummary[] = []
     const openDockets: OrgSnapshot['openDockets'] = []
-    for (const runSummary of runs) {
-      if (runSummary.openDockets === 0) continue
-      const row = this.readPersistedRunRow(runSummary.runId)
-      if (!row) continue
+    for (const row of rows) {
       const state = JSON.parse(row.state_json) as OrgState
+      runs.push(
+        this.toRunSummary(state, state.spec, {
+          executionMode: row.execution_mode,
+          parentRunId: row.parent_run_id ?? undefined,
+          forkedFromSeq: row.forked_from_seq ?? undefined,
+        }),
+      )
       for (const d of state.dockets) {
         if (d.status === 'open') {
           openDockets.push({
@@ -931,18 +1119,31 @@ export class OrgService {
       }
     }
 
-    return { orgs, runs, crystals, precedents, openDockets }
+    return {
+      orgs,
+      runs,
+      crystals: this.listCrystals(),
+      precedents: this.listPrecedents(),
+      openDockets,
+    }
   }
 
   async close(): Promise<void> {
+    if (this.closing) return
+    this.closing = true
+
     const shutdowns = [...this.activeRuns.values()].map(async handle => {
       try {
-        // Preserve awaiting_docket runs intact across daemon restarts so executives can adjudicate after reboot!
-        if (handle.runner.getState().status !== 'awaiting_docket' && !handle.runner.isTerminal()) {
+        const status = handle.runner.getState().status
+        if (status === 'awaiting_docket') {
+          // Preserve awaiting_docket runs intact across daemon restarts, but abort dangling shadow LLM calls
+          await handle.runner.abortShadow('Daemon shutting down')
+        } else if (!handle.runner.isTerminal()) {
           await handle.runner.cancel('Daemon shutting down')
         }
+        await Promise.allSettled([...handle.inFlight])
       } catch {
-        // Ignore shutdown cancellation errors
+        // Ignore shutdown errors
       } finally {
         handle.runner.ledger.close()
       }

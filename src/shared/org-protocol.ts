@@ -4,6 +4,7 @@ import {
   evidenceReceiptSchema,
   orgArchetypeSchema,
   orgSpecSchema,
+  RESERVED_ORG_IDS,
 } from '../kernel/types.js'
 import type { LedgerEntry } from '../kernel/ledger.js'
 import type {
@@ -17,8 +18,18 @@ import type {
 } from '../kernel/types.js'
 import type { ChaosFaultKind } from '../runtime/fault-injector.js'
 
-export const orgIdParamSchema = z.string().regex(/^[a-z][a-z0-9._-]{1,79}$/)
-export const runIdParamSchema = z.string().regex(/^[a-zA-Z0-9._-]{2,96}$/)
+export const orgIdParamSchema = z.string().regex(/^[a-z][a-z0-9._-]{1,79}$/).refine(
+  id => !RESERVED_ORG_IDS.has(id) && !id.includes('..'),
+  { message: 'Invalid or reserved organization ID.' },
+)
+export const runIdParamSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,95}$/).refine(
+  id => !id.includes('..'),
+  { message: 'Invalid run ID.' },
+)
+export const docketIdParamSchema = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,119}$/).refine(
+  id => !id.includes('..'),
+  { message: 'Invalid docket ID.' },
+)
 
 export const createOrgRequestSchema = z.union([
   z.strictObject({

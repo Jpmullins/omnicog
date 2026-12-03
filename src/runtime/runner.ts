@@ -263,6 +263,15 @@ export class OrgRunner {
     if (this.shadowPromise) await this.shadowPromise
   }
 
+  /**
+   * Aborts any background shadow baseline without canceling the primary institutional run
+   * (used during graceful daemon shutdown to preserve `awaiting_docket` runs intact).
+   */
+  async abortShadow(reason = 'Daemon shutting down'): Promise<void> {
+    this.shadowAbortController.abort(new Error(reason))
+    if (this.shadowPromise) await Promise.allSettled([this.shadowPromise])
+  }
+
   private async executeCommands(initialCommands: KernelCommand[]): Promise<void> {
     let queue = [...initialCommands]
 
@@ -476,10 +485,12 @@ export class OrgRunner {
   /**
    * Counterfactual Time-Travel Forking:
    * Replays ledger entries 1..uptoSeq into a fresh OrgState (optionally under a modified charter spec),
-   * reconstructing any unsettled dispatch_role commands for the active phase so execution can resume cleanly.
+   * rewriting reservationId & docketId prefixes from sourceRunId -> newRunId so budget reservations settle
+   * cleanly and post-docket forks replay accurately, and returning the full causal audit stream.
    */
   static replayPrefixToState(params: {
     newRunId: string
+    sourceRunId?: string
     entries: readonly LedgerEntry[]
     uptoSeq: number
     spec: OrgSpec
@@ -487,12 +498,52 @@ export class OrgRunner {
     signingSecret: string
     crystals?: KnowledgeCrystal[]
     precedents?: HumanPrecedent[]
-  }): { state: OrgState; pendingCommands: KernelCommand[]; replayedCount: number; replayedEvents: OrgEvent[] } {
+    fallbackObjective?: string
+    fallbackArtifactRef?: string
+    fallbackVersionPins?: Record<string, string>
+    fallbackStartedAt?: number
+  }): { state: OrgState; pendingCommands: KernelCommand[]; replayedCount: number; replayedEvents: OrgEvent[]; replayedAuditStream: OrgEvent[] } {
     const prefix = params.entries.filter(e => e.seq <= params.uptoSeq)
+    const sourceRunId = params.sourceRunId ?? prefix[0]?.runId
     const startEv = prefix.find(e => e.event.type === 'run_started')
-    const objective = startEv && startEv.event.type === 'run_started' ? startEv.event.objective : 'Counterfactual Fork'
-    const artifactRef = startEv && startEv.event.type === 'run_started' ? startEv.event.artifactRef : 'repo://fork'
-    const versionPins = startEv && startEv.event.type === 'run_started' ? startEv.event.versionPins : {}
+    const objective = startEv && startEv.event.type === 'run_started'
+      ? startEv.event.objective
+      : (params.fallbackObjective ?? 'Counterfactual Fork')
+    const artifactRef = startEv && startEv.event.type === 'run_started'
+      ? startEv.event.artifactRef
+      : (params.fallbackArtifactRef ?? 'repo://fork')
+    const versionPins = startEv && startEv.event.type === 'run_started'
+      ? startEv.event.versionPins
+      : (params.fallbackVersionPins ?? {})
+
+    const rewriteIdPrefix = (id: string | undefined, kind: 'res-' | 'docket-'): string | undefined => {
+      if (!id || !sourceRunId || sourceRunId === params.newRunId) return id
+      const oldPrefix = kind + sourceRunId + '-'
+      if (id.startsWith(oldPrefix)) return kind + params.newRunId + '-' + id.slice(oldPrefix.length)
+      return id
+    }
+
+    const rewriteEventForNewRun = (ev: OrgEvent): OrgEvent => {
+      if (!sourceRunId || sourceRunId === params.newRunId) return ev
+      if (ev.type === 'claim_submitted') {
+        return { ...ev, reservationId: rewriteIdPrefix(ev.reservationId, 'res-') }
+      }
+      if (ev.type === 'role_failed') {
+        return { ...ev, reservationId: rewriteIdPrefix(ev.reservationId, 'res-') }
+      }
+      if (ev.type === 'docket_resolved') {
+        return { ...ev, docketId: rewriteIdPrefix(ev.docketId, 'docket-') ?? ev.docketId }
+      }
+      return ev
+    }
+
+    // Avoid duplicating precedents that will be re-emitted by replayed docket_resolved events
+    const replayedDocketIds = new Set(
+      prefix
+        .filter((e): e is LedgerEntry & { event: Extract<OrgEvent, { type: 'docket_resolved' }> } => e.event.type === 'docket_resolved')
+        .map(e => e.event.docketId),
+    )
+    const filteredPrecedents = (params.precedents ?? []).filter(p => !replayedDocketIds.has(p.docketId))
 
     let state = createInitialOrgState({
       runId: params.newRunId,
@@ -503,19 +554,21 @@ export class OrgRunner {
       artifactRef,
       versionPins,
       crystals: params.crystals,
-      precedents: params.precedents,
-      startedAt: startEv?.at ?? Date.now(),
+      precedents: filteredPrecedents,
+      startedAt: startEv?.at ?? params.fallbackStartedAt ?? prefix[0]?.at ?? Date.now(),
     })
 
     let replayedCount = 0
     const replayedEvents: OrgEvent[] = []
+    const replayedAuditStream: OrgEvent[] = []
     for (const entry of prefix) {
       if (DERIVED_AUDIT_TYPES.has(entry.event.type)) continue
-      // Skip derived artifact_mutated if state already aborted via evidence_recorded TOCTOU check
       if (entry.event.type === 'artifact_mutated' && state.status === 'aborted_toctou') continue
-      const res = reduceOrg(state, entry.event, params.signingSecret)
+      const rewritten = rewriteEventForNewRun(entry.event)
+      const res = reduceOrg(state, rewritten, params.signingSecret)
       state = res.state
-      replayedEvents.push(entry.event)
+      replayedEvents.push(rewritten)
+      replayedAuditStream.push(rewritten, ...res.auditEvents)
       replayedCount += 1
     }
 
@@ -580,15 +633,17 @@ export class OrgRunner {
       }
     }
 
-    return { state, pendingCommands, replayedCount, replayedEvents }
+    return { state, pendingCommands, replayedCount, replayedEvents, replayedAuditStream }
   }
 
   /**
    * Hydrates an executable OrgRunner forked from ledger prefix `1..uptoSeq` so callers
    * can immediately call `runner.start()` or `runner.resolveDocket()` on the counterfactual branch.
+   * Persists both replayed root events AND derived audit events into the new run's ledger.
    */
   static fromFork(params: {
     newRunId?: string
+    sourceRunId?: string
     sourceEntries: readonly LedgerEntry[]
     uptoSeq: number
     spec: OrgSpec
@@ -599,12 +654,17 @@ export class OrgRunner {
     faultInjector?: ChaosFaultInjector
     crystals?: KnowledgeCrystal[]
     precedents?: HumanPrecedent[]
+    fallbackObjective?: string
+    fallbackArtifactRef?: string
+    fallbackVersionPins?: Record<string, string>
+    fallbackStartedAt?: number
     onEvent?: (entry: LedgerEntry, state: OrgState) => void
     onPersistCrystals?: (orgId: string, crystals: KnowledgeCrystal[]) => void | Promise<void>
   }): OrgRunner {
     const newRunId = params.newRunId ?? 'orgfork-' + randomUUID().slice(0, 12)
     const replayed = OrgRunner.replayPrefixToState({
       newRunId,
+      sourceRunId: params.sourceRunId,
       entries: params.sourceEntries,
       uptoSeq: params.uptoSeq,
       spec: params.spec,
@@ -612,9 +672,13 @@ export class OrgRunner {
       signingSecret: params.signingSecret,
       crystals: params.crystals,
       precedents: params.precedents,
+      fallbackObjective: params.fallbackObjective,
+      fallbackArtifactRef: params.fallbackArtifactRef,
+      fallbackVersionPins: params.fallbackVersionPins,
+      fallbackStartedAt: params.fallbackStartedAt,
     })
     const ledger = params.ledger ?? new HashChainedLedger()
-    for (const ev of replayed.replayedEvents) {
+    for (const ev of replayed.replayedAuditStream) {
       ledger.append(newRunId, ev)
     }
     return new OrgRunner(

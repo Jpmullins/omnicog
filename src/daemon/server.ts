@@ -23,6 +23,7 @@ import type { SwarmViewData } from '../shared/mcp-swarm.js'
 import {
   cancelOrgRunRequestSchema,
   createOrgRequestSchema,
+  docketIdParamSchema,
   forkOrgRunRequestSchema,
   injectChaosRequestSchema,
   invalidateCrystalsRequestSchema,
@@ -33,10 +34,10 @@ import {
   updateCharterRequestSchema,
 } from '../shared/org-protocol.js'
 import { McpShare } from './mcp-share.js'
-import { OrgService } from './org-service.js'
+import { OrgNotFoundError, OrgService } from './org-service.js'
 import type { Workspace } from '../shared/workspace.js'
 
-async function read(request: IncomingMessage): Promise<unknown> {
+async function read(request: IncomingMessage, allowEmpty = false): Promise<unknown> {
   const chunks: Buffer[] = []
   let size = 0
   for await (const chunk of request) {
@@ -44,7 +45,9 @@ async function read(request: IncomingMessage): Promise<unknown> {
     if (size > workflowLimits.bytes) throw new Error('Request too large.')
     chunks.push(chunk)
   }
-  return JSON.parse(Buffer.concat(chunks).toString())
+  const raw = Buffer.concat(chunks).toString().trim()
+  if (!raw && allowEmpty) return {}
+  return JSON.parse(raw)
 }
 
 export async function serve(directory: string, research?: ResearchReader, mcp?: SwarmMcpReader) {
@@ -66,7 +69,8 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
   const mcpShare = new McpShare(store, socketPath)
   const orgService = new OrgService(directory, {
     listProviders: () => store.snapshot().providers,
-    getProviderKey: id => engine.getProviderKey(id),
+    getProviderKey: id => engine.providerKey(id),
+    isProviderAvailable: provider => engine.providerAvailable(provider),
   })
   orgService.onChange = () => store.onChange?.()
   const server = createServer(async (request, response) => {
@@ -206,7 +210,7 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
           return result(200, detail)
         }
         if (action === 'cancel' && request.method === 'POST') {
-          const body = cancelOrgRunRequestSchema.parse(await read(request))
+          const body = cancelOrgRunRequestSchema.parse(await read(request, true))
           return result(200, await orgService.cancelRun(runId, body.reason))
         }
         if (action === 'certificate' && request.method === 'GET') {
@@ -226,12 +230,14 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
         if (action === 'fork' && request.method === 'POST') {
           return result(200, await orgService.forkRun(runId, forkOrgRunRequestSchema.parse(await read(request))))
         }
+        return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
       }
 
       const orgDocketRoute = pathname.match(/^\/orgs\/runs\/([^/]+)\/docket\/([^/]+)\/resolve$/)
-      if (orgDocketRoute && request.method === 'POST') {
+      if (orgDocketRoute) {
+        if (request.method !== 'POST') return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
         const runId = runIdParamSchema.parse(decodeURIComponent(orgDocketRoute[1]))
-        const docketId = z.string().min(1).max(120).parse(decodeURIComponent(orgDocketRoute[2]))
+        const docketId = docketIdParamSchema.parse(decodeURIComponent(orgDocketRoute[2]))
         const body = resolveDocketRequestSchema.parse(await read(request))
         return result(200, await orgService.resolveDocket(runId, docketId, body))
       }
@@ -262,10 +268,12 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
         if (sub === 'precedents' && request.method === 'GET') {
           return result(200, orgService.listPrecedents(orgId))
         }
+        return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
       }
 
       const orgCrystalInvalidateRoute = pathname.match(/^\/orgs\/([^/]+)\/crystals\/invalidate$/)
-      if (orgCrystalInvalidateRoute && request.method === 'POST') {
+      if (orgCrystalInvalidateRoute) {
+        if (request.method !== 'POST') return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
         const orgId = orgIdParamSchema.parse(decodeURIComponent(orgCrystalInvalidateRoute[1]))
         const body = invalidateCrystalsRequestSchema.parse(await read(request))
         return result(200, orgService.invalidateCrystals(orgId, body))
@@ -273,6 +281,9 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
 
       return result(404, { error: 'Unknown Omnicog endpoint.' })
     } catch (cause) {
+      if (cause instanceof OrgNotFoundError) {
+        return result(404, { error: cause.message })
+      }
       const error = cause instanceof z.ZodError ? cause.issues.map(issue => issue.message).join(' ')
         : cause instanceof Error ? cause.message : 'The operation failed.'
       return result(400, { error })

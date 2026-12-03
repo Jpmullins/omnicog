@@ -86,17 +86,23 @@ export function exportOtelGenAi(entries: readonly LedgerEntry[]): OtelGenAiRecor
 
 export class HashChainedLedger {
   private readonly db?: DatabaseSync
+  private readonly ownsDb: boolean
   private readonly jsonlPath?: string
   private readonly memoryEntries = new Map<string, LedgerEntry[]>()
+  private closed = false
 
-  constructor(options: { sqlitePath?: string; jsonlPath?: string } = {}) {
+  constructor(options: { sqlitePath?: string; db?: DatabaseSync; jsonlPath?: string } = {}) {
     this.jsonlPath = options.jsonlPath
     if (this.jsonlPath) {
       mkdirSync(dirname(this.jsonlPath), { recursive: true })
     }
-    if (options.sqlitePath) {
+    if (options.db) {
+      this.db = options.db
+      this.ownsDb = false
+    } else if (options.sqlitePath) {
       mkdirSync(dirname(options.sqlitePath), { recursive: true })
       this.db = new DatabaseSync(options.sqlitePath)
+      this.ownsDb = true
       this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS org_events (
@@ -110,6 +116,8 @@ export class HashChainedLedger {
         );
         CREATE INDEX IF NOT EXISTS idx_org_events_run ON org_events(run_id, seq);
       `)
+    } else {
+      this.ownsDb = false
     }
   }
 
@@ -187,6 +195,8 @@ export class HashChainedLedger {
   }
 
   close(): void {
-    this.db?.close()
+    if (this.closed) return
+    this.closed = true
+    if (this.ownsDb) this.db?.close()
   }
 }
