@@ -158,6 +158,10 @@ test('The reducer selects a budget-burn rule only when its settled phase meets t
     assert.throws(() => reduceOrg(undefined, { ...opening, reorganization: { ...plan,
       rules: [{ ...plan.rules[0], spec, compilation: { ...compilation, specHash: hashJson(spec) } }] } }), /retain the adjudication policy/)
   }
+  const changedViability = defineOrg({ ...target, viability: { phaseFailureLimit: 2 } })
+  assert.throws(() => reduceOrg(undefined, { ...opening, reorganization: { ...plan,
+    rules: [{ ...plan.rules[0], spec: changedViability, compilation: { ...compilation, specHash: hashJson(changedViability) } }],
+  } }), /retain the viability policy/)
 })
 
 test('Qualified reorganization works through the CLI and survives control-plane restart with a pinned registry', { timeout: 20_000 }, async t => {

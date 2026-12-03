@@ -39,7 +39,7 @@ const spec = defineOrg({
 test('The CLI records metered inference and independently verified CSV evidence in portable replay', { timeout: 15_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'omnicog-cie-cli-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; token?: string }[] = []
+  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; token?: string; guidance?: string }[] = []
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk)
@@ -47,7 +47,7 @@ test('The CLI records metered inference and independently verified CSV evidence 
     const draft = body.model === 'fixture-author'
     const prompt = JSON.parse(body.messages[1].content)
     requests.push({ model: body.model, claims: prompt.claims, roles: body.messages.map((message: { role: string }) => message.role),
-      outputCap: body.max_tokens, token: request.headers.authorization })
+      outputCap: body.max_tokens, token: request.headers.authorization, guidance: prompt.operatorGuidance })
     const content = draft ? { kind: 'claim', text: 'The two rows add to 42.', evidence: ['recomputed'] }
       : { kind: 'assessment', verdict: 'approve', text: 'Checked the independent computation.', evidence: ['recomputed'] }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -106,6 +106,40 @@ test('The CLI records metered inference and independently verified CSV evidence 
   const flawed = JSON.parse((await launch([...run.slice(0, -1), 'flawed'])).stdout)
   assert.equal(flawed.decision.verdict, 'rejected')
   assert.equal(flawed.decision.reason, 'counterexample')
+
+  settings.checks[0].expected = '42'
+  settings.spec = defineOrg({ ...spec, viability: { burn: { unit: 'inferenceCalls', basisPoints: 1250 } } })
+  await writeFile(config, JSON.stringify(settings))
+  const guardedRun = [...run.slice(0, -1), 'guarded']
+  let pausedHead = ''
+  await assert.rejects(launch(guardedRun), (error: { code: number; stdout: string }) => {
+    assert.equal(error.code, 130)
+    const result = JSON.parse(error.stdout)
+    pausedHead = result.head
+    assert.equal(result.status, 'paused')
+    assert.equal(result.spent.inferenceCalls, 1)
+    assert.deepEqual(result.viabilityPauses, [{ phase: 'draft', signals: [
+      { kind: 'budget-burn', unit: 'inferenceCalls', spent: 1, budget: 8, basisPoints: 1250 },
+    ] }])
+    return true
+  })
+  assert.equal(requests.at(-1)?.model, 'fixture-author')
+  const guidance = 'Check the two row values separately.'
+  const guidancePath = join(directory, 'guidance.json')
+  await writeFile(guidancePath, JSON.stringify({ head: pausedHead, phase: 'verify', operator: 'operator-cli', guidance }))
+  const steer = ['org', 'steer', '--ledger', database, '--run', 'guarded', '--input', guidancePath]
+  const guided = JSON.parse((await launch(steer)).stdout)
+  assert.equal(guided.head, guided.steeringHead)
+  assert.equal(JSON.parse((await launch(steer)).stdout).head, guided.head)
+  const guardedRecording = join(directory, 'guarded.swarm-recording.json')
+  const guarded = JSON.parse((await launch([...guardedRun, '--resume', '--recording', guardedRecording])).stdout)
+  assert.equal(guarded.decision.verdict, 'approved')
+  assert.equal(guarded.spent.inferenceCalls, 3)
+  assert.deepEqual(requests.slice(-3).map(request => request.guidance), [undefined, guidance, guidance])
+  const guardedObservation = readSwarmRecording(await readFile(guardedRecording, 'utf8')).observation
+  const warning = guardedObservation.institution?.viabilityPauses?.[0]
+  assert.equal(warning?.phase, 'draft')
+  assert.deepEqual(observationAt(guardedObservation, warning!.at - 1).institution?.viabilityPauses, [])
 })
 
 const requestLimit = { ...zeroUsage, inferenceCalls: 1, inputTokens: 100, outputTokens: 100, costMicros: 10 }

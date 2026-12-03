@@ -4,7 +4,7 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { submissionSchema } from '../kernel/events.js'
 import type { CompilationReceipt, EvidenceReceipt, InferenceReceipt, MemoryFact, OrgEvent, ReorganizationPlan } from '../kernel/events.js'
 import type { JournalSnapshot } from '../kernel/journal.js'
-import { canReserve, peerView } from '../kernel/reducer.js'
+import { canReserve, nextViabilityPause, peerView } from '../kernel/reducer.js'
 import { nextReorganization } from '../kernel/reorganization.js'
 import { digest, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { ArtifactPin, OrgRole, OrgSpec, Usage } from '../kernel/spec.js'
@@ -150,6 +150,11 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
 
     while (get().state.status === 'running' && !signal.aborted) {
       const state = get().state
+      const pause = nextViabilityPause(state)
+      if (pause) {
+        commit({ type: 'viability.paused', ...pause })
+        break
+      }
       const phase = state.spec.phases[state.phase]
       const finished = new Set(state.outcomes.filter(outcome => outcome.phase === state.phase).map(outcome => outcome.role))
       const ready = phase.participants.filter(id => !finished.has(id))
@@ -168,7 +173,10 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
           digest.parse(call.requestHash)
           if (limit.inferenceCalls !== 1 || limit.toolCalls !== 0) throw new Error('The model route must reserve exactly one inference call.')
           if (!canReserve(get().state, limit)) {
-            if (active.length === 0) commit({ type: 'role.failed', role: id, reason: 'The model call exceeds the remaining budget.' })
+            if (active.length === 0) {
+              commit({ type: 'role.failed', role: id, reason: 'The model call exceeds the remaining budget.' })
+              if (nextViabilityPause(get().state)) break
+            }
             continue
           }
           const request = randomUUID()

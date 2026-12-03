@@ -9,6 +9,7 @@ type RoleOutcome = { phase: number; role: string; outcome: Outcome }
 type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt; checked?: true }
 type Reservation = { role: string; limit: Usage; settled: boolean }
 type Steering = Omit<Extract<OrgEvent, { type: 'run.steered' }>, 'type'> & { phaseIndex: number; binding: string }
+type ViabilityPause = Omit<Extract<OrgEvent, { type: 'viability.paused' }>, 'type'>
 export type Decision = {
   verdict: 'approved' | 'rejected' | 'inconclusive'
   reason: DecisionReason
@@ -30,6 +31,7 @@ export type OrgState = {
   reorganizationHistory: readonly { rule: string; phase: string; from: string; specHash: string }[]
   memory?: readonly MemoryFact[]
   steering?: readonly Steering[]
+  viabilityPauses?: readonly ViabilityPause[]
   forkedFrom?: ForkOrigin
   forkMode?: 'reconfigure-at-cutoff'
   phase: number
@@ -67,7 +69,7 @@ const sameUsage = (left: Usage, right: Usage) => usageKeys.every(key => left[key
 
 export function canReserve(state: OrgState, limit: Usage): boolean {
   return state.status === 'running' && state.reservations.size < reservationLimit
-    && fits(sum(state.spent, sum(state.reserved, limit)), state.spec.budget)
+    && fits(sum(state.spent, sum(state.reserved, limit)), state.spec.budget) && !nextViabilityPause(state)
 }
 
 function currentRole(state: OrgState, id: string) {
@@ -87,6 +89,32 @@ function requireOpenRole(state: OrgState, id: string) {
 
 function hasReservation(state: OrgState, role?: string) {
   return [...state.reservations.values()].some(reservation => !reservation.settled && (role === undefined || reservation.role === role))
+}
+
+export function nextViabilityPause(state: OrgState): ViabilityPause | undefined {
+  const policy = state.spec.viability
+  if (!policy || state.status !== 'running' || hasReservation(state)) return undefined
+  const phase = state.spec.phases[state.phase].id
+  const earlier = state.viabilityPauses ?? []
+  const seen = (kind: ViabilityPause['signals'][number]['kind']) => earlier.some(item =>
+    (kind === 'budget-burn' || item.phase === phase) && item.signals.some(signal => signal.kind === kind))
+  const signals: ViabilityPause['signals'] = []
+  const outcomes = state.outcomes.filter(outcome => outcome.phase === state.phase).map(outcome => outcome.outcome)
+  if (policy.phaseFailureLimit && !seen('phase-failures')) {
+    const count = outcomes.filter(outcome => outcome.kind === 'failure').length
+    if (count >= policy.phaseFailureLimit) signals.push({ kind: 'phase-failures', count, limit: policy.phaseFailureLimit })
+  }
+  if (policy.phaseDissentLimit && !seen('phase-dissent')) {
+    const count = outcomes.filter(outcome => outcome.kind === 'assessment' && outcome.verdict === 'reject').length
+    if (count >= policy.phaseDissentLimit) signals.push({ kind: 'phase-dissent', count, limit: policy.phaseDissentLimit })
+  }
+  if (policy.burn && !seen('budget-burn')) {
+    const { unit, basisPoints } = policy.burn
+    const spent = state.spent[unit]
+    const budget = state.spec.budget[unit]
+    if (spent * 10_000 >= budget * basisPoints) signals.push({ kind: 'budget-burn', unit, spent, budget, basisPoints })
+  }
+  if (signals.length) return { phase, signals }
 }
 
 function evidenceVisible(state: OrgState, evidence: RecordedEvidence, role: string) {
@@ -267,10 +295,17 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     return { ...state, status: 'canceled', reason: event.reason }
   }
   if (state.status !== 'running') throw new Error('The run is not accepting participant work.')
+  if ((event.type === 'role.submitted' || event.type === 'role.failed' || event.type === 'budget.reserved' || event.type === 'phase.closed')
+    && nextViabilityPause(state)) throw new Error('Record the required viability pause before continuing the phase.')
 
   switch (event.type) {
     case 'run.paused':
       return { ...state, status: 'paused', reason: event.reason }
+    case 'viability.paused': {
+      const { type: _, ...pause } = event
+      if (hashJson(pause) !== hashJson(nextViabilityPause(state) ?? null)) throw new Error('The viability pause differs from the settled run signals.')
+      return { ...state, status: 'paused', reason: 'An institutional viability limit was reached.', viabilityPauses: [...(state.viabilityPauses ?? []), pause] }
+    }
     case 'input.checked':
     case 'evidence.recorded': {
       const role = event.type === 'evidence.recorded' ? event.role : undefined
@@ -323,6 +358,7 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
         throw new Error('Configure the counterfactual only at a settled fork boundary.')
       }
       verifyFutureSpecification(state.spec, event.spec, state.phase)
+      if (!fits(state.spent, event.spec.budget)) throw new Error('The fork budget must cover inherited spend.')
       const specHash = hashJson(event.spec)
       return { ...state, spec: event.spec, specHash, configurationSpecHash: specHash, reorganization: undefined }
     }

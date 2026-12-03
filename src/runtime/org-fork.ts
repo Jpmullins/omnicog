@@ -3,7 +3,7 @@ import { forkOriginSchema } from '../kernel/events.js'
 import { makeRecord, replayJournal } from '../kernel/journal.js'
 import type { JournalRecord } from '../kernel/journal.js'
 import { verifyFutureSpecification } from '../kernel/reorganization.js'
-import { digest, identifier, orgSpecSchema } from '../kernel/spec.js'
+import { digest, identifier, orgSpecSchema, usageKeys } from '../kernel/spec.js'
 import type { OrgSpec } from '../kernel/spec.js'
 
 export function createOrganizationFork(parent: readonly JournalRecord[], options: {
@@ -23,9 +23,10 @@ export function createOrganizationFork(parent: readonly JournalRecord[], options
   if (child === cutoff.run) throw new Error('Choose a different child run ID.')
   const spec = orgSpecSchema.parse(options.spec)
   verifyFutureSpecification(state.spec, spec, state.phase)
+  if (usageKeys.some(unit => state.spent[unit] > spec.budget[unit])) throw new Error('The fork budget must cover inherited spend.')
   const first = prefix[0].event
   const hasChangingHistory = first.type === 'run.opened' && Boolean(first.reorganization || first.forkMode
-    || prefix.some(record => record.event.type === 'run.steered'))
+    || prefix.some(record => record.event.type === 'run.steered' || record.event.type === 'viability.paused'))
   const forkedFrom = forkOriginSchema.parse({ run: cutoff.run, head: cutoff.hash, sequence: cutoff.sequence, rationale: options.rationale })
   let previous: string | null = null
   const records = prefix.map(record => {

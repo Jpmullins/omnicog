@@ -174,6 +174,8 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   const changed = structuredClone(captured.spec)
   changed.phases[1].visibility = 'anonymized-claims'
   assert.equal(peerView(fork(changed, 'changed-review'), 'reviewer').operatorGuidance, undefined)
+  changed.budget.inferenceCalls = 1
+  assert.throws(() => fork(changed, 'insufficient-budget'), /cover inherited spend/)
 
   const nextBlocked = new Promise<void>(resolve => { onBlocked = resolve })
   const cancel = await (await submit(plan, 'cancel-run')).json()

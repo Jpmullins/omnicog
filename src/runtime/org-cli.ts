@@ -429,6 +429,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
     console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket,
       forkedFrom: state.forkedFrom, compilation: state.compilation, spent: state.spent,
+      ...(state.viabilityPauses && { viabilityPauses: state.viabilityPauses }),
       ...((reorganization || state.reorganizationHistory.length > 0) && { reorganizations: state.reorganizationHistory }) }))
     if (state.status === 'paused') process.exitCode = 130
     if (state.status === 'budget-breached') process.exitCode = 2

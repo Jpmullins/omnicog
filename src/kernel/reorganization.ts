@@ -53,6 +53,9 @@ export function validateReorganizationPlan(initial: OrgSpec, plan: Reorganizatio
     if (hashJson(source.adjudication) !== hashJson(rule.spec.adjudication) || usageKeys.some(unit => rule.spec.budget[unit] > source.budget[unit])) {
       throw new Error('A reorganization must retain the adjudication policy and stay within the source budget.')
     }
+    if (hashJson(source.viability ?? null) !== hashJson(rule.spec.viability ?? null)) {
+      throw new Error('A reorganization must retain the viability policy.')
+    }
     return { rule, index }
   })
   // Phase numbers strictly increase even when the active charter changes. Check reachability in that order.

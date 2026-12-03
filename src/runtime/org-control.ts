@@ -141,6 +141,7 @@ export async function startOrganizationControl(options: {
     return { id: job.id, status: job.status, pendingAction: job.intent ?? undefined, error: job.last_error ?? undefined,
       head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent,
       phase: snapshot?.state.spec.phases[snapshot.state.phase].id,
+      ...(snapshot?.state.viabilityPauses && { viabilityPauses: snapshot.state.viabilityPauses }),
       futurePhases: job.status === 'paused' && snapshot ? snapshot.state.spec.phases.flatMap((phase, index) =>
         index > snapshot.state.phase && !snapshot.state.steering?.some(entry => entry.phaseIndex === index) ? [phase.id] : []) : undefined,
       ...(snapshot?.state.reorganization && { specHash: snapshot.state.specHash, reorganizations: snapshot.state.reorganizationHistory }) }

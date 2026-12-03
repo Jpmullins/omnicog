@@ -154,6 +154,11 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
         post(record, coordinator, 'Recorded operator guidance for phase ' + phase + '.')
         break
       }
+      case 'viability.paused':
+        governance.viabilityPauses ??= []
+        governance.viabilityPauses.push({ sequence: record.sequence, at: record.at, phase: event.phase, signals: event.signals })
+        post(record, coordinator, 'Paused at an institutional viability limit in ' + event.phase + '.')
+        break
       case 'run.paused':
       case 'run.canceled':
         if (event.type === 'run.canceled' && governance.docket && !governance.docket.resolution) governance.docket.canceledAt = record.at

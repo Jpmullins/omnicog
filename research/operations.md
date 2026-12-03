@@ -39,6 +39,12 @@ Pause an active run and wait for the paused journal to settle. Read `head` and `
 
 The kernel binds one guidance entry to each future phase slot and the charter's phase settings and participating role definitions. That phase's participants receive the same guidance text in their structured input. A reorganization or fork that changes the binding causes the runtime to skip the entry. The head-pinned journal and Observatory preserve the original guidance and operator label. The original objective, evidence requirements, and quorum still govern the decision.
 
+## Automatic viability pauses
+
+Set `spec.viability.phaseFailureLimit` to pause after that many failed assignments in one phase. Set `phaseDissentLimit` to pause after that many rejection reports in one phase. An optional `burn` rule takes a budget `unit` and a threshold in `basisPoints`. For example, a threshold of `7500` pauses at 75% of the selected budget. These limits are optional and pinned with the charter. A reorganization retains the policy.
+
+The runtime waits for admitted assignments to settle before it checks the limits and journals the measured signals together. The kernel requires the pause before further assignments or phase closure. The control service returns the signals in `viabilityPauses`. The CLI exits with status 130 and includes the signals in its output. Review them in the run journal or Observatory, then use the ordinary resume operation. A failure or dissent limit pauses once per phase. A burn limit pauses once per run. The original hard budget still governs reservations after resume.
+
 ## Counterfactual runs
 
 Choose the digest of a completed phase before final adjudication. Run `org fork --parent parent.jsonl --head <digest> --run <child-id> --input child.json --artifact <original-file> --ledger runs.sqlite --reason <rationale>`. Keep the organization, completed roles and phases, objective, artifact, and shared evidence fixed. Change prospective roles or phases in the child configuration. The child inherits the recorded outcomes, verified memory, and resource use at the selected phase boundary.

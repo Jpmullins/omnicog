@@ -46,6 +46,14 @@ const phaseSchema = z.strictObject({
 })
 export type OrgPhase = z.infer<typeof phaseSchema>
 
+const phaseThreshold = z.number().int().min(1).max(1024)
+export const viabilityPolicySchema = z.strictObject({
+  phaseFailureLimit: phaseThreshold.optional(),
+  phaseDissentLimit: phaseThreshold.optional(),
+  burn: z.strictObject({ unit: z.enum(usageKeys), basisPoints: z.number().int().min(1).max(10_000) }).optional(),
+}).refine(policy => policy.phaseFailureLimit !== undefined || policy.phaseDissentLimit !== undefined || policy.burn !== undefined,
+  'Configure at least one viability limit.')
+
 export const orgSpecSchema = z.strictObject({
   version: z.literal(1),
   id: identifier,
@@ -53,6 +61,7 @@ export const orgSpecSchema = z.strictObject({
   roles: z.array(roleSchema).min(2).max(1024),
   phases: z.array(phaseSchema).min(2).max(32),
   budget: usageSchema,
+  viability: viabilityPolicySchema.optional(),
   adjudication: z.strictObject({
     minimumApprovals: z.number().int().min(1).max(1024),
     minimumFamilies: z.number().int().min(1).max(1024),
@@ -66,6 +75,9 @@ export const orgSpecSchema = z.strictObject({
   if (new Set(spec.phases.map(phase => phase.id)).size !== spec.phases.length) addIssue(['phases'], 'Phase IDs must be unique.')
   const signers = new Set<string>()
   const scheduled = new Set<string>()
+  if (spec.viability?.burn && !spec.budget[spec.viability.burn.unit]) {
+    addIssue(['viability', 'burn'], 'A burn limit requires a positive budget in the selected unit.')
+  }
   for (const [index, phase] of spec.phases.entries()) {
     if (index === 0 ? phase.kind !== 'draft' || phase.visibility !== 'self-only' : phase.kind === 'draft') {
       addIssue(['phases', index], 'The first phase must be a blind draft phase. Later phases must review or falsify.')

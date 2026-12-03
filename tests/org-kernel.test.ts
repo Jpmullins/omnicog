@@ -7,7 +7,7 @@ import test from 'node:test'
 import { hashJson } from '../src/kernel/canonical.js'
 import type { EvidenceReceipt, OrgEvent } from '../src/kernel/events.js'
 import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
-import { peerView, reduceOrg } from '../src/kernel/reducer.js'
+import { canReserve, nextViabilityPause, peerView, reduceOrg } from '../src/kernel/reducer.js'
 import type { OrgState } from '../src/kernel/reducer.js'
 import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
@@ -130,6 +130,38 @@ test('A failed assignment completes its role and leaves the remaining reviewers 
   const finished = reduceOrg(reduceOrg(reviewed, assess('counter', 'abstain')), close('verify'))
   assert.equal(finished.decision?.reason, 'insufficient-quorum')
   assert.equal(finished.decision?.approvals, 1)
+})
+
+test('Viability rules use settled results and pause once per signal without weakening adjudication', () => {
+  const guarded = defineOrg({ ...spec, viability: { phaseFailureLimit: 1, phaseDissentLimit: 1, burn: { unit: 'inferenceCalls', basisPoints: 6000 } } })
+  const limit = { ...zeroUsage, inferenceCalls: 1 }
+  const first = reduceOrg(undefined, { ...opened, spec: guarded })
+  const draft = [claim('author-a'), claim('author-b'), close('draft')].reduce<OrgState>(reduceOrg, first)
+  const two = reduceOrg(reduceOrg(draft, { type: 'budget.reserved', id: 'a', role: 'review-a', limit }),
+    { type: 'budget.reserved', id: 'b', role: 'review-b', limit })
+  const response = { usage: limit, accounting: 'measured', type: 'inference.completed' } as const
+  const receipt = (role: 'a' | 'b') => ({ provider: role, model: 'fixture-' + role, durationMs: 50, requestHash: '1'.repeat(64) })
+  const failure = reduceOrg(two, { ...response, id: 'a', receipt: receipt('a'), result: { kind: 'failure', reason: 'Invalid response.' } })
+  assert.equal(nextViabilityPause(failure), undefined)
+  const settled = reduceOrg(failure, { ...response, id: 'b', receipt: receipt('b'), result: {
+    kind: 'report', submission: { kind: 'assessment', verdict: 'reject', text: 'Unresolved concern.', evidence: [] },
+  } })
+  const pause = nextViabilityPause(settled)!
+  assert.deepEqual(pause, { phase: 'review', signals: [
+    { kind: 'phase-failures', count: 1, limit: 1 }, { kind: 'phase-dissent', count: 1, limit: 1 },
+  ] })
+  assert.equal(canReserve(settled, limit), false)
+  assert.throws(() => reduceOrg(settled, close('review')), /required viability pause/)
+  assert.throws(() => reduceOrg(settled, { type: 'viability.paused', ...pause, signals: pause.signals.slice(0, 1) }), /differs/)
+  const paused = reduceOrg(settled, { type: 'viability.paused', ...pause })
+  assert.equal(paused.status, 'paused')
+  assert.deepEqual(paused.reserved, zeroUsage)
+  const resumed = reduceOrg(paused, { type: 'run.resumed' })
+  assert.equal(nextViabilityPause(resumed), undefined)
+  assert.deepEqual(resumed.outcomes, settled.outcomes)
+  const last = reduceOrg(resumed, close('review'))
+  assert.equal(nextViabilityPause(last), undefined)
+  assert.equal(reduceOrg(reduceOrg(last, assess('counter', 'abstain')), close('verify')).decision?.verdict, 'inconclusive')
 })
 
 test('Budget reservations bind completed and concurrent work and preserve measured overage', () => {

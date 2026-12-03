@@ -60,6 +60,14 @@ export const docketRulingSchema = z.enum(['uphold', 'inconclusive', 'dismiss-cou
 export const operatorGuidanceSchema = z.strictObject({
   phase: identifier, operator: identifier, guidance: z.string().trim().min(1).max(1_024),
 })
+const viabilityCount = z.number().int().min(1).max(1024)
+const viabilityUsage = z.number().int().min(1).max(100_000_000_000)
+export const viabilitySignalsSchema = z.array(z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('phase-failures'), count: viabilityCount, limit: viabilityCount }),
+  z.strictObject({ kind: z.literal('phase-dissent'), count: viabilityCount, limit: viabilityCount }),
+  z.strictObject({ kind: z.literal('budget-burn'), unit: z.enum(usageKeys), spent: viabilityUsage, budget: viabilityUsage,
+    basisPoints: z.number().int().min(1).max(10_000) }),
+])).min(1).max(3)
 export const decisionReasonSchema = z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum', 'human-adjudication'])
 export type DecisionReason = z.infer<typeof decisionReasonSchema>
 export const forkOriginSchema = z.strictObject({
@@ -106,6 +114,7 @@ export const orgEventSchema = z.discriminatedUnion('type', [
     accounting: z.enum(['measured', 'conservative', 'unstarted']), receipt: inferenceReceiptSchema, result: inferenceResult }),
   z.strictObject({ type: z.literal('run.paused'), reason: summary }),
   operatorGuidanceSchema.extend({ type: z.literal('run.steered') }),
+  z.strictObject({ type: z.literal('viability.paused'), phase: identifier, signals: viabilitySignalsSchema }),
   z.strictObject({ type: z.literal('run.resumed') }),
   z.strictObject({ type: z.literal('run.canceled'), reason: summary }),
   z.strictObject({ type: z.literal('docket.resolved'), docket: digest, operator: identifier,

@@ -8,6 +8,8 @@ import type { ReplayPosition } from './ReplayTransport.js'
 const number = new Intl.NumberFormat()
 const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })
 const visibility = { 'self-only': 'Isolated', 'anonymized-claims': 'Anonymized prior claims', 'evidence-only': 'Evidence only' }
+const budgetUnits = { inputTokens: 'input tokens', outputTokens: 'output tokens', costMicros: 'millionths of a dollar',
+  inferenceCalls: 'inference calls', toolCalls: 'tool calls' }
 const decisionReason = {
   quorum: 'Approval quorum reached',
   counterexample: 'Counterexample verified',
@@ -64,6 +66,12 @@ export function Institution({ history, displayed, position }: { history: Observa
           {steering?.map(entry => <details key={entry.sequence} className="institution-receipt">
             <summary><strong>Guidance for {entry.phase}</strong><small>{entry.operator}</small></summary>
             <p>{entry.guidance}</p>
+          </details>)}
+          {institution.viabilityPauses?.map(entry => <details key={entry.sequence} className="institution-receipt">
+            <summary><strong>Viability pause</strong><small>{entry.phase}</small></summary>
+            <ul>{entry.signals.map(signal => <li key={signal.kind}>{signal.kind === 'budget-burn'
+              ? `${number.format(signal.spent)} of ${number.format(signal.budget)} ${budgetUnits[signal.unit]} used at a ${number.format(signal.basisPoints / 100)}% threshold.`
+              : `${signal.count} ${signal.kind === 'phase-failures' ? 'failed assignments' : 'rejections'} at a threshold of ${signal.limit}.`}</li>)}</ul>
           </details>)}
           <details className="institution-digests"><summary>Artifact and journal pins</summary>
             <dl><dt>{artifact.ref}</dt><dd><code>{artifact.sha256}</code></dd>
