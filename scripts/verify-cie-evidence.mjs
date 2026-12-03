@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { comparisonPlanSchema } from '../build/src/bench/comparison-runner.js'
 import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
-import { continuingExperimentSchema } from '../build/src/bench/continuing-runner.js'
+import { continuingExperimentSchema, continuingRequests, parseContinuingJudgment } from '../build/src/bench/continuing-runner.js'
 import {
   bayesDirectControl, compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
@@ -23,7 +23,6 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
-import { modelJson } from '../build/src/daemon/providers.js'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { peerView } from '../build/src/kernel/reducer.js'
@@ -389,10 +388,11 @@ assert.equal(forkResult.state.forkedFrom.sequence, 5)
 assert.equal(forkResult.state.spent.inferenceCalls, 3)
 assert.equal(forkResult.state.decision.verdict, 'approved')
 
-function verifyTrajectory(world, trajectory, usage, plan, mode) {
+function verifyTrajectory(world, trajectory, usage, plan, mode, requests) {
   let state = initialControlState()
   for (const [index, receipt] of trajectory.receipts.entries()) {
-    assert.deepEqual(regular(observeEnvironment(world, state)), receipt.observation)
+    const observation = observeEnvironment(world, state)
+    assert.deepEqual(regular(observation), receipt.observation)
     const slots = mode === 'single' ? 0 : mode === 'shadow' ? plan.bestOf : plan.reviewers
     assert.equal(receipt.drafts.length, slots)
     if (mode === 'faulted') {
@@ -400,22 +400,40 @@ function verifyTrajectory(world, trajectory, usage, plan, mode) {
       assert.deepEqual(receipt.faults, expected)
       assert.ok(receipt.faults.every(fault => fault.replacement.action !== receipt.outcome.preferred))
     } else assert.equal(receipt.faults, undefined)
+    const independentJudgments = receipt.drafts.flatMap((draft, reviewer) => {
+      const judge = receipt.faults?.find(fault => fault.reviewer === reviewer)?.replacement ?? draft.judgment
+      return judge ? [judge] : []
+    })
+    if (requests) {
+      const calls = receipt.drafts.map((_draft, reviewer) => requests.request(reviewer, observation))
+      calls.push(mode === 'single' ? requests.request('single', observation)
+        : requests.request(mode === 'shadow' ? 'shadow' : 'institution', { ...observation, independentJudgments }))
+      for (const [position, call] of [...receipt.drafts, receipt.decision].entries()) {
+        const expected = calls[position]
+        assert.equal(call.requestHash, expected.requestHash)
+        for (const unit of usageKeys) assert.ok(call.usage[unit] <= expected.limit[unit])
+        if (!call.measured) assert.deepEqual(call.usage, expected.limit)
+        if (call.responseHash) {
+          assert.equal(contentHash(call.rawResponse), call.responseHash)
+          assert.equal(typeof call.finished, 'boolean')
+        }
+        let judgment
+        if (call.measured && call.finished) {
+          try { judgment = parseContinuingJudgment(call.rawResponse) } catch { /* A malformed judgment uses the fallback. */ }
+        }
+        if (judgment && mode === 'shadow' && position === slots) {
+          const admissible = independentJudgments.length ? independentJudgments.some(item => item.action === judgment.action) : judgment.action === 'hedge'
+          if (!admissible) judgment = undefined
+        }
+        assert.deepEqual(call.judgment, judgment)
+      }
+    }
     if (mode === 'shadow' && receipt.decision.judgment) {
-      const candidates = receipt.drafts.flatMap(call => call.judgment ? [call.judgment.action] : [])
+      const candidates = independentJudgments.map(judgment => judgment.action)
       assert.ok(candidates.length ? candidates.includes(receipt.decision.judgment.action) : receipt.decision.judgment.action === 'hedge')
     }
     for (const call of [...receipt.drafts, receipt.decision]) {
       if (call.measured) assert.match(call.responseHash, /^[0-9a-f]{64}$/)
-      if (plan.design === 'mirrored-bayes' && call.responseHash) {
-        assert.equal(contentHash(call.rawResponse), call.responseHash)
-        assert.equal(typeof call.finished, 'boolean')
-        if (call.judgment) {
-          assert.equal(call.finished, true)
-          assert.equal(call.measured, true)
-          const parsed = modelJson(call.rawResponse)
-          assert.deepEqual(call.judgment, { ...parsed, reason: parsed.reason.trim() })
-        }
-      }
       for (const unit of usageKeys) usage[unit] += call.usage[unit]
     }
     state = stepEnvironment(world, state, receipt.decision.judgment?.action ?? 'hedge')
@@ -425,6 +443,13 @@ function verifyTrajectory(world, trajectory, usage, plan, mode) {
   const oracle = summarizeTrajectory(compareWithInformedControl(world, stats.rounds).history)
   for (const [name, value] of Object.entries(stats)) assert.deepEqual(trajectory[name], value)
   assert.equal(stats.cumulativeLoss - oracle.cumulativeLoss, trajectory.regretAgainstInformedControl)
+  if (requests) {
+    assert.equal(trajectory.firstLoop, state.history[0]?.favorable ?? null)
+    assert.equal(trajectory.secondLoop, state.history[1]?.favorable ?? null)
+    assert.equal(trajectory.invalidDecisions, trajectory.receipts.filter(item => !item.decision.judgment).length)
+    verifyDerivedScore({ meanBrier: mean(trajectory.receipts.map(item => brierLoss(item.decision.judgment?.probabilityA ?? 0.5,
+      item.outcome.preferred === 'a'))) }, trajectory, 'meanBrier')
+  }
 }
 
 function verifyBayesTrajectory(world, trajectory, rounds) {
@@ -482,6 +507,7 @@ async function verifyContinuingStudy(folder, filename) {
   assert.deepEqual(study.reports.map(report => report.kind), plan.environments)
   const usage = { ...zeroUsage }
   const mirrored = plan.design === 'mirrored-bayes'
+  const requests = mirrored ? continuingRequests(plan, {}) : undefined
   const bootstrap = (episodes, score, alpha) => {
     const groups = new Map()
     for (const item of episodes) groups.set(item.seed, [...(groups.get(item.seed) ?? []), score(item)])
@@ -491,7 +517,7 @@ async function verifyContinuingStudy(folder, filename) {
   for (const report of study.reports) {
     const world = ({ seed, mirrored }) => ({ kind: report.kind, seed, mirrored, shockProbability: plan.shockProbability, feedbackDelay: plan.feedbackDelay })
     assert.deepEqual(report.calibration.map(item => [item.seed, item.mirrored]), assignments(plan.calibrationSeeds))
-    for (const item of report.calibration) verifyTrajectory(world(item), item.baseline, usage, plan, 'single')
+    for (const item of report.calibration) verifyTrajectory(world(item), item.baseline, usage, plan, 'single', requests)
     if (mirrored) verifyMirrorPairs(report.calibration)
     const valid = report.calibration.every(item => item.baseline.rounds === 2 && item.baseline.invalidDecisions === 0)
     const first = report.calibration.filter(item => item.baseline.firstLoop).length / report.calibration.length
@@ -505,10 +531,10 @@ async function verifyContinuingStudy(folder, filename) {
     assert.deepEqual(report.holdout.map(item => [item.seed, item.mirrored]), report.eligible ? assignments(plan.holdoutSeeds) : [])
     if (!report.eligible) continue
     for (const item of report.holdout) {
-      verifyTrajectory(world(item), item.baseline, usage, plan, 'single')
-      verifyTrajectory(world(item), item.institution, usage, plan, 'institution')
-      if (plan.bestOf) verifyTrajectory(world(item), item.shadow, usage, plan, 'shadow')
-      if (plan.reportFaultRate) verifyTrajectory(world(item), item.faulted, usage, plan, 'faulted')
+      verifyTrajectory(world(item), item.baseline, usage, plan, 'single', requests)
+      verifyTrajectory(world(item), item.institution, usage, plan, 'institution', requests)
+      if (plan.bestOf) verifyTrajectory(world(item), item.shadow, usage, plan, 'shadow', requests)
+      if (plan.reportFaultRate) verifyTrajectory(world(item), item.faulted, usage, plan, 'faulted', requests)
     }
     assert.deepEqual(bootstrap(report.holdout, item => item.institution.cumulativeLoss - item.baseline.cumulativeLoss), report.summary.pairedLossDifference)
     if (plan.bestOf) {

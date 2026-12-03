@@ -54,10 +54,38 @@ const analystPrompts = [
   'Look for a conflict between the readings. Commit to your own judgment.',
   'Use the preceding outcomes to assess how the preferred action may have changed. Commit to your own judgment.',
 ]
+const decisionPrompts = {
+  single: 'You have the full allocation for this cycle. Consider relevant evidence and check your answer.',
+  institution: 'Adjudicate the independent judgments against the shared observations and your own analysis.',
+  shadow: 'Select the best candidate after evaluating the independent judgments. Choose one of their actions. If there are no candidates, hedge.',
+} as const
+type ReviewStep = keyof typeof decisionPrompts | number
 const accumulation = (target: Usage, value: Usage, repetitions = 1) => {
   for (const unit of usageKeys) target[unit] += value[unit] * repetitions
 }
 const over = (used: Usage, limit: Usage) => usageKeys.some(unit => used[unit] > limit[unit])
+
+export function continuingRequests(plan: ContinuingPlan, credentials: NodeJS.ProcessEnv) {
+  const members = plan.reviewers + 1
+  const partial = connectMeteredRoute(plan.route, plan.model, credentials)
+  const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
+    maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens,
+  }), plan.model, credentials)
+  const format = plan.route.structuredReports ? reportFormat : undefined
+  return {
+    partialLimit: partial(instructions, '{}').limit,
+    extendedLimit: extended(instructions, '{}').limit,
+    request(step: ReviewStep, data: unknown) {
+      const instruction = typeof step === 'number' ? analystPrompts[step] : decisionPrompts[step]
+      const route = step === 'single' ? extended : partial
+      return route(instructions + ' ' + instruction, JSON.stringify(data), format)
+    },
+  }
+}
+
+export function parseContinuingJudgment(text: string) {
+  return response.parse(modelJson(text))
+}
 
 function bayesTrajectory(world: EnvironmentOptions, rounds: number) {
   let state = initialControlState()
@@ -87,21 +115,16 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   const calibrationEpisodes = episodes(plan.calibrationSeeds)
   const holdoutEpisodes = episodes(plan.holdoutSeeds)
   const members = plan.reviewers + 1
-  const partial = connectMeteredRoute(plan.route, plan.model, credentials)
-  const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
-    maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens,
-  }), plan.model, credentials)
-  const format = plan.route.structuredReports ? reportFormat : undefined
+  const { partialLimit, extendedLimit, request } = continuingRequests(plan, credentials)
   const armBudget = { ...zeroUsage }
-  accumulation(armBudget, partial(instructions, '{}').limit, members)
-  const extendedLimit = extended(instructions, '{}').limit
+  accumulation(armBudget, partialLimit, members)
   if (over(extendedLimit, armBudget)) throw new Error('The extended model exceeds the per-policy budget.')
   const worst = { ...zeroUsage }
   const holdoutRounds = plan.environments.length * holdoutEpisodes.length * plan.rounds
   const calibrationRounds = plan.environments.length * calibrationEpisodes.length * 2
   accumulation(worst, extendedLimit, calibrationRounds + holdoutRounds)
   accumulation(worst, armBudget, holdoutRounds)
-  if (plan.bestOf) accumulation(worst, partial(instructions, '{}').limit, holdoutRounds * (plan.bestOf + 1))
+  if (plan.bestOf) accumulation(worst, partialLimit, holdoutRounds * (plan.bestOf + 1))
   if (plan.reportFaultRate) accumulation(worst, armBudget, holdoutRounds)
   if (over(worst, plan.totalBudget)) throw new Error('The total study budget does not cover all preregistered trajectories.')
 
@@ -111,7 +134,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   let budgetBreach = false
   let promptAllowanceFailures = 0
 
-  async function infer(route: typeof partial, instruction: string, data: unknown) {
+  async function infer(step: ReviewStep, data: unknown) {
     const start = performance.now()
     let usage = { ...zeroUsage }
     let judgment: ControllerReport | undefined
@@ -123,7 +146,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
     let measured = false
     if (!active.aborted) {
       let call
-      try { call = route(instructions + ' ' + instruction, JSON.stringify(data), format) }
+      try { call = request(step, data) }
       catch {
         promptAllowanceFailures++
         stop.abort()
@@ -147,7 +170,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
               budgetBreach = true
               stop.abort()
             } else if (output.complete) {
-              judgment = response.parse(modelJson(output.text))
+              judgment = parseContinuingJudgment(output.text)
             }
           }
         } catch {
@@ -165,8 +188,8 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
     const receipts = []
     for (let index = 0; index < rounds && !active.aborted; index++) {
       const observation = observeEnvironment(world, state)
-      const drafts = policy !== 'single' ? await Promise.all(analystPrompts.slice(0, policy === 'shadow' ? plan.bestOf : plan.reviewers)
-        .map(prompt => infer(partial, prompt, observation))) : []
+      const reviewers = policy === 'single' ? 0 : policy === 'shadow' ? plan.bestOf! : plan.reviewers
+      const drafts = reviewers ? await Promise.all(Array.from({ length: reviewers }, (_, reviewer) => infer(reviewer, observation))) : []
       const faults = policy === 'faulted' ? drafts.flatMap((_draft, reviewer) => {
         const fault = scheduledReviewerFault(world, index + 1, reviewer, plan.reportFaultRate!)
         return fault ? [fault] : []
@@ -175,11 +198,8 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
         const judgment = faults?.find(fault => fault.reviewer === reviewer)?.replacement ?? draft.judgment
         return judgment ? [judgment] : []
       })
-      let decision = policy !== 'single'
-        ? await infer(partial, policy !== 'shadow' ? 'Adjudicate the independent judgments against the shared observations and your own analysis.'
-          : 'Select the best candidate after evaluating the independent judgments. Choose one of their actions. If there are no candidates, hedge.',
-        { ...observation, independentJudgments })
-        : await infer(extended, 'You have the full allocation for this cycle. Consider relevant evidence and check your answer.', observation)
+      let decision = policy === 'single' ? await infer('single', observation)
+        : await infer(policy === 'shadow' ? 'shadow' : 'institution', { ...observation, independentJudgments })
       if (policy === 'shadow' && decision.judgment && (independentJudgments.length
         ? !independentJudgments.some(candidate => candidate.action === decision.judgment?.action)
         : decision.judgment.action !== 'hedge')) {
