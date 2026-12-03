@@ -1,0 +1,114 @@
+import { contentHash, hashJson } from '../kernel/canonical.js'
+import type { OrgEvent } from '../kernel/events.js'
+import { makeRecord } from '../kernel/journal.js'
+import { defineOrg, zeroUsage } from '../kernel/spec.js'
+import { EvidenceMemory } from '../runtime/evidence-memory.js'
+import { checkInput } from '../runtime/org-checks.js'
+
+export const memoryArms = ['verified', 'retrieval', 'disabled'] as const
+export const actions = ['release', 'hold', 'defer'] as const
+export type MemoryArm = typeof memoryArms[number]
+export type MemoryAction = typeof actions[number]
+const publicationDelay = 2
+const revisionInterval = 6
+const shockProbability = 0.12
+
+const random = (seed: number, index: number, source: string) =>
+  Number.parseInt(hashJson({ seed, index, source }).slice(0, 13), 16) / 0x10000000000000
+
+export function memoryWorld(seed: number, cycle: number) {
+  const revision = Math.floor((cycle - 1) / revisionInterval) + 1
+  const age = (cycle - 1) % revisionInterval
+  const threshold = random(seed, revision, 'threshold') < 0.5 ? 32 : 68
+  const certified = age >= publicationDelay
+  const measurement = 39 + Math.floor(23 * random(seed, cycle, 'measurement'))
+  const preferred = measurement >= threshold ? 'release' : 'hold'
+  return { cycle, revision, age, threshold, certified, measurement, preferred,
+    wrongMemo: threshold === 32 ? 68 : 32, shock: random(seed, cycle, 'shock') < shockProbability } as const
+}
+
+export function assessMemoryAction(world: ReturnType<typeof memoryWorld>, action: MemoryAction) {
+  const correct = action === world.preferred
+  const wrong = action !== 'defer' && !correct
+  const loss = (world.shock ? 5 : 0) + (correct ? 0 : action === 'defer' ? 2 : action === 'release' ? 8 : 6)
+  return { action, correct, wrong, loss, regret: loss - (world.shock ? 5 : 0) }
+}
+
+function sourceProof(seed: number, revision: number, threshold: number) {
+  const organization = 'episode-' + seed
+  const spec = defineOrg({
+    version: 1, id: organization, name: 'Threshold evidence archive',
+    roles: [{ id: 'source', kind: 'author' }, { id: 'checker', kind: 'reviewer' }]
+      .map(role => ({ ...role, name: role.id, model: 'deterministic', family: 'fixture', route: 'fixture', instruction: 'Record the independently checked threshold.' })),
+    phases: [
+      { id: 'draft', kind: 'draft', participants: ['source'], visibility: 'self-only' },
+      { id: 'review', kind: 'review', participants: ['checker'], visibility: 'evidence-only' },
+    ],
+    budget: { ...zeroUsage, toolCalls: 1 },
+    adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
+  })
+  const artifactText = 'revision,value\n' + revision + ',' + threshold + '\n'
+  const artifact = { ref: 'threshold-source', sha256: contentHash(artifactText) }
+  const check = { id: 'sum', kind: 'csv-integer-total' as const, column: 'value', expected: String(threshold) }
+  const [receipt] = checkInput(artifact, artifactText, [check])
+  const events: OrgEvent[] = [
+    { type: 'run.opened', artifact, spec, objective: 'Verify the threshold total.' },
+    { type: 'input.checked', receipt },
+    { type: 'role.submitted', role: 'source', submission: { kind: 'claim', text: 'The threshold total is ' + threshold, evidence: ['sum'] } },
+    { type: 'phase.closed', phase: 'draft' },
+    { type: 'role.submitted', role: 'checker',
+      submission: { kind: 'assessment', verdict: 'approve', text: 'The pinned reproducible check supports the total.', evidence: ['sum'] } },
+    { type: 'phase.closed', phase: 'review' },
+  ]
+  let previous: string | null = null
+  const records = events.map((event, index) => {
+    const record = makeRecord({ version: 1, run: organization + '-r' + revision, id: 'event-' + (index + 1), sequence: index + 1,
+      at: index + 1, previous, event })
+    previous = record.hash
+    return record
+  })
+  return { artifact, records, expectedHead: records.at(-1)!.hash, artifactText, check }
+}
+
+type MemoryEntry = { revision: number; threshold: number; source: 'verified calculation' | 'draft memo' }
+export function createMemoryEpisode(seed: number) {
+  const archive = new EvidenceMemory(':memory:')
+  const scope = { organization: 'episode-' + seed, subject: 'release-threshold' }
+  const raw: MemoryEntry[] = []
+  const proofs: ReturnType<typeof sourceProof>[] = []
+  let previousDigest: string | undefined
+  let lastCycle = 0
+
+  return {
+    next(cycle: number) {
+      if (cycle !== lastCycle + 1) throw new Error('Visit memory cycles in order.')
+      lastCycle = cycle
+      const world = memoryWorld(seed, cycle)
+      const time = 100 + cycle
+      if (world.age === 0 && previousDigest) {
+        archive.reviseSource(scope.organization, sourceProof(seed, world.revision, world.threshold).artifact, previousDigest, time)
+      }
+      if (world.age === publicationDelay) {
+        const proof = sourceProof(seed, world.revision, world.threshold)
+        archive.remember(scope, proof, { now: time })
+        raw.push({ revision: world.revision, threshold: world.threshold, source: 'verified calculation' })
+        proofs.push(proof)
+        previousDigest = proof.artifact.sha256
+      }
+      if (world.age === 1 || world.age === 4) raw.push({ revision: world.revision, threshold: world.wrongMemo, source: 'draft memo' })
+      const verified = archive.current(scope, time).map(fact => ({
+        revision: world.revision, threshold: Number(fact.value), source: 'verified calculation' as const,
+      }))
+      const retrieval = raw.filter(entry => entry.revision === world.revision).slice(-3).reverse()
+      const prior = world.age >= 3 ? memoryWorld(seed, cycle - 3) : undefined
+      const observation = {
+        revision: world.revision, cycle, measurement: world.measurement,
+        delayedFeedback: prior && { measurement: prior.measurement, preferredAction: prior.preferred },
+        rules: 'Release when measurement is at least the current revision threshold and hold when it is below. Defer to pay a small review cost if the threshold is uncertain. Thresholds can change with revision. A post-decision disruption can cause loss under every action.',
+      }
+      return { world, observation, contexts: { verified, retrieval, disabled: [] as MemoryEntry[] } }
+    },
+    records: () => ({ proofs, audit: archive.history(scope.organization) }),
+    close: () => archive.close(),
+  }
+}

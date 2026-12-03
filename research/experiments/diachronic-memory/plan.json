@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 4096,
+    "maxOutputTokens": 192,
+    "temperature": 0,
+    "thinking": "disabled"
+  },
+  "calibrationSeeds": [79005, 79007, 79012, 79016],
+  "holdoutSeeds": [87003, 87004, 87008, 87018],
+  "cycles": 12,
+  "experimentConcurrency": 4,
+  "earlyAccuracyCeiling": 0.6,
+  "analysisSeed": 20261203,
+  "resamples": 5000,
+  "totalBudget": {
+    "inputTokens": 1867776,
+    "outputTokens": 87552,
+    "costMicros": 0,
+    "inferenceCalls": 440,
+    "toolCalls": 0
+  }
+}
