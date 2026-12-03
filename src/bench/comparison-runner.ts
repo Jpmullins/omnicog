@@ -7,6 +7,7 @@ import { checkInput } from '../runtime/org-checks.js'
 import { OrgLedger } from '../runtime/org-ledger.js'
 import { connectMeteredRoute, modelRouter, orgRouteSchema } from '../runtime/org-models.js'
 import { runOrganization } from '../runtime/org-runner.js'
+import { adjustPValues } from './panel-statistics.js'
 import { runShadowBaseline } from './shadow-baseline.js'
 import { compareVerification, verificationDataset } from './verification.js'
 
@@ -194,5 +195,8 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
   } finally {
     ledger.close()
   }
-  return { version: 1, configHash: hashJson(plan), used, breached, complete: reports.length === scenarios.length && reports.every(item => item.complete), reports }
+  const complete = reports.length === scenarios.length && reports.every(item => item.complete)
+  const rawPValues = complete ? reports.flatMap(item => item.report ? [item.report.falseApprovals.exactPairedP, item.report.falseRejections.exactPairedP] : []) : []
+  const multiplicity = complete ? { rawPValues, holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') } : undefined
+  return { version: 1, configHash: hashJson(plan), used, breached, complete, reports, multiplicity }
 }

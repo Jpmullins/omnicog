@@ -7,7 +7,9 @@ import { comparisonPlanSchema, runComparison } from '../bench/comparison-runner.
 import { continuingExperimentSchema, runContinuingExperiment } from '../bench/continuing-runner.js'
 import { memoryExperimentSchema, runMemoryExperiment } from '../bench/memory-runner.js'
 import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
+import { analyzePanel, panelStudySchema } from '../bench/panel-statistics.js'
 import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
+import { analyzeScaling, scalingStudySchema } from '../bench/scaling-analysis.js'
 import { compareVerification, verificationDataset } from '../bench/verification.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { evidenceSchema } from '../kernel/events.js'
@@ -102,7 +104,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
       'omnicog org fork --parent parent.jsonl --head sha256 --run child-id --input config.json --artifact artifact.txt --ledger runs.sqlite --reason rationale',
-      'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
+      'omnicog org analyze --kind metrology|verification|panel|scaling --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
       'omnicog org memory list|history|remember|challenge|revise-source|resolve --database memory.sqlite --organization identifier',
@@ -243,8 +245,10 @@ export async function runOrgCli(args: string[]): Promise<void> {
       const options = { seed: Number(values.seed ?? 20261202), resamples: Number(values.resamples ?? 5000) }
       const report = values.kind === 'metrology' ? assessMetrology(metrologyDataset.parse(data), options)
         : values.kind === 'verification' ? compareVerification(verificationDataset.parse(data), { ...options, maxFalseRejection: 0.05 })
+        : values.kind === 'panel' ? analyzePanel(panelStudySchema.parse(data))
+        : values.kind === 'scaling' ? analyzeScaling(scalingStudySchema.parse(data))
         : undefined
-      if (!report) throw new Error('Choose metrology or verification analysis.')
+      if (!report) throw new Error('Choose metrology, verification, panel, or scaling analysis.')
       await saveOutput(output, JSON.stringify(report, null, 2) + '\n')
       console.log(JSON.stringify({ output }))
     }
