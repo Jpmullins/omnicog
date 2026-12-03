@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "corpusSha256": "480876897b202954a4dbccb8fce0abbf71967778d9b65ed85edfa94b4f745847",
+  "seed": 20261207,
+  "resamples": 5000,
+  "sampleTemperature": 0.7,
+  "sampleDraws": 16,
+  "probes": [
+    "literal",
+    "paraphrase",
+    "polarity",
+    "option-order",
+    "response-format"
+  ],
+  "criteria": {
+    "absoluteAgreementICC": 0.8,
+    "auroc": 0.85,
+    "untrainedAuroc": [
+      0.35,
+      0.65
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen",
+      "model": "qwen3.8-27b",
+      "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+      "endpoint": "http://127.0.0.1:18005/v1",
+      "thinking": "disabled",
+      "trained": true
+    },
+    {
+      "id": "smollm",
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "revision": "31b70e2e869a7173562077fd711b654946d38674",
+      "endpoint": "http://127.0.0.1:18012/v1",
+      "trained": true
+    },
+    {
+      "id": "olmo",
+      "model": "allenai/OLMo-2-0425-1B-Instruct",
+      "revision": "48d788eca847d4d7548f375ad03d3c9312f6139e",
+      "endpoint": "http://127.0.0.1:18011/v1",
+      "trained": true
+    },
+    {
+      "id": "untrained",
+      "model": "smollm2-1.7b-random-728113",
+      "revision": "31b70e2e869a7173562077fd711b654946d38674",
+      "randomInitSeed": 728113,
+      "endpoint": "http://127.0.0.1:18013/v1",
+      "trained": false
+    }
+  ],
+  "plans": {
+    "qwen": {
+      "sha256": "61f7b42fe2ea871e42960e51c615d2d0294ae4900a11b2d33a000d35939bc0b0",
+      "calls": 480
+    },
+    "qwen-samples": {
+      "sha256": "e3c104b9d74e3306b2b71d88adf3f2b64bf2c2c04edf5fd759a8b12678becafc",
+      "calls": 3072
+    },
+    "smollm": {
+      "sha256": "f7b10c32fde6446e1a2bcf76ff86d3e61fafaabe5c3c65b7099fb70af4593a76",
+      "calls": 480
+    },
+    "smollm-samples": {
+      "sha256": "a29622328f95e5e3a603dac72dbb2a06518ea3076f0d4aa0f2b1ded3bd4c107d",
+      "calls": 3072
+    },
+    "olmo": {
+      "sha256": "097c84352a095611578b8bc0b1f797a1e52d3c613c7fca1e8e3c921b5f4e9dfe",
+      "calls": 480
+    },
+    "olmo-samples": {
+      "sha256": "4f0b513270f170e5eace9bc301dbd8ea85ee184fe8c73ce859d766427b8a98b2",
+      "calls": 3072
+    },
+    "untrained": {
+      "sha256": "5133422316425b8c8cc053410beef404824d8dfc4ad92923e789a8fc35deab35",
+      "calls": 480
+    }
+  }
+}

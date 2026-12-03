@@ -20,6 +20,8 @@ REVISION = "31b70e2e869a7173562077fd711b654946d38674"
 WEIGHTS = "f55217be716b6a997b97b9d8d7eb6fad02e00858f5010ec24f64603c3a98a0e8"
 LETTERS = ("A", "B", "C")
 GIB = 2**30
+SAMPLING_LIMITS = {"top_p": 1, "top_k": -1, "min_p": 0,
+                   "repetition_penalty": 1, "frequency_penalty": 0, "presence_penalty": 0}
 
 
 def verify_checkpoint(snapshot, manifest):
@@ -158,6 +160,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                 else:
                     valid_decoding = (allow_sampling and type(sampling_seed) is int and 0 <= sampling_seed < 2**48
                                       and type(temperature) in (int, float) and 0 < temperature <= 1
+                                      and all(body.get(name) == value for name, value in SAMPLING_LIMITS.items())
                                       and not body.get("logprobs") and "top_logprobs" not in body)
                 if (body["model"] != model_name or body["structured_outputs"] != {"choice": list(letters)}
                         or not valid_decoding or type(body["max_tokens"]) is not int

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
 
@@ -100,6 +100,29 @@ export function makeNaturalItems(corpus) {
   return { usgs: quizzes, worldBank: assignments }
 }
 
+export function makeNaturalPlans(corpus, registration) {
+  assert.equal(registration.version, 1)
+  const domains = makeNaturalItems(corpus)
+  const records = Object.values(domains)
+  const direct = records.flat().map(row => row.item)
+  const sampled = records.flatMap(rows => rows.slice(0, 12).map(({ item: { interactions, ...item } }) => item))
+  const { probes, seed: analysisSeed, resamples } = registration
+  const plans = {}
+  function add(id, model, route, items, draws, choiceDecoding) {
+    const inferenceCalls = items.reduce((calls, item) => calls + probes.length + 3 * item.interventions.length + 2 * (item.interactions?.length ?? 0), 0) * draws
+    plans[id] = { version: 1, model, route, choiceDecoding, draws, concurrency: 8, resamples, seed: analysisSeed, probes, items,
+      budget: { inputTokens: route.maxInputTokens * inferenceCalls, outputTokens: route.maxOutputTokens * inferenceCalls,
+        inferenceCalls, toolCalls: 0, costMicros: 0 } }
+  }
+  for (const { id, model, endpoint, thinking, trained } of registration.models) {
+    const base = { id, kind: 'compatible', endpoint, inputMicrosPerMillion: 0, outputMicrosPerMillion: 0,
+      maxInputTokens: 4096, maxOutputTokens: 8, timeoutMs: 120000, ...(thinking && { thinking }) }
+    add(id, model, { ...base, temperature: 0 }, direct, 1, 'literal-logprobs')
+    if (trained) add(id + '-samples', model, { ...base, temperature: registration.sampleTemperature }, sampled, registration.sampleDraws, 'literal-samples')
+  }
+  return plans
+}
+
 async function collect() {
   const responses = await Promise.all(Object.entries(sources).map(async ([name, url]) => {
     const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(25_000) })
@@ -111,10 +134,25 @@ async function collect() {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [operation, path, ...extra] = process.argv.slice(2)
-  if (!path || extra.length || !['collect', 'verify'].includes(operation)) throw new Error('Choose collect <corpus.json.gz> or verify <corpus.json.gz>.')
-  const corpus = operation === 'collect' ? await collect() : JSON.parse(gunzipSync(await readFile(path)))
-  const { usgs, worldBank } = makeNaturalItems(corpus)
-  if (operation === 'collect') await writeFile(path, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
-  console.log(JSON.stringify({ earthquakeClaims: usgs.length, economyClaims: worldBank.length, trueClaims: [...usgs, ...worldBank].filter(row => row.item.truth).length }))
+  const [operation, path, output, ...extra] = process.argv.slice(2)
+  if (!path || extra.length || !['collect', 'verify', 'prepare'].includes(operation) || (operation === 'prepare') !== Boolean(output)) {
+    throw new Error('Choose collect <corpus.json.gz>, verify <corpus.json.gz>, or prepare <corpus.json.gz> <directory>.')
+  }
+  const archive = operation === 'collect' ? null : await readFile(path)
+  const corpus = archive ? JSON.parse(gunzipSync(archive)) : await collect()
+  if (operation === 'prepare') {
+    const registration = JSON.parse(await readFile(new URL('registration.json', import.meta.url), 'utf8'))
+    assert.equal(sha256(archive), registration.corpusSha256)
+    const plans = Object.entries(makeNaturalPlans(corpus, registration)).map(([id, plan]) => {
+      const text = JSON.stringify(plan, null, 2) + '\n'
+      assert.equal(sha256(text), registration.plans[id].sha256)
+      assert.equal(plan.budget.inferenceCalls, registration.plans[id].calls)
+      return { id, text }
+    })
+    for (const { id, text } of plans) await writeFile(join(output, id + '.json'), text, { flag: 'wx' })
+  } else {
+    const { usgs, worldBank } = makeNaturalItems(corpus)
+    if (operation === 'collect') await writeFile(path, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
+    console.log(JSON.stringify({ earthquakeClaims: usgs.length, economyClaims: worldBank.length, trueClaims: [...usgs, ...worldBank].filter(row => row.item.truth).length }))
+  }
 }

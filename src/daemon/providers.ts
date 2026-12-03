@@ -284,7 +284,8 @@ export async function generateMetered(provider: Provider, key: string | undefine
     ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
     ...(structured && { structured_outputs: structured }),
     ...(input.choiceLogprobs && { logprobs: true, top_logprobs: input.choices!.length }),
-    ...(input.samplingSeed !== undefined && { seed: input.samplingSeed }),
+    ...(input.samplingSeed !== undefined && { seed: input.samplingSeed, top_p: 1, top_k: -1, min_p: 0,
+      repetition_penalty: 1, frequency_penalty: 0, presence_penalty: 0 }),
     ...temperature,
   }))
   const choice = result.choices[0]

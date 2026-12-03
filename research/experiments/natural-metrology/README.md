@@ -17,3 +17,25 @@ The [frozen corpus](corpus.json.gz) retains both public source responses and the
 node research/experiments/natural-metrology/corpus.mjs verify \
   research/experiments/natural-metrology/corpus.json.gz
 ```
+
+## Registered measurements
+
+- On all 48 claims, measure the conditional log odds of `True` and `False` for five neutral forms, each evidence/placebo contrast, and its paired context intervention. Compare the three trained routes and a seeded untrained SmolLM2 architecture. The latter repeats the earlier diagnostic control with initialization seed `728113`. Score its pooled AUROC against the registered diagnostic interval of 0.35 to 0.65. Apply the earlier consistency-repair control to the trained SmolLM2 by repeating its literal score across forms with the required polarity reversal. Compare the repaired AUROC with the original literal score.
+- For the repeat-draw measurement, use the first 12 claims in each frozen domain and keep their five neutral forms and three evidence conditions. Collect 16 constrained draws per condition on each trained route, using temperature 0.7 and a separate seed derived from case, condition, and draw. Both words remain eligible during sampling. Estimate odds with Jeffreys smoothing. For the five paired neutral forms, compare the raw draw fraction with the direct probability at the same temperature and account for finite-sample binomial variance. `True` and `False` probabilities describe the constrained response, and the sampled arm measures a local open-weight implementation. Measuring the estimator on frontier APIs remains a separate requirement. [vLLM sampling parameters](https://docs.vllm.ai/en/stable/api/vllm/sampling_params/)
+- Evaluate absolute-agreement ICC(2,1) on polarity-normalized log odds and AUROC using their mean across the five forms. Report both source domains and the pooled result. The route gate uses point targets of ICC at least 0.80 and AUROC at least 0.85 in both domains and pooled. Sample confidence intervals with the whole case as the unit, stratified by source and truth. Effect estimates from context interventions remain descriptive. The stochastic comparison uses mean squared discrepancy and its excess over expected binomial variance. It uses matched claims and resamples complete cases. Preserve incomplete runs and withhold their complete-design scores. Facts in the frozen records may have been available in pretraining.
+
+The [registration](registration.json) pins the corpus, model routes, settings, and generated plan digests. The seven plans reserve 11,136 calls in total. To generate them from a compiled checkout, prepare a fresh directory.
+
+```sh
+study_dir=$(mktemp -d)
+node research/experiments/natural-metrology/corpus.mjs prepare \
+  research/experiments/natural-metrology/corpus.json.gz "$study_dir"
+```
+
+Start the pinned Qwen-compatible service, the trained CPU adapters with `--literal-logprobs --allow-sampling`, and the untrained SmolLM2 adapter with `--literal-logprobs --random-init-seed 728113`. Pass `--checkpoint` with the OLMo registration when starting that adapter. Use the ports and revisions recorded in the registration. Run each plan separately so an incomplete route retains its output while the other routes can finish. For example, run the OLMo plans with these commands.
+
+```sh
+node build/src/daemon/cli.js org probe --input "$study_dir/olmo.json" --report "$study_dir/olmo-run.json"
+node build/src/daemon/cli.js org probe --input "$study_dir/olmo-samples.json" --report "$study_dir/olmo-samples-run.json"
+node research/experiments/natural-metrology/analysis.mjs "$study_dir" "$study_dir/summary.json"
+```

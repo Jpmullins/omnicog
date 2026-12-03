@@ -24,7 +24,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
-import { makeNaturalItems } from '../research/experiments/natural-metrology/corpus.mjs'
+import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
 import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../build/src/bench/npm-memory-environment.js'
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
@@ -72,6 +72,31 @@ for (const { item, sourceIds: [target, peer] } of naturalCases.worldBank) {
   if (!item.truth) assert.equal(claimed, directory.get(peer).capitalCity.trim())
   assert.equal(directory.get(target).region.id, directory.get(peer).region.id)
 }
+const naturalRegistration = await json('natural-metrology/registration.json')
+assert.equal(naturalRegistration.corpusSha256, contentHash(await bytes('natural-metrology/corpus.json.gz')))
+const naturalPlans = makeNaturalPlans(naturalCorpus, naturalRegistration)
+assert.deepEqual(Object.keys(naturalPlans), Object.keys(naturalRegistration.plans))
+let naturalRegisteredCalls = 0
+for (const [id, plan] of Object.entries(naturalPlans)) {
+  const config = probeExperimentSchema.parse(plan)
+  const conditions = probeConditions(config)
+  const proof = naturalRegistration.plans[id]
+  assert.equal(contentHash(JSON.stringify(plan, null, 2) + '\n'), proof.sha256)
+  assert.equal(conditions.length * config.draws, proof.calls)
+  assert.equal(config.budget.inferenceCalls, proof.calls)
+  const connect = connectMeteredRoute(config.route, config.model, {})
+  const plannedSeeds = new Set()
+  for (const condition of conditions) {
+    for (let draw = 0; draw < config.draws; draw++) {
+      const request = probeRequest(config, condition, draw)
+      connect(request.system, request.prompt, { choices: request.choices, choiceLogprobs: request.choiceLogprobs, samplingSeed: request.samplingSeed })
+      if (request.samplingSeed !== undefined) plannedSeeds.add(request.samplingSeed)
+    }
+  }
+  if (config.choiceDecoding === 'literal-samples') assert.equal(plannedSeeds.size, proof.calls)
+  naturalRegisteredCalls += proof.calls
+}
+assert.equal(naturalRegisteredCalls, 11136)
 
 function verifyDerivedScore(recomputed, archived, key) {
   const actual = recomputed[key]
@@ -1282,7 +1307,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
   }
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
-  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length,
+  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

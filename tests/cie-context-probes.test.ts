@@ -133,6 +133,7 @@ test('Seeded literal metrology repeats the same words and preserves independentl
     assert.deepEqual(body.structured_outputs, { choice: ['True', 'False'] })
     assert.equal(body.logprobs, undefined)
     assert.equal(body.temperature, 0.7)
+    assert.deepEqual([body.top_p, body.top_k, body.min_p, body.repetition_penalty, body.frequency_penalty, body.presence_penalty], [1, -1, 0, 1, 0, 0])
     assert.ok(Number.isSafeInteger(body.seed) && !seeds.has(body.seed))
     seeds.add(body.seed)
     const { claim } = JSON.parse(body.messages[1].content)
