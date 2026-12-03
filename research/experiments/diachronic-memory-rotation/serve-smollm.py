@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import re
 from concurrent.futures import Future
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,10 +22,25 @@ LETTERS = ("A", "B", "C")
 GIB = 2**30
 
 
-def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=None):
-    with (snapshot / "model.safetensors").open("rb") as source:
-        if hashlib.file_digest(source, "sha256").hexdigest() != WEIGHTS:
-            raise ValueError("Use the registered SmolLM2 weights.")
+def verify_checkpoint(snapshot, manifest):
+    if manifest is None:
+        model, revision, files = MODEL, REVISION, {"model.safetensors": WEIGHTS}
+    else:
+        registration = json.loads(manifest.read_text())
+        model, revision, files = registration["model"], registration["revision"], registration["files"]
+        accepted = {"config.json", "generation_config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json"}
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", model)
+                or not re.fullmatch(r"[a-f0-9]{40}", revision) or set(files) != accepted):
+            raise ValueError("The checkpoint registration must pin its model, revision, and tokenizer files.")
+    for name, expected in files.items():
+        with (snapshot / name).open("rb") as source:
+            if hashlib.file_digest(source, "sha256").hexdigest() != expected:
+                raise ValueError(f"The checkpoint file {name} does not match its registration.")
+    return model, revision
+
+
+def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=None, checkpoint=None):
+    model_name, revision = verify_checkpoint(snapshot, checkpoint)
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
     if device == "cuda":
@@ -34,7 +50,6 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
         torch.cuda.set_per_process_memory_fraction(5 * GIB / total)
     options = {"local_files_only": True, "trust_remote_code": False}
     tokenizer = transformers.AutoTokenizer.from_pretrained(snapshot, **options)
-    model_name = MODEL
     if random_seed is None:
         model = transformers.AutoModelForCausalLM.from_pretrained(
             snapshot, **options, use_safetensors=True, dtype=torch.bfloat16, attn_implementation="sdpa"
@@ -48,7 +63,11 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
     choices = [tokenizer.encode(letter, add_special_tokens=False) for letter in letters]
     if any(len(ids) != 1 for ids in choices) or len({ids[0] for ids in choices}) != len(letters):
         raise ValueError("The registered choices must be distinct single tokens.")
-    weights = model.get_output_embeddings().weight[[ids[0] for ids in choices]]
+    output = model.get_output_embeddings()
+    choice_ids = [ids[0] for ids in choices]
+    weights = output.weight[choice_ids]
+    bias = None if output.bias is None else output.bias[choice_ids]
+    id_prefix = "smollm2-rotation" if checkpoint is None else model_name.split("/")[-1].lower()
     pending = Queue(maxsize=64)
     state = {"completed": 0, "failed": 0}
 
@@ -62,7 +81,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
         mask = (torch.arange(batch.shape[1], device=device) < lengths[:, None]).long()
         hidden = model.model(input_ids=batch, attention_mask=mask, use_cache=False).last_hidden_state
         final = hidden[torch.arange(len(lengths), device=device), lengths - 1]
-        logits = F.linear(final, weights)
+        logits = F.linear(final, weights, bias)
         return logits.float().log_softmax(dim=1).tolist() if logprobs else logits.argmax(dim=1).tolist()
 
     def worker():
@@ -84,7 +103,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                         alternatives = [{"token": letter, "logprob": score} for letter, score in zip(letters, result, strict=True)]
                         choice["logprobs"] = {"content": [{**alternatives[answer], "top_logprobs": alternatives}]}
                     future.set_result({
-                        "id": f"smollm2-rotation-{state['completed']}",
+                        "id": f"{id_prefix}-{state['completed']}",
                         "choices": [choice],
                         "usage": {"prompt_tokens": len(ids), "completion_tokens": 1},
                     })
@@ -93,7 +112,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
                 for _, future in group:
                     if not future.done():
                         future.set_exception(error)
-                print(f"SmolLM2 inference failed: {type(error).__name__}", flush=True)
+                print(f"{model_name} inference failed: {type(error).__name__}", flush=True)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_args):
@@ -109,7 +128,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
 
         def do_GET(self):
             if self.path == "/v1/models":
-                self.send_json({"data": [{"id": model_name, "revision": REVISION}]})
+                self.send_json({"data": [{"id": model_name, "revision": revision}]})
             elif self.path == "/health":
                 self.send_json(state.copy())
             else:
@@ -155,7 +174,7 @@ def serve(snapshot, port, device, letters=LETTERS, logprobs=False, random_seed=N
 
     Thread(target=worker, daemon=True).start()
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
-        print(json.dumps({"model": model_name, "revision": REVISION, "port": port, "device": device,
+        print(json.dumps({"model": model_name, "revision": revision, "port": port, "device": device,
                           "torch": str(torch.__version__), "transformers": transformers.__version__}), flush=True)
         server.serve_forever()
 
@@ -168,8 +187,12 @@ if __name__ == "__main__":
     parser.add_argument("--choice-count", type=int, choices=(2, 3), default=len(LETTERS))
     parser.add_argument("--literal-logprobs", action="store_true")
     parser.add_argument("--random-init-seed", type=int)
+    parser.add_argument("--checkpoint", type=Path)
     arguments = parser.parse_args()
     if arguments.random_init_seed is not None and not arguments.literal_logprobs:
         parser.error("Random initialization is a control for literal logprob measurement.")
+    if arguments.random_init_seed is not None and arguments.checkpoint is not None:
+        parser.error("The random-initialization control uses the registered SmolLM2 architecture.")
     choices = ("True", "False") if arguments.literal_logprobs else LETTERS[:arguments.choice_count]
-    serve(arguments.snapshot, arguments.port, arguments.device, choices, arguments.literal_logprobs, arguments.random_init_seed)
+    serve(arguments.snapshot, arguments.port, arguments.device, choices, arguments.literal_logprobs,
+          arguments.random_init_seed, arguments.checkpoint)

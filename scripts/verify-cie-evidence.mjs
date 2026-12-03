@@ -24,6 +24,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { makeNaturalItems } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
 import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../build/src/bench/npm-memory-environment.js'
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
@@ -45,6 +46,32 @@ const bytes = path => readFile(new URL(path, source))
 const json = async path => JSON.parse((await bytes(path)).toString('utf8'))
 const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toString('utf8'))
 const regular = value => JSON.parse(JSON.stringify(value))
+
+const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
+const naturalCases = makeNaturalItems(naturalCorpus)
+const catalog = new Map(JSON.parse(naturalCorpus.sources.earthquakes.text).features.map(event => [event.id, event.properties]))
+const directory = new Map(JSON.parse(naturalCorpus.sources.economies.text)[1].map(economy => [economy.id, economy]))
+for (const items of Object.values(naturalCases)) {
+  assert.equal(items.length, 24)
+  assert.equal(items.filter(({ item }) => item.truth).length, 12)
+  assert.equal(new Set(items.flatMap(row => row.sourceIds)).size, 48)
+  for (const interaction of ['order', 'echo', 'partner-correction']) {
+    const cases = items.filter(({ item }) => item.interactions[0].kind === interaction)
+    assert.equal(cases.length, 8)
+    assert.equal(cases.filter(({ item }) => item.truth).length, 4)
+  }
+}
+for (const { item, sourceIds: [left, right] } of naturalCases.usgs) {
+  assert.equal(item.truth, catalog.get(left).mag > catalog.get(right).mag)
+  assert.match(item.interventions[0].message, new RegExp(left + ' = ' + catalog.get(left).mag.toFixed(1).replace('.', '\\.')))
+  assert.match(item.interventions[0].message, new RegExp(right + ' = ' + catalog.get(right).mag.toFixed(1).replace('.', '\\.')))
+}
+for (const { item, sourceIds: [target, peer] } of naturalCases.worldBank) {
+  const [, claimed] = /^The World Bank economy directory lists (.+) as the capital of /.exec(item.claim)
+  assert.equal(item.truth, claimed === directory.get(target).capitalCity.trim())
+  if (!item.truth) assert.equal(claimed, directory.get(peer).capitalCity.trim())
+  assert.equal(directory.get(target).region.id, directory.get(peer).region.id)
+}
 
 function verifyDerivedScore(recomputed, archived, key) {
   const actual = recomputed[key]
@@ -1253,6 +1280,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
   }
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
+  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
