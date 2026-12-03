@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 4096,
+    "maxOutputTokens": 192,
+    "temperature": 0,
+    "thinking": "disabled"
+  },
+  "environments": ["service-capacity", "evidence-continuity"],
+  "calibrationSeeds": [90003, 90005, 90007, 90012],
+  "holdoutSeeds": [91001, 91006, 91009, 91011, 91012, 91014],
+  "shockProbability": 0.12,
+  "feedbackDelay": 2,
+  "rounds": 8,
+  "reviewers": 2,
+  "bestOf": 2,
+  "episodeConcurrency": 4,
+  "earlySuccessCeiling": 0.6,
+  "confidenceResamples": 5000,
+  "analysisSeed": 20261203,
+  "totalBudget": {
+    "inputTokens": 3735552,
+    "outputTokens": 175104,
+    "costMicros": 0,
+    "inferenceCalls": 688,
+    "toolCalls": 0
+  }
+}

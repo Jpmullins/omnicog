@@ -80,4 +80,8 @@ test('A continuing comparison gates weak early controls on calibration and pairs
       assert.ok(cycle.faults?.every(fault => fault.replacement.action !== cycle.outcome?.preferred))
     }
   }
+  const tooShort = await runContinuingExperiment({ ...plan, route: { ...plan.route, maxInputTokens: 650 } }, {}, signal)
+  assert.equal(tooShort.complete, false)
+  assert.ok(tooShort.promptAllowanceFailures > 0)
+  assert.ok(tooShort.used.inferenceCalls >= 8)
 })

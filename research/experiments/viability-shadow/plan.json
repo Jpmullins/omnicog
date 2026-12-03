@@ -7,7 +7,7 @@
     "endpoint": "http://127.0.0.1:18005/v1",
     "inputMicrosPerMillion": 0,
     "outputMicrosPerMillion": 0,
-    "maxInputTokens": 4096,
+    "maxInputTokens": 8192,
     "maxOutputTokens": 192,
     "temperature": 0,
     "thinking": "disabled"
@@ -25,7 +25,7 @@
   "confidenceResamples": 5000,
   "analysisSeed": 20261203,
   "totalBudget": {
-    "inputTokens": 3735552,
+    "inputTokens": 7471104,
     "outputTokens": 175104,
     "costMicros": 0,
     "inferenceCalls": 688,

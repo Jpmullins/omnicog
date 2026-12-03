@@ -85,38 +85,48 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
   const active = AbortSignal.any([signal, stop.signal])
   const totalUsed = { ...zeroUsage }
   let budgetBreach = false
+  let promptAllowanceFailures = 0
 
   async function infer(route: typeof partial, instruction: string, data: unknown) {
-    const call = route(instructions + ' ' + instruction, JSON.stringify(data))
     const start = performance.now()
     let usage = { ...zeroUsage }
     let judgment: ControllerReport | undefined
     let responseHash: string | undefined
     let providerRequestId: string | undefined
+    let requestHash: string | undefined
     let measured = false
     if (!active.aborted) {
-      usage = call.limit
-      try {
-        const output = await call.execute(active)
-        responseHash = contentHash(output.text)
-        providerRequestId = output.providerRequestId
-        const units = usageSchema.safeParse(output.usage)
-        if (units.success) {
-          measured = true
-          usage = units.data
-          if (over(usage, call.limit)) {
-            budgetBreach = true
-            stop.abort()
-          } else if (output.complete) {
-            judgment = response.parse(modelJson(output.text))
+      let call
+      try { call = route(instructions + ' ' + instruction, JSON.stringify(data)) }
+      catch {
+        promptAllowanceFailures++
+        stop.abort()
+      }
+      if (call) {
+        usage = call.limit
+        requestHash = call.requestHash
+        try {
+          const output = await call.execute(active)
+          responseHash = contentHash(output.text)
+          providerRequestId = output.providerRequestId
+          const units = usageSchema.safeParse(output.usage)
+          if (units.success) {
+            measured = true
+            usage = units.data
+            if (over(usage, call.limit)) {
+              budgetBreach = true
+              stop.abort()
+            } else if (output.complete) {
+              judgment = response.parse(modelJson(output.text))
+            }
           }
+        } catch {
+          // Incomplete attempts retain their measured usage or their reservation.
         }
-      } catch {
-        // Incomplete attempts retain their measured usage or their reservation.
       }
     }
     accumulation(totalUsed, usage)
-    return { judgment, requestHash: call.requestHash, responseHash, providerRequestId,
+    return { judgment, requestHash, responseHash, providerRequestId,
       measured, usage, elapsedMs: Math.round(performance.now() - start) }
   }
 
@@ -236,7 +246,7 @@ export async function runContinuingExperiment(plan: ContinuingPlan, credentials:
     } : undefined
     reports.push({ kind, eligible, calibrationEarlySuccess: early, calibration, holdout, summary: stats })
   }
-  return { version: 1, configHash: hashJson(plan), used: totalUsed, budgetBreach,
+  return { version: 1, configHash: hashJson(plan), used: totalUsed, budgetBreach, promptAllowanceFailures,
     noSureWin: { adverseEventProbabilityPerCycle: plan.shockProbability, finiteHorizonZeroShockUpperBound: (1 - plan.shockProbability) ** plan.rounds },
     acceptedEnvironments: reports.filter(report => report.eligible).length,
     complete: !active.aborted && reports.length === plan.environments.length,
