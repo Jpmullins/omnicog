@@ -9,11 +9,15 @@ import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner
 import { compareVerification, verificationDataset } from '../bench/verification.js'
 import { hashJson } from '../kernel/canonical.js'
 import { evidenceSchema } from '../kernel/events.js'
+import type { MemoryFact } from '../kernel/events.js'
 import { parseRecord, readJournalLines, replayJournal } from '../kernel/journal.js'
 import type { JournalRecord } from '../kernel/journal.js'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
 import { recordingBytes, swarmRecording } from '../shared/recording.js'
+import { EvidenceMemory } from './evidence-memory.js'
 import { checkInput, csvTotalCheck } from './org-checks.js'
+import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
+import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
@@ -80,16 +84,26 @@ export async function runOrgCli(args: string[]): Promise<void> {
   const [command, ...flags] = args
   if (command === undefined || command === '--help') {
     console.log([
-      'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json]',
+      'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
       'omnicog org verify --archive events.jsonl [--head sha256]',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
+      'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
+      'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
+      'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
+      'omnicog org memory list|history|remember|challenge|revise-source|resolve --database memory.sqlite --organization identifier',
     ].join('\n'))
     return
   }
-  if (command === 'analyze' || command === 'probe' || command === 'compare') {
+  if (command === 'certify' || command === 'verify-certificate' || command === 'memory') {
+    const files = { read: readText, write: saveOutput }
+    if (command === 'memory') await memoryCommand(flags, files)
+    else await certificateCommand(command, flags, files)
+    return
+  }
+  if (command === 'analyze' || command === 'probe' || command === 'compare' || command === 'compile') {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
@@ -98,7 +112,11 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const output = resolve(required(values.report, 'report'))
     if (input === output) throw new Error('Choose a report path different from the input.')
     const data: unknown = JSON.parse(await readText(input, configLimit))
-    if (command === 'probe' || command === 'compare') {
+    if (command === 'compile') {
+      const result = compileOrganization(orgCompilationSchema.parse(data))
+      await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
+      console.log(JSON.stringify({ output, result: result.result, specHash: result.selection?.specHash }))
+    } else if (command === 'probe' || command === 'compare') {
       const controller = new AbortController()
       const interrupt = () => controller.abort()
       process.on('SIGINT', interrupt)
@@ -145,7 +163,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
   const { values } = parseArgs({ args: flags, options: {
     ...outputOptions, input: { type: 'string' }, artifact: { type: 'string' }, ledger: { type: 'string' },
-    run: { type: 'string' }, resume: { type: 'boolean' },
+    run: { type: 'string' }, resume: { type: 'boolean' }, memory: { type: 'string' }, subject: { type: 'string' },
   } })
   const input = resolve(required(values.input, 'input'))
   const artifact = resolve(required(values.artifact, 'artifact'))
@@ -155,12 +173,28 @@ export async function runOrgCli(args: string[]): Promise<void> {
   const recordingOutput = values.recording && resolve(values.recording)
   const paths = [input, artifact, database, archive, recordingOutput].filter(Boolean)
   if (new Set(paths).size !== paths.length) throw new Error('Choose separate paths for each input and output.')
+  if (Boolean(values.memory) !== Boolean(values.subject)) throw new Error('Supply --memory and --subject together.')
+  const memoryPath = values.memory && resolve(values.memory)
+  if (memoryPath && [input, artifact, archive, recordingOutput].includes(memoryPath)) throw new Error('Choose a distinct memory database path.')
   const config = runConfig.parse(JSON.parse(await readText(input, configLimit)))
   const artifactText = await readText(artifact, configLimit)
   const ids = [...config.evidence, ...config.checks].map(item => item.id)
   if (new Set(ids).size !== ids.length) throw new Error('Receipt and check IDs must be unique.')
   if (config.checks.length > config.spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
   const checks = checkInput(config.artifact, artifactText, config.checks)
+  let memory: MemoryFact[] | undefined
+  if (memoryPath && values.subject) {
+    const source = new EvidenceMemory(memoryPath)
+    try {
+      memory = source.current({ organization: config.spec.id, subject: values.subject })
+        .filter(fact => fact.artifact.ref !== config.artifact.ref || fact.artifact.sha256 === config.artifact.sha256)
+        .map(({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }) =>
+          ({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }))
+    } finally {
+      source.close()
+    }
+  }
+  const configurationHash = hashJson(memory === undefined ? config : { config, memory })
   const models = modelRouter(config.routes, config.spec.roles, process.env)
   const ledger = new OrgLedger(database)
   const controller = new AbortController()
@@ -168,7 +202,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', interrupt)
   try {
-    const { head, state } = await runOrganization(ledger, { ...config, run, artifactText, checks, configurationHash: hashJson(config),
+    const { head, state } = await runOrganization(ledger, { ...config, run, artifactText, checks, memory, configurationHash,
       models, resume: values.resume, signal: controller.signal })
     if (archive) await saveOutput(archive, ledger.export(run, head.hash))
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)

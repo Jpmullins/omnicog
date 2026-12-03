@@ -131,6 +131,10 @@ Use **Open recording** in Omnicog to inspect the exported result, and `org proje
 
 OpenAI, Anthropic, Gemini, and compatible routes use the configured price per million tokens to account for the approved budget. Set API credentials through the route's `OMNICOG_CIE_…` environment variable. The journal records request and response digests, provider usage, and the model's submitted claim or assessment. Choose inputs that are authorized for the connected model routes.
 
+Use `org memory remember` with the verified journal, its head hash, and the original artifact to remember a reproducible checked fact. Supply `--memory <database> --subject <identifier>` on later runs to include current facts in the run's pinned context. `org memory history` shows source changes, contradictory results, and explicit adjudications. Use `org certify` and `org verify-certificate` to issue and verify a decision against an Ed25519 signing key you control. The [memory example](research/experiments/verified-memory/README.md) contains the archived records.
+
+Use `org probe` for behavioral measurement, `org compare` for paired verification, and `org compile` for budget- and calibration-gated configuration selection. Run `omnicog org --help` for file and command options.
+
 ## Swarms from CSV files
 
 Choose **Add CSV** in **New swarm**, then describe what the swarm should do with each row. The app creates one assignment per data row. The coordinator uses the objective and column names to write the worker and review briefs. Each worker receives its own row. Batch reviewers compare reports with their source rows, and the final verifier reviews the batch results. The coordinator can group the map by a relevant column with up to eight distinct values. Use **Configure → Execution pool** if you want paired workers to execute the assignments.

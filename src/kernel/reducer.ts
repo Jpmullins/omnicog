@@ -1,5 +1,5 @@
 import { hashJson } from './canonical.js'
-import type { EvidenceReceipt, OrgEvent, Submission } from './events.js'
+import type { EvidenceReceipt, MemoryFact, OrgEvent, Submission } from './events.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
@@ -22,6 +22,7 @@ export type OrgState = {
   artifact: ArtifactPin
   objective: string
   configurationHash?: string
+  memory?: readonly MemoryFact[]
   phase: number
   outcomes: readonly RoleOutcome[]
   evidence: ReadonlyMap<string, RecordedEvidence>
@@ -90,7 +91,8 @@ export function peerView(state: OrgState, role: string) {
       .sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0)
       .map(({ text, evidence }, index) => ({ slot: index + 1, text, evidence }))
     : []
-  return structuredClone({ objective: state.objective, artifact: state.artifact, phase: phase.id, claims, evidence })
+  return structuredClone({ objective: state.objective, artifact: state.artifact, phase: phase.id, claims, evidence,
+    ...(state.memory?.length ? { memory: state.memory } : {}) })
 }
 
 function recordOutcome(state: OrgState, roleId: string, outcome: Outcome): OrgState {
@@ -146,9 +148,12 @@ function adjudicate(state: OrgState): Decision {
 export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgState {
   if (event.type === 'run.opened') {
     if (state) throw new Error('The run is already open.')
+    if (event.memory?.some(fact => fact.artifact.ref === event.artifact.ref && fact.artifact.sha256 !== event.artifact.sha256)) {
+      throw new Error('A memory fact refers to an older revision of the run artifact.')
+    }
     return {
       status: 'running', spec: event.spec, specHash: hashJson(event.spec), artifact: event.artifact, objective: event.objective,
-      configurationHash: event.configurationHash,
+      configurationHash: event.configurationHash, memory: event.memory,
       phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
     }
   }

@@ -57,6 +57,8 @@ The [Experiment 0 pilot](../experiments/behavioral-metrology/README.md) captured
 
 The [paired verification comparison](../experiments/paired-verification/README.md) recorded 24 pairs across three conditions with one local model family. The shared-check arms tied on false approvals. The institutional arms had extra false rejections, and the two check-free reviewers had higher false approvals. These are small synthetic cohorts and the rare-error gate remains open.
 
+The [evidence memory check](../experiments/verified-memory/README.md) reproduced a source update across two model-backed decisions, then verified the conflict and operator resolution. A deterministic 100-revision check covers stale-state exclusion. The Experiment 4 comparative effect remains open.
+
 ---
 
 ## 5. Commercial Assumptions (Unvalidated — To Be Tested in 30 Discovery Interviews)
