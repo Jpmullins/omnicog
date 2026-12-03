@@ -15,7 +15,13 @@ import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/o
 import { OrgLedger } from '../src/runtime/org-ledger.js'
 import { institutionAt } from '../src/shared/institution-observation.js'
 
-test('A fork inherits the head-pinned draft once and executes only the counterfactual review', { timeout: 15_000 }, async t => {
+const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
+const exec = promisify(execFile)
+const commandTimeout = 15_000
+// Each scenario starts six or more CLI processes serially on native runners.
+const scenarioTimeout = 60_000
+
+test('A fork inherits the head-pinned draft once and executes only the counterfactual review', { timeout: scenarioTimeout }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'cie-fork-'))
   const urls = new URL('../../research/experiments/csv-reproduction/', import.meta.url)
   const parentPath = fileURLToPath(new URL('clean.jsonl', urls))
@@ -44,8 +50,9 @@ test('A fork inherits the head-pinned draft once and executes only the counterfa
   const configuration = join(root, 'run.json')
   const ledgerPath = join(root, 'ledger.sqlite')
   await writeFile(configuration, JSON.stringify(config))
-  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
-  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, 'org', ...args])).stdout)
+  const run = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cli, 'org', ...args], {
+    signal: t.signal, timeout: commandTimeout,
+  })).stdout)
   const destination = ['--run', 'counterfactual', '--input', configuration, '--artifact', artifact, '--ledger', ledgerPath]
   const fork = (...args: string[]) => run('fork', '--parent', parentPath, '--head', draftClose.hash, ...destination, '--reason', 'Change the review prompt.', ...args)
   await assert.rejects(run('fork', '--parent', parentPath, '--head', parent[3].hash, ...destination, '--reason', 'Too early.'), /phase boundary/)
@@ -76,7 +83,7 @@ test('A fork inherits the head-pinned draft once and executes only the counterfa
   await assert.rejects(fork(), /cannot change roles whose work it inherits/)
 })
 
-test('The CLI executes, resumes and independently verifies a compiler-selected charter', { timeout: 15_000 }, async t => {
+test('The CLI executes, resumes and independently verifies a compiler-selected charter', { timeout: scenarioTimeout }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'cie-compiled-run-'))
   const fixture = new URL('../../research/experiments/csv-reproduction/', import.meta.url)
   const artifact = fileURLToPath(new URL('measurements.csv', fixture))
@@ -121,8 +128,9 @@ test('The CLI executes, resumes and independently verifies a compiler-selected c
   }
   const save = (name: string, data: unknown) => writeFile(join(root, name), JSON.stringify(data))
   await save('plan.json', plan)
-  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
-  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, 'org', ...args], { cwd: root })).stdout)
+  const run = async (...args: string[]) => JSON.parse((await exec(process.execPath, [cli, 'org', ...args], {
+    cwd: root, signal: t.signal, timeout: commandTimeout,
+  })).stdout)
   const compiled = await run('compile', '--input', 'plan.json', '--report', 'compilation-report.json')
   assert.equal(compiled.specHash, specHash)
   await save('input.json', { ...config, compilation: { plan, planHash: hashJson('different plan') } })
