@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "stages": [{ "id": "specialist-evaluation", "kind": "specialist-evaluation", "input": "evaluation-input.json", "report": "evaluation.json" }]
+}

@@ -1,0 +1,17 @@
+{
+  "model": { "id": "qwen3.8-27b", "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a" },
+  "route": {
+    "id": "local-reference",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "maxInputTokens": 4096,
+    "maxOutputTokens": 8,
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "temperature": 0,
+    "thinking": "disabled",
+    "timeoutMs": 90000
+  },
+  "budget": { "inputTokens": 1179648, "outputTokens": 2304, "costMicros": 0, "inferenceCalls": 288, "toolCalls": 0 },
+  "concurrency": 6
+}

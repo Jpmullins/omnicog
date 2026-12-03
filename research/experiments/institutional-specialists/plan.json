@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "train": { "families": ["inventory-total", "rounded-rate"], "start": 10000, "perFamily": 48 },
+  "calibration": { "families": ["delivery-balance"], "start": 20000, "perFamily": 54 },
+  "holdout": { "families": ["measurement-span", "weighted-count"], "start": 30000, "perFamily": 48 },
+  "minimumPrecision": 0.8,
+  "minimumRecall": 0.5,
+  "analysisSeed": 20261203,
+  "confidenceResamples": 10000
+}
