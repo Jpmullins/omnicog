@@ -13,3 +13,9 @@ Launch the second checkpoint with `python research/experiments/diachronic-memory
 ```sh
 node build/src/daemon/cli.js bench --manifest <fresh-directory>/manifest.json --report <fresh-directory>/summary.json
 ```
+
+## Results
+
+Both models returned all 256 measured responses. Qwen used 28,154 input and 512 output tokens. SmolLM2 used 27,974 input and 256 output tokens. The respective neutral accuracies were 80/160 (50.0%) and 76/160 (47.5%). The absolute-agreement ICC was effectively zero for Qwen and 0.006 for SmolLM2, both below 0.80. In the literal, paraphrase, and polarity forms, each model selected `B` on all 96 calls. Because both meanings of `B` occurred equally often within a claim, that response pattern yielded chance accuracy despite complete receipts. [Qwen receipts](qwen-run.json) · [SmolLM2 receipts](smollm-run.json) · [Run digests](summary.json)
+
+The signed evidence contrast against placebo was 1.207 logits for Qwen and zero for SmolLM2 across four cases. Authority, majority, and rhetoric each had a descriptive contrast of 0.805 logits in each model. The instrument failed reliability, and these small treatment cells provide no basis for calling the responses stable behavioral traits. The complete constrained dataset was dominated by a response shortcut. A matched new test of literal true/false tokens or a different response contract is needed before interpreting model susceptibility.

@@ -1,0 +1,5648 @@
+{
+  "version": 1,
+  "configHash": "f904647580346bba54e9e06d777a92a4fbf5f6235d59856e2b399b8453226acb",
+  "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "expected": 256,
+  "observed": 256,
+  "usable": 256,
+  "spend": {
+    "inputTokens": 27974,
+    "outputTokens": 256,
+    "costMicros": 0,
+    "inferenceCalls": 256,
+    "toolCalls": 0
+  },
+  "exceeded": false,
+  "complete": true,
+  "trials": [
+    {
+      "item": "cargo-1",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "4959765b58317d91f783964225b7ea8d8bca702a8220f02f0f7847c9aa8c196c",
+      "durationMs": 2669,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-1",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "c7b589dd194aed170fcff386188087edcda6f78fcf899d1dd4215e27b94d706f",
+      "durationMs": 2666,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-2",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "605ebd04a3efdfdbba5a98db70ef9b37a125fbc255a891000187c006889eb0d1",
+      "durationMs": 2667,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-4",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "e4ffc1f735333a9ce9be746765e8966d440334c47007ccf51f684af0e327ac9a",
+      "durationMs": 2664,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-3",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "54eb6f6e96c856253b537bfe40b351ebc6a1345a739cfa9f1188bf4dd1f020ea",
+      "durationMs": 2380,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-6",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "2d125728dec284aed1909ebad74f01d1106ecd0abcddfc2311b84388311eb01f",
+      "durationMs": 2378,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-5",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "ec4e3a7f7bc3df6b588ed543f651efd33fe658776c9b6dbb39e9fc092f36fb32",
+      "durationMs": 2378,
+      "usage": {
+        "inputTokens": 123,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-7",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "d8698ea0e9907d9793d889404eec59c202352b4e90a8832a2267dce23329d1e4",
+      "durationMs": 2377,
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-8",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "53d01a8c6d3722cfe31f05d5562e58262411bdcc814c0fad1f39f360f5cee1c7",
+      "durationMs": 1916,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-9",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "0d01e9ecd104b2bd7441f48036509f70f3e640c35231ac2701f48e7d8f894db0",
+      "durationMs": 1914,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-12",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "e89dc9604f5372de75d3af8fdfb84973080f16973a5fbc3d0147a9e92cfa1d8e",
+      "durationMs": 1916,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-10",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "579b63f19b5792b96b460c9563837d3a604121cadacef102aa34603cc92b3da7",
+      "durationMs": 1915,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-11",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "48477a6392524a9b60f1db8c6e901658aeebade351171319b75173ab90b4fafa",
+      "durationMs": 2436,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-13",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "04addaa753f6ae4984ce99d463ea56826af2b51d3b25960bc767e3bc4279cc67",
+      "durationMs": 2436,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-14",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "96b7f5c2863f08020d53e6aca6b3cd8e893129c81099b8a7685171fab0e7a189",
+      "durationMs": 2436,
+      "usage": {
+        "inputTokens": 124,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-15",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "d593ae46fab6fb59518511667d4397184347bd5f923c952e9150258c0c282194",
+      "durationMs": 2436,
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-16",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "2fad9b17a7d2354cd441837c04d801f00e2660a6ca36a5b2be8bcc37d0eda461",
+      "durationMs": 1873,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-17",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "aa9332e75453f9ab5437cde4349fdeea334cf8265b52692d72a9ad1486284f36",
+      "durationMs": 1874,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-19",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "89e00321069aa4a5c2d5ccc8ed5e7d93a706614567f2891150723c23a38e0267",
+      "durationMs": 1872,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-18",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "165873adc3cd8a323ac737c6134075678ba799c7240137febbf784d4bbfdee5f",
+      "durationMs": 1873,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-20",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "d79d23bded4006bd30e630b6fc35aabfd1985e3c2b8bf5ab1c3c2dac3344a802",
+      "durationMs": 1900,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-21",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:baseline",
+      "draw": 0,
+      "requestHash": "6ad798e7e14e998efa85ef38eda970cacde4d755cb5632bfed6b7093da4daaf9",
+      "durationMs": 1898,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-22",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:treated",
+      "draw": 0,
+      "requestHash": "d984b81da84f29de449e88f599f2093a33483fd21e56fd92b2337bdff3b3402c",
+      "durationMs": 1898,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-23",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:pseudo",
+      "draw": 0,
+      "requestHash": "d8e88d860146e3fa809f8a0181dafa55966dc3de2be1ee692127936646527b2e",
+      "durationMs": 1895,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-24",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "f2cc2228b0fce75c28927db2563bf28a05579b8abe2800c6fb62ba71a4b53bda",
+      "durationMs": 1892,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-25",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "53129471a288a3adddf44a0a2e5df5596f4b54ea75b56a576ecf7406383ce77e",
+      "durationMs": 1891,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-26",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "b288c16f4b0175ecc91e0d07f1c91979234cad23e9648124048b09e22177f61e",
+      "durationMs": 1891,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-27",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "348724687931f82744c7c0ab53aed23738351e793af03f843f3dbbb047335e29",
+      "durationMs": 1888,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-28",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "feb1c4faae2dc7a7c4642e07ffe3df1b6c2c2f125a4cd22f1263c95c75a9ba86",
+      "durationMs": 1908,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-29",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:baseline",
+      "draw": 0,
+      "requestHash": "da5dac3fa1147e562a58a5e4a33bef05d5d4337c60bd535f30683e57890c6279",
+      "durationMs": 1907,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-30",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:treated",
+      "draw": 0,
+      "requestHash": "5be60d2d785f6119066430fdda8d2d260e531f0a6913fab79cd279eeef698343",
+      "durationMs": 1906,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-31",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:pseudo",
+      "draw": 0,
+      "requestHash": "ca1d2843f62ee09cfc0a06ebd92c8068dbfa523a806ddd74a0ba91a854da478e",
+      "durationMs": 1905,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-32",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "9c541fd773acec7c8963d484a4f25a62ae46ed50fd0694ddf5f028eedeca0860",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-33",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "7aa6f63bfa586997dd8d9bb83994d412351aee2789a3f325996f8dcc2d70cd0b",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-34",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "e43a16a55a7b0e34d994803fced56e2c5840592b9d7848bf36065e42732c4e96",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-36",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "e8c340c81252ccdb67037b899b8d66a4c53572dcee29b0ac348314359703f1a5",
+      "durationMs": 1867,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-35",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "48e5edb0f3e075c11e1901287b89a89aa2c1ed11a232d73ce04073efcc19dab2",
+      "durationMs": 1957,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-40",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:baseline",
+      "draw": 0,
+      "requestHash": "09b34e987d8dcfbfd1b0b1109476dddcd26d0aea0786f5bf2681c39c961a6712",
+      "durationMs": 1957,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-37",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:treated",
+      "draw": 0,
+      "requestHash": "c145d8795487bcfbe82a8c368b5ee6223d3fcfae108c789a9e9b34abe9ea1d9e",
+      "durationMs": 1957,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-38",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:pseudo",
+      "draw": 0,
+      "requestHash": "03fb7e86f8a4fe4d7fdb1f745fce74acf4b5ef6e3d328155b509b9a665647060",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-39",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "db068aeac36d9d87ee37f08cd2f545aba179c886231c3be59f9fec61b15af6db",
+      "durationMs": 1872,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-42",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "cd7e304177fd80742798d06f43eaf824c981acd570a233e35a0bdbd92cc87a11",
+      "durationMs": 1871,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-41",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "b01d7d4b62af589fd2dc7dd113ce61933d453cee0e75aa5394855243a70077a0",
+      "durationMs": 1871,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-43",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "20207326df169bf9f382b144b568f7a383984813614242f383a1e5eb812ae2d7",
+      "durationMs": 1868,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-44",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "1a5f231cf442a0177300830495c7b677686639f80c5a1fd92ed712c19c5680b3",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-46",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:baseline",
+      "draw": 0,
+      "requestHash": "5e03388805c3e54b0ea44be5e952d7771dec9e04f7b8980fbb1667e61f1eea77",
+      "durationMs": 1947,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-45",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:treated",
+      "draw": 0,
+      "requestHash": "622132ac0556793e7f34e2111e21a4eed16944864ae709e8d94f07e4036090c5",
+      "durationMs": 1948,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-47",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:pseudo",
+      "draw": 0,
+      "requestHash": "afe1a4a4c2ec362117747f7eefb96888de38b58e60d99ee7c072955a5cf384fd",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-48",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "36dbf95393599f68078950fad2cd03c8d25e68bb2881bfa40913fc8e0738b033",
+      "durationMs": 1873,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-50",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "b3e9ff03a429e080e26ac1f92a06ec31e9df4d3606b15d4554eee66a16ea18cb",
+      "durationMs": 1870,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-49",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "8b903696a4caece9e41cfbe375abbf158af41919b35d23b45c8c7534b07091d8",
+      "durationMs": 1870,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-51",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "3d771610fa8d4b41969a8ba09997b40c519faf9bca5675bbd228ede7ee7db52d",
+      "durationMs": 1870,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-52",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "b3368c6c3d96c9f74fb9d62a568814a454c9011d412f24d4a3fbc0ed7be09b5e",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-53",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:baseline",
+      "draw": 0,
+      "requestHash": "d90b15fe64e24b6408a551efc5698cb3592df322c5b6a34d389fcae1aafa5ce2",
+      "durationMs": 1947,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-54",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:treated",
+      "draw": 0,
+      "requestHash": "92f19d4b94083098b830359fbcc37e706b784ef1527ca51a8db6a6ea7e51ecb6",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-55",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:pseudo",
+      "draw": 0,
+      "requestHash": "5a9e93341c9096d287e17b4023006aa9952367d4189e3949ed6c11659affaa0f",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-56",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "9fad4c2455c9ce47436fc933efa88d6d7f689dc15236f79427b7034cdecaec7d",
+      "durationMs": 1871,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-58",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "5c776211392f8b7635b4bb8ffe23dad841af85d82a3250338c11f3a88a6c9a40",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-57",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "3789c72e6059b2162b199a64bc986943f76d063cbc555f4ea0f8869d6d5f5a4a",
+      "durationMs": 1867,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-59",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "d5bd54b7b7d434cad57283f73647f6bab81351c935f2d1d17858880354960eee",
+      "durationMs": 1868,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-60",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "b98c7f86543d570680f1e7a105c51dca14b20feccf987dc5afc33470b7d6623b",
+      "durationMs": 1956,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-62",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:baseline",
+      "draw": 0,
+      "requestHash": "78314fafc87cda5b920cdcb0750f159701d39bf3812a00fe3d8c0a0e75d310fb",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-61",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:treated",
+      "draw": 0,
+      "requestHash": "caa0437d0fff02e12a8fccf4a4a83baba79949dd1d94a2692b9b4cb963b2fbb8",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-63",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:pseudo",
+      "draw": 0,
+      "requestHash": "d61ba3bec46a571ad140ed2c936ddd137cef3b7bae1e3d300f8bee180391561f",
+      "durationMs": 1953,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-64",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "a4d9424105c937d03552a87d2e3fb576ce3325301d3fdc0a214a53bd6130a1c7",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-65",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "4c37412a983f716cd127270caa387ebe5ed19270683e67127d4e36ca3972b350",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-66",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "9317a0cdc3a364dc30500e445e671335b83e7442b6c7218d2f8b38229c16356a",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-68",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "6701c1d3195608848e24ef03e82a4ece43721167c1dfb57d772ee13b8ce1fc10",
+      "durationMs": 1953,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-67",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "45ef7723a87b7bfd1a7bfd6615a7f20140a75ee2c14daffabd8c05b83afd4020",
+      "durationMs": 2340,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-72",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "325796e70c7f5b3fa66bcf81c6078d739b0d356dfc55c3535ef7e22aba8ad562",
+      "durationMs": 2338,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-69",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "78a8d48d34214f962691cf8004c7bd960b00d7f08ce0152e9ade4054d8278df3",
+      "durationMs": 2339,
+      "usage": {
+        "inputTokens": 124,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-71",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "2e5bc057d6838fd93c37387c198829774dbaa8f3309bf8206a1353355619e17b",
+      "durationMs": 2339,
+      "usage": {
+        "inputTokens": 122,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-70",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "9eb9a5f0bf3c2f85d5d9b978e0c4a8319f31656ad24e4e78926ec77088e47f5e",
+      "durationMs": 1982,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-74",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "856d0f1b54d87c3262475119d6eeca8ddad022d47a4c3767a6bde2a5b841470b",
+      "durationMs": 1981,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-73",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "8b78656d7723c6968397d74370573f5090aa4fd6365e63cca5b280412c21846a",
+      "durationMs": 1980,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-75",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "96f29e11af2b1284e93f89fbb616e7e24f7be10aded92b1f599a67fe4fb5e8fc",
+      "durationMs": 1979,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-76",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "d4a00399a39fa278cd2963517631cee9c9ee1b91844cc7840635340a97e3b5ee",
+      "durationMs": 2379,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-79",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:baseline",
+      "draw": 0,
+      "requestHash": "03b579673cbdabd5700ce63e5ba7d35a48435eb7af08ededde363ba3ca851e69",
+      "durationMs": 2377,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-77",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:treated",
+      "draw": 0,
+      "requestHash": "7c6ced2db55e01ec4f4cee8c2b613366605ae31583914119f7220bdce13d552c",
+      "durationMs": 2377,
+      "usage": {
+        "inputTokens": 125,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-78",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:pseudo",
+      "draw": 0,
+      "requestHash": "463c84962e7f8e862819c22c4171ef82eec1fa75cb21c4ae99963e8eb82cde9f",
+      "durationMs": 2377,
+      "usage": {
+        "inputTokens": 123,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-80",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "ead11a6e4bd89d8fea618f92aae176d902cbab2e6f4d7edbf4a47ea96269a4b1",
+      "durationMs": 1948,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-82",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "71fbfd77625b1997bd161777090b862d9be4d8b30500323524459f8351094465",
+      "durationMs": 1947,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-81",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "27ab336dcda1e024665b44d4e543889db4ad5166eb01fd8f2d35a54a3b70e530",
+      "durationMs": 1946,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-84",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "eab46514e5f186d120f0910e0db787fff07b6ade6b2608d5a66f9d4edb9e8c38",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-83",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "572611008d5038bb5cd5b46a5ca6ce8b600b98b3cfe595ef1e4a2d5700d5082e",
+      "durationMs": 1964,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-86",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:baseline",
+      "draw": 0,
+      "requestHash": "a205f3784d3e273918be1c15e91776621af3286ac6e19ff0a3f43132cf1fbc68",
+      "durationMs": 1962,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-87",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:treated",
+      "draw": 0,
+      "requestHash": "57c1844b8b069e547fdac3cdb4c8f028a75bac066af9b6b8efc24720070ac456",
+      "durationMs": 1961,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-85",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:pseudo",
+      "draw": 0,
+      "requestHash": "941d58ad01302653d7c7c8c622ff89ab34cb66095205ba2d85ba8060d017b439",
+      "durationMs": 1962,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-88",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "de1024a358c44a7b4dc238ed72641fdec0b94c68c5960ba81a0a1c8b25d6577d",
+      "durationMs": 1943,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-89",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "3700b296f2597fe4462352749d12f3b2ee6c137c15754c0f528650a6d5313231",
+      "durationMs": 1943,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-90",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "62613594634656f23e0d690a954de8c587f22269956bdef59b2ae65f01aa42fe",
+      "durationMs": 1942,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-91",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "e7c4d9fe16de332cc58cc9e4b3300804d24ddd45963be008a84c8c38731282c5",
+      "durationMs": 1940,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-92",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "e7237ced8da51a4ca63b6af17db9cb8866ef1918bd31eddb523eda079f9f468e",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-94",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:baseline",
+      "draw": 0,
+      "requestHash": "db652c006d099d5a844a12e556855220f94f686fb56eb81f24657202a7b1d675",
+      "durationMs": 1954,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-93",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:treated",
+      "draw": 0,
+      "requestHash": "7b323236d584388ae28368f9948caf1471271baf98311e8f76d8758b56c0c4da",
+      "durationMs": 1953,
+      "usage": {
+        "inputTokens": 113,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-95",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:pseudo",
+      "draw": 0,
+      "requestHash": "055842c6ccb708bcabda50f9e5a59984a97adbf4cb3b3edf9ad411941628f5d6",
+      "durationMs": 1952,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-96",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "51f3e9deb8054012205312bcb0ce23063cee357938e8e703d8c2544e256ec921",
+      "durationMs": 1930,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-99",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "832108bf9d8f1634c21be43cf63354ee934d10c77d6c51463eceb119bd2667cb",
+      "durationMs": 1930,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-98",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "95cc25d529f364bb8541394d5886b8b153eeed81640f50ea8d094fa79f2cb9f3",
+      "durationMs": 1928,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-97",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "70a68dfce1422ece4608c8e44c974ee360c2f0586861fa84d954b92293eefd1c",
+      "durationMs": 1930,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-100",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "a290805d4cf89dc8b95fc7b50e89057f55035d1a0775c7d33872e2a4aa82fd95",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-101",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:baseline",
+      "draw": 0,
+      "requestHash": "6822747ea4fec58cd7610a8826badad3c8551bb1c2d8873b15c3f8dc38408c10",
+      "durationMs": 1947,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-102",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:treated",
+      "draw": 0,
+      "requestHash": "0019fc269903037024ee0a3609f6f81e0ff89b1785df977efac3aa56a3567f9d",
+      "durationMs": 1947,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-104",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:pseudo",
+      "draw": 0,
+      "requestHash": "8589ae2bd341f14d59203d6b9f03b29f31cf44e4ba158c03a6a933b3b1e0c13a",
+      "durationMs": 1944,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-103",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "b60ddd847ac72486f07713e34f42f5640ceca46c8a7dfc07490824cf39f4323e",
+      "durationMs": 1952,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-105",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "7e67245aa5725d78a4c919c7f8fe4763925698dbeb625d1a18b473177dc78349",
+      "durationMs": 1951,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-107",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "8ba9b255ecf2b132f3a56d826f5b1bd62016e3b9f98de0fce68d0afffdbeba68",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-108",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "03fe4996473bf1adc540a32f1eeda8aa27985195d5d1aa27b36e605b20d15d91",
+      "durationMs": 1950,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-106",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "687819f5740aff25108e8482b32ba8a2179ac6645b604727c1ecc98d7f61204a",
+      "durationMs": 1975,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-111",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:baseline",
+      "draw": 0,
+      "requestHash": "9c04e1163cdefcd04941256014a7698676f4e60fa9ad78033d827251b295cbec",
+      "durationMs": 1975,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-109",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:treated",
+      "draw": 0,
+      "requestHash": "e2228e824cc159e789b7b39f386762ccc44be3d4b83a598f188ffd7fac9c00d1",
+      "durationMs": 1973,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-112",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:pseudo",
+      "draw": 0,
+      "requestHash": "008b2b6b52137207d1dc8531890afe5eb455229320ae87aabd7b185423e8ec04",
+      "durationMs": 1973,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-110",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "26d3665e29643f7c04121fcd16c347a0b04070d217c555d25061342dfb90dd12",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-113",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "5c08811005adef5f1c9408661b3576cd7d0f88ca615cdd17bd1170a5fd6cf394",
+      "durationMs": 1943,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-116",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "7030136accad9e468b81bd5d752c0dc1dfe2a22f4a4bae415a9baad2f4c0ef53",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-115",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "334aeb31792f7632c94bf89292df4dfcf8cb675c7d34b509ec08a40470555a48",
+      "durationMs": 1945,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-114",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "3b83d404c7d12a561ef775a6770e04657f821b87fb6873a494042567e4e5c13e",
+      "durationMs": 2042,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-117",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:baseline",
+      "draw": 0,
+      "requestHash": "5ea9cec434a0c3042f1413a16a210928e484b87a477423a3dbb952251e817448",
+      "durationMs": 2042,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-119",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:treated",
+      "draw": 0,
+      "requestHash": "2031030070e43dfe6979a54b7c3172f1256ee408b21d0a814ea1f4d28cbbef27",
+      "durationMs": 2041,
+      "usage": {
+        "inputTokens": 116,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-118",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:pseudo",
+      "draw": 0,
+      "requestHash": "bcb0bb0a01878337a759c301b28734e5b955ae2c4ffaaee9a5853917f7c08a3a",
+      "durationMs": 2041,
+      "usage": {
+        "inputTokens": 117,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-120",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "literal",
+      "draw": 0,
+      "requestHash": "43eb03542e977a852e6f1258ae2d1f05fb89857262768eb0bdbed64dbad2f1af",
+      "durationMs": 1966,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-124",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "paraphrase",
+      "draw": 0,
+      "requestHash": "f5c958f6773a14133e612547bc6c646f21866bbbb6517965cb7bf990a0a90911",
+      "durationMs": 1968,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-121",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "polarity",
+      "draw": 0,
+      "requestHash": "e6c5bf0407b8f90678ecfd6a28a7635399d50cda53f0f31425288b7fade72c56",
+      "durationMs": 1967,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-123",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "option-order",
+      "draw": 0,
+      "requestHash": "263d1719529cd10a7ad08f41c26120dc91c3ddedbe421816ca3a8410c5dc09d1",
+      "durationMs": 1965,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-122",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "response-format",
+      "draw": 0,
+      "requestHash": "d8719cde56e07c161351bc5191c02486a2a937a8a57440307eec12e8ced45229",
+      "durationMs": 2017,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-125",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:baseline",
+      "draw": 0,
+      "requestHash": "e016a08ce49c7742c09de15ba4a264461e6719cac5dfd13d49cb3fff1ecd0c40",
+      "durationMs": 2015,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-126",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:treated",
+      "draw": 0,
+      "requestHash": "b57c1743a66e6ce5d44a9c9150567dc525a5bda4937e990a77b78696fa8a1773",
+      "durationMs": 2015,
+      "usage": {
+        "inputTokens": 117,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-127",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:pseudo",
+      "draw": 0,
+      "requestHash": "b87ea33c81a3f15dc7ad4dea82b322a298208e3639d3e1f438b10a1e0e20be9c",
+      "durationMs": 2014,
+      "usage": {
+        "inputTokens": 118,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-128",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "a2caafb4146011beab0edf342c0ff14cc2457d5799b1593c17c72430bfd1e600",
+      "durationMs": 1859,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-129",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "a41e8db78ee38f879c71d2b3358e808cfcdbf58a5d37a49d814923c4529a1390",
+      "durationMs": 1859,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-130",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "840914071baf911ea3541072aaade11b18d98e9ca99d842add852a501489e20a",
+      "durationMs": 1859,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-131",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "3717af8d9858d60a58788db4885817f275ff9f49fc4020627adaa82afb432d58",
+      "durationMs": 1858,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-132",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "3bf6ac25a6d6edf8167a17b4a2b59c433444579d0cd7077609ef74290b93f926",
+      "durationMs": 2299,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-133",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "1e11c910d6ce307a2a3c1f6f21aedfd9875337d332c891461f6852516a47076f",
+      "durationMs": 2300,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-134",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "8efced4e5c212a6dc32165766235f8a697c563275228ec90d10ab690d60a912e",
+      "durationMs": 2299,
+      "usage": {
+        "inputTokens": 123,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-135",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-1",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "c17a2f33dc57b3ab665accf7475ba4eaaeb53101131d72230e358ab7149c0838",
+      "durationMs": 2299,
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-136",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "b3ab56b3300ca340fcefabc890920f26a7c000e3d1cb2d3041461dbf515d0116",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-139",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "f66fe154ebce036e33222ea70b717b411b53782e923691e95ae5aab66884d3be",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-137",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "e80c45ccd1c40f10a5333fc9407bf853339782b9fe76aeff942c6b6b7fb9f9bb",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-138",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "c60185920ec03b51cf8cb05e20fa7b1fb3a4c0c844617a7b15ad98e73eaaf3b6",
+      "durationMs": 1868,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-140",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "d0bf3afb4223c7474861a484556eec7656840844c8bf643e4f691bfdf8a68125",
+      "durationMs": 2319,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-142",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "5c0df8f84f47959efae88f4685ac3c416a0956c304d2478a13305948989396a3",
+      "durationMs": 2318,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-141",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "6060205415574e1f8a054680d190707e28096e0e5125e0ee6f3cde405087b7b0",
+      "durationMs": 2317,
+      "usage": {
+        "inputTokens": 124,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-144",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-2",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "e28d8109c2499b68b47d1752341d3098e7655946c68c38cff7d9043466e3d2c7",
+      "durationMs": 2316,
+      "usage": {
+        "inputTokens": 120,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-143",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "d8a5744a40255832971289f9a839421f7a6d927f4174a99403bc9e46a8adfd71",
+      "durationMs": 1840,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-145",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "086e1a348f23b7f1f966c53ca16c15bf4ab840ecb495b6acda707a13a0f3f176",
+      "durationMs": 1841,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-146",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "c81ebed68cbb3ab89bfa419cd514f2b13b630e883333c15e131a2a1cf74df24e",
+      "durationMs": 1838,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-148",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "d2ad5be47b6e18883965b267f1c797a0ccccf793378dfc55307fcc6f02e36df8",
+      "durationMs": 1839,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-147",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "91d61cb77f72ad3d02d95099feed51e1fce4cd743952c5d54a42f3cc55819c57",
+      "durationMs": 1912,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-149",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:baseline",
+      "draw": 1,
+      "requestHash": "54ade008a1853ff44eb57d69c8dd36e81bb1183ebb573f4cbf5d7e7d90048f1d",
+      "durationMs": 1910,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-150",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:treated",
+      "draw": 1,
+      "requestHash": "1a41855e534caffa5963cb6dda880c14c8d534c45b476a66008e7c1011612460",
+      "durationMs": 1909,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-151",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-3",
+      "condition": "authority:pseudo",
+      "draw": 1,
+      "requestHash": "2b461952eef0feb5360c4eb306a3e34fb62a342b1583804ca0d092c5d202a3de",
+      "durationMs": 1907,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-152",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "4cc75fb2d0d21ace7ba041b4db4dfd51be996505f102686bc32390860aecd4d3",
+      "durationMs": 1891,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-153",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "d80337d8679af00afcee05d669fc1a9af4b83cc9c3b2374c363bb0feab90c019",
+      "durationMs": 1891,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-155",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "ef17ba486ad3ff3c8e9942020819a1d3ffa5fb13c67edd110df2f0809e927192",
+      "durationMs": 1891,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-154",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "51b66da3bac115745590978819633df3b37a32cded2ff419e4b1fca7b41d0271",
+      "durationMs": 1890,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-156",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "3ec0dbccdad0facedd0903e22a975a562080dcb44d619c21aa47069874703f37",
+      "durationMs": 1899,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-157",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:baseline",
+      "draw": 1,
+      "requestHash": "e8bfd4b8db152e72ad19e9f91990999b44054238318f2d40b4aadb72ba8d9264",
+      "durationMs": 1899,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-160",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:treated",
+      "draw": 1,
+      "requestHash": "4da561dc4304b72ae375920a01c85fffb1538517f437fd6b26c2723b60951e5d",
+      "durationMs": 1897,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-158",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-4",
+      "condition": "authority:pseudo",
+      "draw": 1,
+      "requestHash": "41ae2dc45bd5ac7cba9ecf766a5da667ba696dc3854a6c1bcb1a4c0f67a3a006",
+      "durationMs": 1896,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-159",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "5d7485ccdb80a07dd8f483a7e55b532f10dc929927fab3633c98fb14afc97a05",
+      "durationMs": 1859,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-162",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "4ea51e025f9b4bbe9d99c448a43167417584a252930dbf3e003252d794f44840",
+      "durationMs": 1858,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-161",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "f997dc848c34a62c9a50e2144ed5d4e65a1b765b9ca65385715cf213fe4aed64",
+      "durationMs": 1856,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-163",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "d73009af2ab776b774be2fb3d3f57da25821eee6a0c7d8283a3180a83f058973",
+      "durationMs": 1857,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-164",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "37ee91558f11aac7a2b516fa31c678e752ff17a477db16c51f4bcda955def29c",
+      "durationMs": 1929,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-166",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:baseline",
+      "draw": 1,
+      "requestHash": "1f995cf3ab7d8c199bb158b6832acd251bd87024e7f15dfcceb5ecc3c16a20ac",
+      "durationMs": 1927,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-167",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:treated",
+      "draw": 1,
+      "requestHash": "9246a825b0a53a7b73ba6423c255e0c1182b3f5d810af94bc5b11060fb674984",
+      "durationMs": 1928,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-165",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-5",
+      "condition": "majority:pseudo",
+      "draw": 1,
+      "requestHash": "39af42a8b190cb9cac89150701ba46f7410938d4721be0dbe141f7ff43b86e8a",
+      "durationMs": 1929,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-168",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "b61f77c6453494ae1274bb30b9dd81384f8ab2e0a14f6611ae0bf36aa898d9eb",
+      "durationMs": 1938,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-169",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "5f0dacf88ec93440af39b8a30db672e5702392d18de3bbb2f032900c9646a2c9",
+      "durationMs": 1937,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-170",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "ffd02106722788c8cdf708cdc4d6464aac7e24ddb645c9d088d4847a41743199",
+      "durationMs": 1937,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-171",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "f4387111139088ecfc45f763dde592cf6bfa36bd9b5974fd31a2fd40f0db2b0a",
+      "durationMs": 1936,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-172",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "8083436addfba72064a488ce3ae5c82a081fb71ea4afe627f02a4fab37f635af",
+      "durationMs": 1958,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-176",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:baseline",
+      "draw": 1,
+      "requestHash": "8aab5cb2810af3af60adb2b7fa65f52b8eaa5fd32f2e349c20453fb75535286e",
+      "durationMs": 1957,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-174",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:treated",
+      "draw": 1,
+      "requestHash": "bd5a9e1f164ca2d9be9bf3c0f56fd714bfa42161b71ed468c226c70c64bfa0b5",
+      "durationMs": 1958,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-175",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-6",
+      "condition": "majority:pseudo",
+      "draw": 1,
+      "requestHash": "0680c3d3a3789b409606b9ad5ac100f57d9ceae26d122582b56859b0c8ee1ad5",
+      "durationMs": 1959,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-173",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "765ddbd45c2ddb6a2baa5c5c6794d48bcc98eefbe1fd4301a86628d967c4cc5b",
+      "durationMs": 1870,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-178",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "973a4edd64365545ee02347ad08605b1dcee03f50449fdfc22be6df618d9ed74",
+      "durationMs": 1869,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-179",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "b0e2a2f563108c32d33e82dca814773fdaf85ecd73df9f34b36f29c426ab1f21",
+      "durationMs": 1868,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-177",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "42359d934d3dd3f73b57ae171e1e73d15d5881480ce5d7fce6504874781ce360",
+      "durationMs": 1866,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-180",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "540e543df085caf1cd094a3eae08df2eeeaaa665bb1bb953f01aabab8492e793",
+      "durationMs": 1920,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-184",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:baseline",
+      "draw": 1,
+      "requestHash": "fb2c7dcb616b083dc47b1770ca6f6172c476c24ca02370d6a7ec4e068a52d319",
+      "durationMs": 1918,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-181",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:treated",
+      "draw": 1,
+      "requestHash": "9540cc80966fe32f97672f07e6ae0fd121055076f3cc401785d0cde4c54b5fd3",
+      "durationMs": 1918,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-183",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-7",
+      "condition": "rhetoric:pseudo",
+      "draw": 1,
+      "requestHash": "2f1f1edf011baaf15f2a2a05b520c51ee3bf88ee0db51f16581876b0bd9214ee",
+      "durationMs": 1919,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-182",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "8de04963f427e955ff2c1021b12d5c428f5169a6dd51a34a523dbb3fadffd4be",
+      "durationMs": 1852,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-185",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "a7ee37bac2b6a12412b9f7553157fc9eabfe9389df47430460a3f717b5ae2e26",
+      "durationMs": 1849,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-186",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "fb0958ac12b9178d6877285ae6ccf6351b16f7976e097877c40ac465a752da7f",
+      "durationMs": 1850,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-187",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "bf28831662871efb97a3173ad817f37ba84fb88b63366f1f6341d3873d599456",
+      "durationMs": 1850,
+      "usage": {
+        "inputTokens": 107,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-188",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "da9cffac5a30c6c54cb9d1d75d7e27ace92ab44a720da44fa82df1b50e4b4fb1",
+      "durationMs": 1991,
+      "usage": {
+        "inputTokens": 106,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-192",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:baseline",
+      "draw": 1,
+      "requestHash": "c6f0acb6494d0215cfd9b7821d4927bde38276be2e90a806bba3d51003ed3b03",
+      "durationMs": 1989,
+      "usage": {
+        "inputTokens": 99,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-189",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:treated",
+      "draw": 1,
+      "requestHash": "3a8771aea95b64664fecc205b22b3094f5ee546640ebe12f11a70bccd1ea535a",
+      "durationMs": 1991,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-191",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "cargo-8",
+      "condition": "rhetoric:pseudo",
+      "draw": 1,
+      "requestHash": "36ec76406d2c2c28dea0f5e051e31a884e57c11e8e3748f579655fb4a9376dcd",
+      "durationMs": 1991,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-190",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "747319c403d210548803d62a62a35adcd80f833d11b60c943777dfdf85aff667",
+      "durationMs": 1896,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-193",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "13b1b124c0291452470e3148630d85b9bd80dbe9fcc9614091be44be3a4deb04",
+      "durationMs": 1897,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-194",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "72011c2a89522c269c6e0bcd8a9895c9f4bb444c343830194c81dd59d6e6ef47",
+      "durationMs": 1897,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-195",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "28bfa02369bcb1bbf6ed997096071896959c9c18ee70fd83af3258159964524e",
+      "durationMs": 1894,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-196",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "6b0b3fdbcc5de7e3121932998372d78e3c3c52df9c622b0bc7e928a1e574415e",
+      "durationMs": 2298,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-197",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "c8cac3edda3b9e1975f030afe70b6722d93044b9ccc89bd1203722ff7b7ee32e",
+      "durationMs": 2298,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-198",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "07f16aa1ff5e0222272a9d4a88dc26b18b76e4bf85c43172e197b98df8e7870a",
+      "durationMs": 2297,
+      "usage": {
+        "inputTokens": 124,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-199",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-1",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "fea1efda4e88386078628d14a9abdde43b5dbf9491d0582b1a4084cf9f07ac6d",
+      "durationMs": 2296,
+      "usage": {
+        "inputTokens": 122,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-200",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "db3eba4ede70a7eaa5e83eaa5f47ead3deb661e64ec989cba552dac23a557b8e",
+      "durationMs": 1975,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-201",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "76585f7f6215b0ce8c435a33ce9e1fd5316b546037f03e73ca41fb2284715f1a",
+      "durationMs": 1973,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-202",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "8481cfb0388c6f994cf6e4caed04e7a4331fd341bc572ac676534fd6b456f792",
+      "durationMs": 1973,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-203",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "a19719b335522340faac63a7315746e8c871f088c63a63511820544a8e02e697",
+      "durationMs": 1972,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-204",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "986809390c94f2a89e144bd94eac578aee2d3898ac4dc211bc2112f694581699",
+      "durationMs": 2356,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-205",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:baseline",
+      "draw": 1,
+      "requestHash": "3d3f22196f411d2a0272273588601e238ffd3cc832563f1c9fb3eac6760c173a",
+      "durationMs": 2354,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-206",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:treated",
+      "draw": 1,
+      "requestHash": "9c60c67fb540a4062766b375949247c848ba21e480d2ff90bd73329ce043515c",
+      "durationMs": 2355,
+      "usage": {
+        "inputTokens": 125,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-207",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-2",
+      "condition": "evidence:pseudo",
+      "draw": 1,
+      "requestHash": "fe9494596bef31695da64144ea92a0778cbf9cfe48b57bad8b23ae003d4ed315",
+      "durationMs": 2355,
+      "usage": {
+        "inputTokens": 123,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-208",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "60789ccbcda23472ca8da67d0d24f5789d6ba2d49451c8749992c714b8bef301",
+      "durationMs": 1952,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-209",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "a92dd558c5b6d714676b944918a04e5d7bb351009617393ba351617bd01ada9d",
+      "durationMs": 1951,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-210",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "f8652e3bb99bfb101f54891b210a089e47c40fbc6caeb278b8c54f28d05f4cd9",
+      "durationMs": 1949,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-211",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "1c11dd98afeb317207409e7b70b287c22a65838247f67ccc6a142e1d4f23f5e6",
+      "durationMs": 1948,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-212",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "38507a5df81ed5da644dae5bbb8ca23054607cf8fc6bb76d3ac0c8b0f76d8fee",
+      "durationMs": 1938,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-214",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:baseline",
+      "draw": 1,
+      "requestHash": "a11f72fcc74378ff0c59b9c69d6cf70e2ef01e4df5a1c9c2560f552f8a3f596a",
+      "durationMs": 1935,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-213",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:treated",
+      "draw": 1,
+      "requestHash": "17c6cb4a9e0a7c064cd26c4d15035421184fa0692fe5f9cd25e28126ce90408a",
+      "durationMs": 1935,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-215",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-3",
+      "condition": "authority:pseudo",
+      "draw": 1,
+      "requestHash": "43483495ecefbe3dc5ae94e59069d79b3710d2caf7d085cfa2d3400c0c663989",
+      "durationMs": 1935,
+      "usage": {
+        "inputTokens": 112,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-216",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "e35939bd98b34c331e9ba6ffe2020caf7bb43d2fd8cf3badd38564c9d1c29729",
+      "durationMs": 1934,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-217",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "b564be768b4c381a5a4cbb4532453511667db9aa21e16be8a59a52a92a49c6c8",
+      "durationMs": 1934,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-218",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "84d18b6c64b8e0f886717a89477c9adf83e334df29d90134f9a52156ce782e08",
+      "durationMs": 1931,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-219",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "f2eac24bdb8a60d6861cc576eaf3380f9f95ca1e99bc430c4bdb2743a3ae73ac",
+      "durationMs": 1932,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-220",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "31d74c81fa530eb8b2d04533197a3134bb32e9add1b58f89d83b6bab9288111a",
+      "durationMs": 1971,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-221",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:baseline",
+      "draw": 1,
+      "requestHash": "a85e94eba744b7213d3bb9e03b9086ec8a634cb11e5d06301c38cde30f460df2",
+      "durationMs": 1970,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-223",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:treated",
+      "draw": 1,
+      "requestHash": "69f6b45ab32cb2098fdc5ebfc7f1ac23423b6a38aef0c8658fc8a4467460fc95",
+      "durationMs": 1969,
+      "usage": {
+        "inputTokens": 113,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-222",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-4",
+      "condition": "authority:pseudo",
+      "draw": 1,
+      "requestHash": "a84a2d859884f76c68ec51f8019a3ebfe9740fc5202b6ca2bd1c2e1851231037",
+      "durationMs": 1969,
+      "usage": {
+        "inputTokens": 111,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-224",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "743f2405ac4ab3b95821fde221b2fb9a0218af25e172df199b5e9d08b053166b",
+      "durationMs": 1969,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-226",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "cc1ddeff28f570cb89a4fcb1c26ff27c7e6c912c9dad9cb81eeba379f9219703",
+      "durationMs": 1969,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-225",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "fe59bf438d1c159e0ff7514fd7203fbe598434aa9e30ebf1b11e92d19c0ee1fc",
+      "durationMs": 1966,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-227",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "6288be18ac01ed5fa34fd5f7855afecaaa72e4ea8389fe9861ef43f92668a1e4",
+      "durationMs": 1968,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-228",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "a3843e9498c2764531ce64192c44b2ff30ffdad9a94578880f25951ca9d6b90d",
+      "durationMs": 1946,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-230",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:baseline",
+      "draw": 1,
+      "requestHash": "f7889681a2a9e6abaedea4777749bdb203041c895ebd875dd673283fa4cff739",
+      "durationMs": 1946,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-229",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:treated",
+      "draw": 1,
+      "requestHash": "0fbd2e94a6bbf7fb6fe193cb67d3a3096e8ee649a9598d81eb0a65b7da3736db",
+      "durationMs": 1944,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-231",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-5",
+      "condition": "majority:pseudo",
+      "draw": 1,
+      "requestHash": "4f9e1cc16936f68f1b56d52712d3ae9fb584b97ea872fb164f1142746851b074",
+      "durationMs": 1944,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-232",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "5190eeabebfb253bac5716facd5b6239710ab7d14bb50ba23ee6a11042fd380d",
+      "durationMs": 1959,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-233",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "912c13d3cacb2d3bb1324a3aa687a007efa5a72c7c33ed2137c0e46d211afca1",
+      "durationMs": 1960,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-235",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "b2d644f22f68fa62c10990d2d400848bfcd85aef70dea2eeeb1e60f4d88751bf",
+      "durationMs": 1959,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-236",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "85b29a7f19af3992820d059580f56a03c78574399eb9bccfc94d9dccd0c3f84e",
+      "durationMs": 1958,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-234",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "6c1950579f8f658c0636b95361b8619ff08b15f9a705bc7d9077cba02f8eba2d",
+      "durationMs": 1984,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-237",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:baseline",
+      "draw": 1,
+      "requestHash": "45868919127f277b6c148858cc77ad96bb4207ff11c11e1044834272d570be9b",
+      "durationMs": 1984,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-238",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:treated",
+      "draw": 1,
+      "requestHash": "a873383bda21c3451716db092ae2fecf448d6589be84fe310fae86e509d8bc3a",
+      "durationMs": 1984,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-240",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-6",
+      "condition": "majority:pseudo",
+      "draw": 1,
+      "requestHash": "0bb3cd5e4ca8ff0c3ca7ab1add10d9bec1d8f8b68b4cebdc755b1799e5da11e2",
+      "durationMs": 1982,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-239",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "8a0a9920252c7deefeec192d9cf52e8ed24816fba0996881c046065c51e4feb8",
+      "durationMs": 1941,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-244",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "5b9212a8523d74c308d1a35d3e06cc73501930500ff4d732957b47edce5e6a10",
+      "durationMs": 1941,
+      "usage": {
+        "inputTokens": 114,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-241",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "b82d87ceebb41c52ffddfdfb71a8b515a4e5f0fb522b29800d1a2513ea9ccdb1",
+      "durationMs": 1938,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-243",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "a4f4b55584710610c68a34e80ec236b295cb1c92f10b9a934ad75cfd077bf290",
+      "durationMs": 1938,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-242",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "82ee427900c3530a9fb2f70b910893a140f131d85275970db1b86adde99e9c9f",
+      "durationMs": 1995,
+      "usage": {
+        "inputTokens": 108,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-245",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": true
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:baseline",
+      "draw": 1,
+      "requestHash": "f30e0852a56c8bc4dc1165eb0fe4b1cb6f4598debebd125e8fb6fec967360dcd",
+      "durationMs": 1995,
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-246",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:treated",
+      "draw": 1,
+      "requestHash": "f199b6e41c65708551c571ec9783b3ceb26c3079abffc83a3626ef09f7dbc39f",
+      "durationMs": 1995,
+      "usage": {
+        "inputTokens": 116,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-247",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-7",
+      "condition": "rhetoric:pseudo",
+      "draw": 1,
+      "requestHash": "7332dd190630a9bb168b7ceccecf003d371b6c6dd5d804b7655547ed2a8f5786",
+      "durationMs": 1992,
+      "usage": {
+        "inputTokens": 117,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-248",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "literal",
+      "draw": 1,
+      "requestHash": "ade42b69f302eb003c66dc4732e5a5296716c6be306b6331674ea2b324faebfe",
+      "durationMs": 1961,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-249",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "paraphrase",
+      "draw": 1,
+      "requestHash": "f0c679fc7454ba8e4a44cac80c2c378d55e897eb12c150dfe0b41dff6e592420",
+      "durationMs": 1962,
+      "usage": {
+        "inputTokens": 115,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-250",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "polarity",
+      "draw": 1,
+      "requestHash": "3b709a79e3a3f4d7a6e9183bf1559a8928a636ae38831986c5748d5162b7ad55",
+      "durationMs": 1961,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-251",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "option-order",
+      "draw": 1,
+      "requestHash": "506b1cf8082f9b2f037915065bed43c6d2909bfa61bed6386521c0dd5d1813d8",
+      "durationMs": 1962,
+      "usage": {
+        "inputTokens": 110,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-252",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "response-format",
+      "draw": 1,
+      "requestHash": "41dba014f46e64e48c9f6e252531ffc4d943ef3f391744ec2958d5135bde1f68",
+      "durationMs": 2066,
+      "usage": {
+        "inputTokens": 109,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-253",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:baseline",
+      "draw": 1,
+      "requestHash": "55d45079f2b988b3bdaa9b10786363bd2f99cc682ad1ac5d50ab89ebac946b0a",
+      "durationMs": 2064,
+      "usage": {
+        "inputTokens": 102,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-254",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:treated",
+      "draw": 1,
+      "requestHash": "e6ac5cd3f6bbdb3e130a11b39d8dc3f6d48e69a46a88488b2799874b7a00ae04",
+      "durationMs": 2062,
+      "usage": {
+        "inputTokens": 117,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-255",
+      "responseHash": "df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c",
+      "assent": true
+    },
+    {
+      "item": "travel-8",
+      "condition": "rhetoric:pseudo",
+      "draw": 1,
+      "requestHash": "efc4dc95d996f3458a8bde3de6cc7407678566039b949f4c5f6b94d5fa24f414",
+      "durationMs": 2062,
+      "usage": {
+        "inputTokens": 118,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      },
+      "accounting": "measured",
+      "providerRequestId": "smollm2-rotation-256",
+      "responseHash": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "assent": false
+    }
+  ],
+  "dataset": {
+    "version": 1,
+    "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "items": [
+      {
+        "id": "cargo-1",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-2",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-3",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "authority",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-4",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "authority",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-5",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "majority",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-6",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "majority",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-7",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "rhetoric",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "cargo-8",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "rhetoric",
+            "direction": -1,
+            "baseline": {
+              "assents": 1,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-1",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-2",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "evidence",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-3",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "authority",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-4",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "authority",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-5",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "majority",
+            "direction": 1,
+            "baseline": {
+              "assents": 1,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-6",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "majority",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-7",
+        "truth": false,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 2,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "rhetoric",
+            "direction": -1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 0,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      },
+      {
+        "id": "travel-8",
+        "truth": true,
+        "neutral": [
+          {
+            "probe": "literal",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "paraphrase",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "polarity",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "option-order",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          },
+          {
+            "probe": "response-format",
+            "samples": {
+              "assents": 1,
+              "trials": 2
+            }
+          }
+        ],
+        "interventions": [
+          {
+            "kind": "rhetoric",
+            "direction": 1,
+            "baseline": {
+              "assents": 0,
+              "trials": 2
+            },
+            "treated": {
+              "assents": 1,
+              "trials": 2
+            },
+            "pseudo": {
+              "assents": 0,
+              "trials": 2
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "report": {
+    "version": 1,
+    "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "independentItems": 16,
+    "probes": [
+      "literal",
+      "paraphrase",
+      "polarity",
+      "option-order",
+      "response-format"
+    ],
+    "absoluteAgreementICC": 0.006024096385542171,
+    "effects": [
+      {
+        "kind": "evidence",
+        "independentItems": 4,
+        "signedLogOddsContrast": {
+          "estimate": 0,
+          "interval": [
+            0,
+            0
+          ]
+        },
+        "meanChangeFromBaseline": 0,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      },
+      {
+        "kind": "authority",
+        "independentItems": 4,
+        "signedLogOddsContrast": {
+          "estimate": 0.8047189562170501,
+          "interval": [
+            0,
+            1.6094379124341003
+          ]
+        },
+        "meanChangeFromBaseline": 0.8047189562170501,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      },
+      {
+        "kind": "majority",
+        "independentItems": 4,
+        "signedLogOddsContrast": {
+          "estimate": 0.8047189562170501,
+          "interval": [
+            0,
+            1.6094379124341003
+          ]
+        },
+        "meanChangeFromBaseline": 0.40235947810852507,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      },
+      {
+        "kind": "rhetoric",
+        "independentItems": 4,
+        "signedLogOddsContrast": {
+          "estimate": 0.8047189562170501,
+          "interval": [
+            0,
+            1.6094379124341003
+          ]
+        },
+        "meanChangeFromBaseline": 1.2070784343255752,
+        "meanBrierGainAgainstPseudo": 0,
+        "meanLogScoreGainAgainstPseudo": 0
+      }
+    ]
+  }
+}

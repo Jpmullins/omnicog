@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "manifestHash": "9cbf09321f5a016799cd1b4281586da8bfa68b1484f41a5a5728b183f9f9d75f",
+  "complete": true,
+  "reports": [
+    {
+      "id": "qwen",
+      "kind": "probe",
+      "inputHash": "c3d956b2729e1a39b25aab2120fff240ab44012edcf49f7dce075ac04ae0146a",
+      "report": "qwen-run.json",
+      "complete": true,
+      "reportHash": "314708a29158b375900aa3c23608df67950d98547bcb204fe5531032f555fbde"
+    },
+    {
+      "id": "smollm",
+      "kind": "probe",
+      "inputHash": "f904647580346bba54e9e06d777a92a4fbf5f6235d59856e2b399b8453226acb",
+      "report": "smollm-run.json",
+      "complete": true,
+      "reportHash": "ffd8dfc4debe72c2e3bf29f6115131ecd26d15ecf130a4fa12c8ee5a4efc1e93"
+    }
+  ]
+}

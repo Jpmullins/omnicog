@@ -113,6 +113,31 @@ assert.equal(hashJson(crossFamilyProbe), 'dabc8c3f9df881a8eff3a0cb7da675baeddeff
 assert.equal(new Set(crossFamilyProbe.trials.map(trial => trial.providerRequestId)).size, crossFamilyProbe.expected)
 assert.ok(crossFamilyProbe.trials.every(trial => trial.accounting === 'measured' && trial.responseHash && trial.usage.inferenceCalls === 1))
 
+const choiceFolder = 'choice-metrology'
+const choiceManifest = await json(choiceFolder + '/manifest.json')
+const choiceSummary = await json(choiceFolder + '/summary.json')
+assert.equal(choiceSummary.complete, true)
+assert.equal(choiceSummary.manifestHash, hashJson(choiceManifest))
+const matchedChoice = []
+const choiceResults = []
+for (const stage of choiceManifest.stages) {
+  const plan = await json(choiceFolder + '/' + stage.input)
+  const report = await verifyProbeStudy(choiceFolder, stage.input, stage.report)
+  matchedChoice.push(matchedProbePlan(plan))
+  assert.equal(new Set(report.trials.map(trial => trial.providerRequestId)).size, report.expected)
+  assert.ok(report.trials.every(trial => trial.accounting === 'measured' && trial.usage.inferenceCalls === 1))
+  const truth = new Map(plan.items.map(item => [item.id, item.truth]))
+  const neutral = report.trials.filter(trial => plan.probes.includes(trial.condition))
+  choiceResults.push({ calls: report.usable, neutralCorrect: neutral.filter(trial =>
+    trial.assent === (trial.condition === 'polarity' ? !truth.get(trial.item) : truth.get(trial.item))).length,
+  fixedB: neutral.filter(trial => ['literal', 'paraphrase', 'polarity'].includes(trial.condition)
+    && trial.responseHash === contentHash('B')).length })
+  assert.deepEqual(choiceSummary.reports.find(entry => entry.id === stage.id), { id: stage.id, kind: stage.kind,
+    inputHash: hashJson(plan), report: stage.report, complete: true, reportHash: hashJson(report) })
+}
+assert.deepEqual(matchedChoice[0], matchedChoice[1])
+assert.deepEqual(choiceResults, [{ calls: 256, neutralCorrect: 80, fixedB: 96 }, { calls: 256, neutralCorrect: 76, fixedB: 96 }])
+
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
 assert.equal(hashJson(plan123), comparison.configHash)
@@ -526,6 +551,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
+  choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
