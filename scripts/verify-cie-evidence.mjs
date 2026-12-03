@@ -322,6 +322,25 @@ for (const episode of reorganizationStudy.episodes) {
 const specialistFolder = 'institutional-specialists/'
 const specialistPlan = specialistStudySchema.parse(await json(specialistFolder + 'plan.json'))
 const specialistCorpus = generateSpecialistCorpus(specialistPlan)
+for (const rows of Object.values(specialistCorpus.splits)) {
+  for (const example of rows.filter(row => row.role === 'adjudicator')) {
+    const current = example.case.evidence.find(receipt => receipt.id === example.case.current)
+    assert.equal(current.source, 'current signed')
+    if (current.detail === 'readings unavailable') {
+      assert.equal(example.case.condition, 'unavailable')
+      continue
+    }
+    const match = /^x=(\d+), y=(\d+), z=(\d+)$/.exec(current.detail)
+    assert.ok(match)
+    const [x, y, z] = match.slice(1).map(BigInt)
+    const ordered = [x, y, z].sort((a, b) => a < b ? -1 : a > b ? 1 : 0)
+    const recomputed = {
+      'inventory-total': x + y + z, 'rounded-rate': (x + y + 1n) / 2n, 'delivery-balance': x + y - z,
+      'measurement-span': ordered[2] - ordered[0], 'weighted-count': x + x + y,
+    }[example.family]
+    assert.equal(example.case.condition, recomputed === BigInt(example.case.claim) ? 'support' : 'refute')
+  }
+}
 const specialistTraining = await json(specialistFolder + 'training.json')
 const specialistTrainingReport = await json(specialistFolder + 'training-report.json')
 const specialistPredictions = await compressed(specialistFolder + 'predictions.json.gz')
@@ -352,6 +371,11 @@ assert.equal(specialistReference.inputHash, hashJson(referenceInput))
 assert.equal(specialistReference.corpusHash, specialistCorpus.corpusHash)
 assert.equal(specialistReference.complete, true)
 assert.deepEqual(specialistReference.reference, specialistPredictions.reference)
+assert.equal(specialistReference.trials.length, specialistCorpus.splits.holdout.length)
+assert.equal(new Set(specialistReference.trials.map(trial => trial.providerRequestId)).size, specialistReference.trials.length)
+assert.deepEqual(specialistReference.reference.holdout, specialistReference.trials.map(({ id, choice, usage, durationMs }) => ({
+  id, choice, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, durationMs,
+})))
 const connect = connectMeteredRoute(referenceInput.route, referenceInput.model.id, {})
 const referenceUsage = { ...zeroUsage }
 for (const [index, trial] of specialistReference.trials.entries()) {
@@ -359,6 +383,8 @@ for (const [index, trial] of specialistReference.trials.entries()) {
   const call = connect(specialistCorpus.system, example.prompt)
   assert.equal(trial.id, example.id)
   assert.equal(trial.requestHash, call.requestHash)
+  assert.equal(trial.accounting, 'measured')
+  assert.match(trial.responseHash, /^[0-9a-f]{64}$/)
   for (const unit of usageKeys) {
     assert.ok(trial.usage[unit] <= call.limit[unit])
     referenceUsage[unit] += trial.usage[unit]
