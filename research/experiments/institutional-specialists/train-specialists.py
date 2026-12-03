@@ -108,12 +108,44 @@ def features(backbone, sequences, pad, batch_size, device):
                     del previous, causal, rotary
             finally:
                 layer.to("cpu")
-        for index, (indices, _, _, lengths) in enumerate(group):
-            result[indices] = last(backbone.norm(activation[index]), lengths)
+        backbone.norm.to(device)
+        try:
+            for index, (indices, _, _, lengths) in enumerate(group):
+                result[indices] = last(backbone.norm(activation[index].to(device)).cpu(), lengths)
+        finally:
+            backbone.norm.to("cpu")
     finally:
         backbone.rotary_emb.to("cpu")
         torch.cuda.empty_cache()
     return result
+
+
+@torch.inference_mode()
+def native_cuda_features(backbone, sequences, pad, device):
+    modules = [backbone.embed_tokens, backbone.rotary_emb, *backbone.layers, backbone.norm]
+
+    def move_to_device(module, _args):
+        module.to(device)
+
+    def release_device(module, _args, _output):
+        module.to("cpu")
+
+    hooks = []
+    for module in modules:
+        hooks.append(module.register_forward_pre_hook(move_to_device))
+        hooks.append(module.register_forward_hook(release_device))
+    try:
+        indices, tokens, mask, lengths = next(batches(sequences, pad, len(sequences)))
+        native = backbone(input_ids=tokens.to(device), attention_mask=mask.to(device), use_cache=False).last_hidden_state
+        result = torch.empty((len(sequences), backbone.config.hidden_size), dtype=torch.float32)
+        result[indices] = last(native.cpu(), lengths)
+        return result
+    finally:
+        for hook in hooks:
+            hook.remove()
+        for module in modules:
+            module.to("cpu")
+        torch.cuda.empty_cache()
 
 
 def decision_stats(logits, rows):
@@ -191,6 +223,15 @@ def predictions(rows, hidden, weights, adapters, lengths):
             for row, choice, length in zip(rows, logits.argmax(dim=1).tolist(), lengths, strict=True)]
 
 
+def read_heads(path, width, rank):
+    adapters = load_file(path)
+    shapes = {f"{role}.{side}": shape for role in ROLES for side, shape in (("down", (width, rank)), ("up", (rank, len(LETTERS))))}
+    if adapters.keys() != shapes.keys() or any(tensor.shape != shapes[name] or tensor.dtype != torch.float32
+                                                or not torch.isfinite(tensor).all() for name, tensor in adapters.items()):
+        raise ValueError("Specialist checkpoint tensors do not match the registered heads.")
+    return adapters
+
+
 def run(args):
     options = json.loads(args.training.read_text())
     corpus = json.loads(args.corpus.read_text())
@@ -200,6 +241,10 @@ def run(args):
     if (options["minimumPrecision"] != corpus["minimumPrecision"] or options["minimumRecall"] != corpus["minimumRecall"]
             or options["steps"] % options["checkpointEvery"]):
         raise ValueError("Use the registered training and corpus plans together.")
+    if bool(args.checkpoint) != bool(args.checkpoint_sha256):
+        raise ValueError("Supply both the checkpoint and its SHA-256 digest for replay.")
+    if args.checkpoint and sha256(args.checkpoint) != args.checkpoint_sha256:
+        raise ValueError("The specialist checkpoint differs from the expected digest.")
     torch.set_num_threads(6)
     torch.set_num_interop_threads(1)
     torch.manual_seed(options["seed"])
@@ -225,7 +270,7 @@ def run(args):
     parity = None
     if device == "cuda":
         check = encode(tokenizer, data["train"][:2], options["maximumInputTokens"], corpus["system"])
-        native = features(model.model, check, tokenizer.pad_token_id, 2, "cpu")
+        native = native_cuda_features(model.model, check, tokenizer.pad_token_id, device)
         streamed = features(model.model, check, tokenizer.pad_token_id, 2, device)
         parity = {"minimumCosine": F.cosine_similarity(native, streamed).min().item(),
                   "maxChoiceLogitDifference": (F.linear(native, weights) - F.linear(streamed, weights)).abs().max().item()}
@@ -240,21 +285,24 @@ def run(args):
         observed[split] = features(model.model, tokens, tokenizer.pad_token_id, options["featureBatch"], device)
         print(json.dumps({"split": split, "examples": len(tokens), "seconds": round(perf_counter() - start, 2)}), flush=True)
 
-    extract("train")
-    extract("calibration")
-    adapters = {}
     selection = {}
-    for role in ROLES:
-        training = [i for i, row in enumerate(data["train"]) if row["role"] == role]
-        tuning = [i for i, row in enumerate(data["calibration"]) if row["role"] == role]
-        down, up, choice = fit(role, observed["train"][training], weights, [data["train"][i] for i in training],
-                               observed["calibration"][tuning], [data["calibration"][i] for i in tuning], options)
-        adapters[f"{role}.down"] = down
-        adapters[f"{role}.up"] = up
-        selection[role] = choice
-    checkpoint = args.output / "specialist-heads.safetensors"
-    save_file(adapters, checkpoint)
-    adapters = load_file(checkpoint)
+    checkpoint = args.checkpoint
+    if checkpoint is None:
+        extract("train")
+    extract("calibration")
+    if checkpoint is None:
+        adapters = {}
+        for role in ROLES:
+            training = [i for i, row in enumerate(data["train"]) if row["role"] == role]
+            tuning = [i for i, row in enumerate(data["calibration"]) if row["role"] == role]
+            down, up, choice = fit(role, observed["train"][training], weights, [data["train"][i] for i in training],
+                                   observed["calibration"][tuning], [data["calibration"][i] for i in tuning], options)
+            adapters[f"{role}.down"] = down
+            adapters[f"{role}.up"] = up
+            selection[role] = choice
+        checkpoint = args.output / "specialist-heads.safetensors"
+        save_file(adapters, checkpoint)
+    adapters = read_heads(checkpoint, weights.shape[1], options["rank"])
     checkpoint_hash = sha256(checkpoint)
     frozen = perf_counter()
     report = {"version": 1, "corpusHash": corpus["corpusHash"], "checkpointHash": checkpoint_hash, "trainingFileHash": sha256(args.training),
@@ -282,4 +330,6 @@ if __name__ == "__main__":
     for option in ("corpus", "training", "snapshot", "output"):
         parser.add_argument("--" + option, required=True, type=Path)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--checkpoint-sha256")
     run(parser.parse_args())

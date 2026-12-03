@@ -25,7 +25,7 @@ node build/src/daemon/cli.js bench --manifest "$study_dir/corpus-manifest.json" 
 
 ## Train and evaluate
 
-Use the pinned model snapshot and a Python environment with Torch, Transformers 5.17.0, and Safetensors. The trainer checks all model shards and registered config and tokenizer files. Its CUDA mode transfers one decoder layer at a time and caps its allocator at 3 GiB. It verifies streamed features against the native CPU model on development prompts. The default CPU mode uses the standard decoder. Holdout extraction starts after the selected heads have been saved, hashed, and loaded back from Safetensors.
+Use the pinned model snapshot and a Python environment with Torch, Transformers 5.17.0, and Safetensors. The trainer checks all model shards and registered config and tokenizer files. Its CUDA mode transfers one decoder layer at a time and caps its allocator at 3 GiB. It verifies streamed features on development prompts against the standard decoder running on the same device with weight offload hooks. The first attempt stopped before fitting because CPU and CUDA BF16 logits differed beyond the parity tolerance. The same-device check retains that tolerance. The default CPU mode uses the standard decoder. Holdout extraction starts after the selected heads have been saved, hashed, and loaded back from Safetensors.
 
 ```sh
 python research/experiments/institutional-specialists/train-specialists.py \
@@ -33,5 +33,7 @@ python research/experiments/institutional-specialists/train-specialists.py \
   --corpus "$study_dir/corpus.json" --snapshot /path/to/pinned/snapshot \
   --output "$study_dir/trained" --device cuda
 ```
+
+To score a frozen set of trained heads without fitting again, run the same command in a fresh output directory with `--checkpoint specialist-heads.safetensors --checkpoint-sha256 <digest>`. The tester checks the digest, every head's shape and numeric type, and finite weights before evaluating the retained splits.
 
 For the live comparison, combine `plan.json` as the `plan` property of `reference-route.json` and save `reference-input.json` alongside `reference-manifest.json`. Run `bench` with that manifest and a fresh summary path. For evaluation, write `{ "plan": ..., "predictions": ... }` as `evaluation-input.json` alongside `evaluation-manifest.json`. Use the trainer's `predictions.json` and attach `reference-run.json`'s `reference` object as its optional `reference` field. The evaluation regenerates the corpus, checks its digest and complete split coverage, and produces ordinary institutional sample journals.
