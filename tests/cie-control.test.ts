@@ -12,7 +12,7 @@ import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/jour
 import { peerView } from '../src/kernel/reducer.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
-import { controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
+import { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
 import { exportInstitutionTrace } from '../src/runtime/org-trace.js'
@@ -78,7 +78,20 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
     inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }])
   const dir = await mkdtemp(join(tmpdir(), 'omnicog-org-service-'))
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-  const settings = { path: join(dir, 'service.sqlite'), routes, credentials: {}, token, workers: 1, port: 0, signer: privateKey }
+  const namedTokens = {
+    OMNICOG_CIE_OPERATOR_VIEWER: 'viewer-token-with-at-least-thirty-two-characters',
+    OMNICOG_CIE_OPERATOR_OTHER: 'other-token-with-at-least-thirty-two-characters',
+    OMNICOG_CIE_OPERATOR_JUDGE: 'judge-token-with-at-least-thirty-two-characters',
+  }
+  const grants = controlGrantsSchema.parse({ version: 1, operators: [
+    { id: 'viewer', organization: 'research', credentialEnv: 'OMNICOG_CIE_OPERATOR_VIEWER', permissions: ['read'] },
+    { id: 'other-operator', organization: 'other', credentialEnv: 'OMNICOG_CIE_OPERATOR_OTHER', permissions: ['read', 'submit', 'operate'] },
+    { id: 'judge', organization: 'research', credentialEnv: 'OMNICOG_CIE_OPERATOR_JUDGE', permissions: ['read', 'rule', 'certify'] },
+  ] })
+  const settings = { path: join(dir, 'service.sqlite'), routes, credentials: namedTokens, grants, token, workers: 1, port: 0, signer: privateKey }
+  await assert.rejects(startOrganizationControl({ ...settings,
+    credentials: { ...namedTokens, OMNICOG_CIE_OPERATOR_VIEWER: token },
+  }), /distinct credentials/)
   let service = await startOrganizationControl(settings)
   t.after(async () => { await service.close(); await rm(dir, { recursive: true, force: true }) })
   const desktop = new InstitutionControl()
@@ -87,6 +100,7 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   await assert.rejects(desktop.command({ type: 'connect', port: Number(new URL(service.url).port), token: 'a'.repeat(32) }), /Authentication required/)
   assert.deepEqual((await connectDesktop()).page?.runs, [])
   const auth = { authorization: 'Bearer ' + token }
+  const named = (name: keyof typeof namedTokens) => ({ authorization: 'Bearer ' + namedTokens[name] })
   const read = async (id: string) => (await (await fetch(service.url + '/v1/runs/' + id, { headers: auth })).json())
   const action = (id: string, name: string) => fetch(service.url + '/v1/runs/' + id + '/' + name, { method: 'POST', headers: auth })
   const until = async (id: string, status: string) => {
@@ -291,4 +305,52 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
       assert.equal(adjudicated.decision.degradedQuorum, undefined)
     }
   }
+
+  const viewer = named('OMNICOG_CIE_OPERATOR_VIEWER')
+  const other = named('OMNICOG_CIE_OPERATOR_OTHER')
+  const judge = named('OMNICOG_CIE_OPERATOR_JUDGE')
+  const endpoint = (path: string, headers: Record<string, string>, options?: RequestInit) => fetch(service.url + path, { ...options, headers })
+  assert.equal((await endpoint('/v1/health', viewer)).status, 403)
+  assert.equal((await endpoint('/v1/runs/' + id + '/events', viewer)).status, 200)
+  assert.equal((await endpoint('/v1/runs/' + id + '/certificate', viewer)).status, 403)
+  assert.equal((await endpoint('/v1/runs/' + id + '/pause', viewer, { method: 'POST' })).status, 403)
+  assert.equal((await endpoint('/v1/runs/' + id, other)).status, 404)
+  assert.equal((await endpoint('/v1/organizations/research/memory?subject=fixture', other)).status, 404)
+  const submitAsOther = (configuration: unknown) => endpoint('/v1/runs', {
+    ...other, 'Content-Type': 'application/json', 'Idempotency-Key': 'one-run',
+  }, { method: 'POST', body: JSON.stringify(configuration) })
+  assert.equal((await submitAsOther(plan)).status, 403)
+  const otherPlan = { ...plan, spec: { ...plan.spec, id: 'other' } }
+  const permitted = await submitAsOther(otherPlan)
+  assert.equal(permitted.status, 202)
+  const otherRun = await permitted.json()
+  assert.notEqual(otherRun.id, id)
+  assert.equal((await (await submitAsOther(otherPlan)).json()).id, otherRun.id)
+  await until(otherRun.id, 'complete')
+  const allowedList = await (await endpoint('/v1/runs?limit=1', other)).json()
+  assert.equal(allowedList.operator, 'other-operator')
+  assert.deepEqual(allowedList.runs.map((run: { id: string }) => run.id), [otherRun.id])
+  assert.equal(allowedList.next, null)
+  const reader = new InstitutionControl()
+  t.after(() => reader.disconnect())
+  const connection = await reader.command({ type: 'connect', port: Number(new URL(service.url).port), token: namedTokens.OMNICOG_CIE_OPERATOR_VIEWER })
+  assert.equal(connection.page?.operator, 'viewer')
+  assert.deepEqual(connection.page?.permissions, ['read'])
+  assert.ok(connection.page?.runs.every(run => run.id !== otherRun.id))
+  assert.equal((await endpoint('/v1/runs/' + otherRun.id, judge)).status, 404)
+
+  const ruled = await (await submit({ ...plan, objective: 'Check whether the total is 41.', checks: [{ ...plan.checks[0], expected: '41' }],
+    spec: { ...plan.spec, adjudication: { ...plan.spec.adjudication, humanReview: 'counterexample' } },
+  }, 'named-judge')).json()
+  const docket = await until(ruled.id, 'awaiting-adjudication')
+  const namedRuling = (operator: string, credential = judge) => endpoint('/v1/runs/' + ruled.id + '/ruling', {
+    ...credential, 'Content-Type': 'application/json', 'Idempotency-Key': 'same-ruling-key',
+  }, { method: 'POST', body: JSON.stringify({ head: docket.head, docket: docket.docket.id, operator, ruling: 'uphold', rationale: 'Verified the total.' }) })
+  assert.equal((await namedRuling('judge', viewer)).status, 403)
+  assert.equal((await namedRuling('different-operator')).status, 403)
+  assert.equal((await namedRuling('judge')).status, 200)
+  assert.equal((await namedRuling('judge')).status, 200)
+  const binding = await until(ruled.id, 'complete')
+  assert.equal(binding.docket.resolution.operator, 'judge')
+  assert.equal((await endpoint('/v1/runs/' + ruled.id + '/certificate', judge)).status, 200)
 })

@@ -9,6 +9,8 @@ import { z } from 'zod'
 import { canonicalJson, contentHash, hashJson } from '../kernel/canonical.js'
 import { evidenceSchema } from '../kernel/events.js'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
+import { institutionPermissionSchema } from '../shared/institution-control.js'
+import type { InstitutionPermission } from '../shared/institution-control.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { issueOrganizationCertificate } from './org-certificate.js'
@@ -32,6 +34,14 @@ const configurationSchema = z.strictObject({
 type Configuration = z.infer<typeof configurationSchema>
 export const controlRoutesSchema = z.array(orgRouteSchema).min(1).max(1024)
 type Routes = z.infer<typeof controlRoutesSchema>
+export const controlGrantsSchema = z.strictObject({
+  version: z.literal(1),
+  operators: z.array(z.strictObject({
+    id: identifier, organization: identifier, credentialEnv: z.string().max(128).regex(/^OMNICOG_CIE_OPERATOR_[A-Z][A-Z0-9_]*$/),
+    permissions: z.array(institutionPermissionSchema).min(1).max(5).refine(values => new Set(values).size === values.length, 'Use unique permissions.'),
+  })).min(1).max(64).refine(values => new Set(values.map(operator => operator.id)).size === values.length, 'Use unique operator IDs.'),
+})
+type Grant = { id: string; organization: string; permissions: InstitutionPermission[] }
 const jobStatus = z.enum(['queued', 'running', 'paused', 'awaiting-adjudication', 'complete', 'canceled', 'budget-breached', 'failed'])
 type JobStatus = z.infer<typeof jobStatus>
 const pageQuery = z.strictObject({
@@ -39,7 +49,7 @@ const pageQuery = z.strictObject({
   limit: z.string().regex(/^[1-9][0-9]?$/).transform(Number).optional(),
   status: jobStatus.optional(),
 })
-type Job = { id: string; status: JobStatus; config: string; config_hash: string; intent: 'pause' | 'cancel' | null; last_error: string | null }
+type Job = { id: string; status: JobStatus; config: string; config_hash: string; intent: 'pause' | 'cancel' | null; last_error: string | null; organization?: string }
 const serviceLease = 'org-control-plane'
 const keyDigest = (key: string) => createHash('sha256').update(key).digest()
 const outputLimit = 32 * 1024 * 1024
@@ -58,6 +68,7 @@ export async function startOrganizationControl(options: {
   signer?: KeyObject
   memoryPath?: string
   registry?: z.infer<typeof reorganizationRegistrySchema>
+  grants?: z.infer<typeof controlGrantsSchema>
 }) {
   if (options.token.length < 32 || options.token.length > 1024) throw new Error('Use a control-plane token with at least 32 characters.')
   if (!Number.isInteger(options.workers) || options.workers < 1 || options.workers > 8) throw new Error('Choose 1 to 8 concurrent runs.')
@@ -65,6 +76,17 @@ export async function startOrganizationControl(options: {
     throw new Error('Use a private Ed25519 certificate key.')
   }
   const routeIds = new Set(options.routes.map(route => route.id))
+  const rootToken = keyDigest(options.token)
+  const operatorTokens = new Set([rootToken.toString('hex')])
+  const operators = (options.grants ? controlGrantsSchema.parse(options.grants).operators : []).map(({ credentialEnv, ...grant }) => {
+    const token = options.credentials[credentialEnv]
+    if (!token || !/^[\x21-\x7e]{32,1024}$/.test(token)) throw new Error('Supply a printable token of at least 32 characters in ' + credentialEnv + '.')
+    const hash = keyDigest(token)
+    const hex = hash.toString('hex')
+    if (operatorTokens.has(hex)) throw new Error('Use distinct credentials for the administrator and each named operator.')
+    operatorTokens.add(hex)
+    return { hash, grant }
+  })
   const registry = new Map((options.registry ? reorganizationRegistrySchema.parse(options.registry).plans : []).map(entry => {
     const plan = compileReorganization(entry.initial, entry.reorganization, routeIds)
     const roles = [...entry.initial.roles, ...plan.rules.flatMap(rule => rule.spec.roles)]
@@ -102,6 +124,7 @@ export async function startOrganizationControl(options: {
         received_at INTEGER NOT NULL
       ) STRICT;
       CREATE INDEX IF NOT EXISTS org_job_state ON org_jobs (status, received_at);
+      CREATE INDEX IF NOT EXISTS org_job_organization ON org_jobs (json_extract(config, '$.spec.id'));
     `)
     if (options.memoryPath) memory = new EvidenceMemory(options.memoryPath)
   } catch (error) {
@@ -110,7 +133,7 @@ export async function startOrganizationControl(options: {
     ledger.close()
     throw error
   }
-  const token = keyDigest(options.token)
+  const authenticated = new WeakMap<Request, Grant>()
   const routeHash = hashJson(options.routes)
   const running = new Map<string, { signal: AbortController; task: Promise<void> }>()
   let stopping: Promise<void> | undefined
@@ -129,9 +152,30 @@ export async function startOrganizationControl(options: {
   }
 
   function find(id: string): Job {
-    const result = database.prepare('SELECT id, status, config, config_hash, intent, last_error FROM org_jobs WHERE id = ?').get(id)
+    const result = database.prepare(`SELECT id, status, config, config_hash, intent, last_error,
+      json_extract(config, '$.spec.id') AS organization FROM org_jobs WHERE id = ?`).get(id)
     if (!result) throw new RequestError(404, 'Unknown organization run.')
     return result as Job
+  }
+
+  function authorize(request: Request, permission: InstitutionPermission) {
+    const grant = authenticated.get(request)
+    if (grant && !grant.permissions.includes(permission)) throw new RequestError(403, 'This operator is not authorized for the requested action.')
+    return grant
+  }
+
+  function scopedRun(request: Request, permission: InstitutionPermission) {
+    const grant = authorize(request, permission)
+    const job = find(identifier.parse(request.params.id))
+    if (grant && job.organization !== grant.organization) throw new RequestError(404, 'Unknown organization run.')
+    return { grant, job }
+  }
+
+  function operatorCommand(request: Request, operator: string, grant?: Grant) {
+    const key = identifier.parse(request.get('Idempotency-Key'))
+    if (!grant) return key
+    if (operator !== grant.id) throw new RequestError(403, 'The declared operator differs from the authenticated identity.')
+    return 'operator-' + hashJson({ organization: grant.organization, operator, key })
   }
   function set(id: string, status: JobStatus, error: string | null = null) {
     database.prepare('UPDATE org_jobs SET status = ?, last_error = ?, intent = NULL WHERE id = ?').run(status, error, id)
@@ -233,33 +277,43 @@ export async function startOrganizationControl(options: {
     if (request.headers.origin || !/^127\.0\.0\.1(?::\d+)?$|^localhost(?::\d+)?$/.test(request.headers.host ?? '')) {
       return next(new RequestError(403, 'Use a loopback API client.'))
     }
-    if (!authorization.startsWith('Bearer ') || authorization.length > 1050
-      || !timingSafeEqual(keyDigest(authorization.slice(7)), token)) return next(new RequestError(401, 'Authentication required.'))
+    if (!authorization.startsWith('Bearer ') || authorization.length > 1050) return next(new RequestError(401, 'Authentication required.'))
+    const received = keyDigest(authorization.slice(7))
+    const operator = operators.find(({ hash }) => timingSafeEqual(received, hash))
+    if (!timingSafeEqual(received, rootToken) && !operator) return next(new RequestError(401, 'Authentication required.'))
+    if (operator) authenticated.set(request, operator.grant)
     if (stopping) return next(new RequestError(503, 'The control plane is closing.'))
     next()
   })
   app.use(express.json({ limit: '1mb', strict: true }))
 
-  app.get('/v1/health', (_request, response) => {
+  app.get('/v1/health', (request, response) => {
+    if (authenticated.has(request)) throw new RequestError(403, 'Service health requires the administrator credential.')
     const statuses = database.prepare('SELECT status, count(*) AS count FROM org_jobs GROUP BY status').all()
     response.json({ ready, workerLimit: options.workers, activeWorkers: running.size, queueLimit: 64,
       byStatus: Object.fromEntries(statuses.map(row => [String(row.status), Number(row.count)])) })
   })
   app.get('/v1/runs', (request, response) => {
+    const grant = authorize(request, 'read')
     const { before, limit = 25, status } = pageQuery.parse(request.query)
     const rows = database.prepare(`
       SELECT rowid, id, status, received_at FROM org_jobs
-      WHERE rowid < ? AND (? IS NULL OR status = ?) ORDER BY rowid DESC LIMIT ?
-    `).all(before ?? Number.MAX_SAFE_INTEGER, status ?? null, status ?? null, limit + 1)
+      WHERE rowid < ? AND (? IS NULL OR status = ?) ${grant ? "AND json_extract(config, '$.spec.id') = ?" : ''}
+      ORDER BY rowid DESC LIMIT ?
+    `).all(before ?? Number.MAX_SAFE_INTEGER, status ?? null, status ?? null, ...(grant ? [grant.organization] : []), limit + 1)
     const visible = rows.slice(0, limit)
     response.json({
       runs: visible.map(row => ({ id: row.id, status: row.status, receivedAt: row.received_at })),
       next: rows.length > limit ? String(visible.at(-1)!.rowid) : null,
+      ...(grant && { operator: grant.id, permissions: grant.permissions }),
     })
   })
   app.post('/v1/runs', (request, response) => {
-    const key = identifier.parse(request.get('Idempotency-Key'))
+    const grant = authorize(request, 'submit')
+    const requestKey = identifier.parse(request.get('Idempotency-Key'))
+    const key = grant ? 'operator:' + hashJson({ organization: grant.organization, operator: grant.id, key: requestKey }) : requestKey
     const config = configurationSchema.parse(request.body)
+    if (grant && config.spec.id !== grant.organization) throw new RequestError(403, 'The charter is outside this operator’s organization.')
     const registered = registeredPlan(config)
     if (config.reorganization && (!registered || registered.initialHash !== hashJson(config.spec))) {
       throw new RequestError(400, 'The reorganization registration must match the initial charter.')
@@ -288,10 +342,10 @@ export async function startOrganizationControl(options: {
     queueMicrotask(pump)
   })
   app.get('/v1/runs/:id', (request, response) => {
-    response.json(publicState(find(identifier.parse(request.params.id))))
+    response.json(publicState(scopedRun(request, 'read').job))
   })
   app.get('/v1/runs/:id/events', (request, response) => {
-    const run = find(identifier.parse(request.params.id))
+    const { job: run } = scopedRun(request, 'read')
     const snapshot = ledger.load(run.id)
     if (!snapshot) throw new RequestError(409, 'The run has not started.')
     const expected = request.query.head === undefined ? undefined : digest.parse(request.query.head)
@@ -301,8 +355,8 @@ export async function startOrganizationControl(options: {
     response.type('application/x-ndjson').send(data)
   })
   app.get('/v1/runs/:id/certificate', (request, response) => {
+    const { job: run } = scopedRun(request, 'certify')
     if (!options.signer) throw new RequestError(503, 'The service has no certificate signer.')
-    const run = find(identifier.parse(request.params.id))
     const snapshot = ledger.load(run.id)
     if (!snapshot || snapshot.state.status !== 'complete') throw new RequestError(409, 'Adjudication is still pending.')
     const time = Date.now()
@@ -311,13 +365,16 @@ export async function startOrganizationControl(options: {
     }))
   })
   app.get('/v1/organizations/:id/memory', (request, response) => {
+    const grant = authorize(request, 'read')
+    const organization = identifier.parse(request.params.id)
+    if (grant && organization !== grant.organization) throw new RequestError(404, 'Unknown organization.')
     if (!memory) throw new RequestError(503, 'The service has no evidence memory database.')
-    response.json(memory.current({ organization: identifier.parse(request.params.id), subject: identifier.parse(request.query.subject) }))
+    response.json(memory.current({ organization, subject: identifier.parse(request.query.subject) }))
   })
   app.post('/v1/runs/:id/ruling', (request, response) => {
-    const run = find(identifier.parse(request.params.id))
+    const { grant, job: run } = scopedRun(request, 'rule')
     const input = docketResolutionSchema.parse(request.body)
-    const key = identifier.parse(request.get('Idempotency-Key'))
+    const key = operatorCommand(request, input.operator, grant)
     if (run.status !== 'awaiting-adjudication' && run.status !== 'complete') throw new RequestError(409, 'The run has no adjudication docket.')
     try {
       const { snapshot } = resolveOrganizationDocket(ledger, run.id, input, key)
@@ -329,9 +386,9 @@ export async function startOrganizationControl(options: {
   })
 
   app.post('/v1/runs/:id/steer', (request, response) => {
-    const run = find(identifier.parse(request.params.id))
+    const { grant, job: run } = scopedRun(request, 'operate')
     const input = steeringInputSchema.parse(request.body)
-    const key = identifier.parse(request.get('Idempotency-Key'))
+    const key = operatorCommand(request, input.operator, grant)
     if ((run.status !== 'paused' && run.status !== 'complete') || run.intent) throw new RequestError(409, 'Pause the run before steering.')
     let head: string
     try {
@@ -343,7 +400,7 @@ export async function startOrganizationControl(options: {
   })
 
   app.post('/v1/runs/:id/:action', (request, response) => {
-    const job = find(identifier.parse(request.params.id))
+    const { job } = scopedRun(request, 'operate')
     const action = request.params.action
     if (action !== 'pause' && action !== 'cancel' && action !== 'resume') throw new RequestError(404, 'Unknown run action.')
     if (action === 'resume') {

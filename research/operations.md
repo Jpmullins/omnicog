@@ -1,6 +1,6 @@
 # Operating the institutional control service
 
-Build Omnicog with `npm ci` and `npm run build` on Node 24. The service binds to `127.0.0.1`. Use a separate OS account for a dedicated service and limit the database and certificate key to that account. The API token grants access to every run and any enabled signing or memory endpoint.
+Build Omnicog with `npm ci` and `npm run build` on Node 24. The service binds to `127.0.0.1`. Use a separate OS account for a dedicated service and limit the database and certificate key to that account. The administrator token grants access to every run and any enabled signing or memory endpoint.
 
 Run the following from the checkout. Provide a random token of at least 32 characters through the service environment as `OMNICOG_CIE_CONTROL_TOKEN`. Place the `routes` array from the [CSV configuration](experiments/csv-reproduction/organization.json) in `routes.json` and point it at your model service. Supply provider credentials using each route's configured environment variable.
 
@@ -16,6 +16,24 @@ Send JSON containing the organization `spec`, pinned `artifact`, full `artifactT
 Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a SARIF report with `sarif-findings`. JUnit checks require `minimumExecuted` and accept `maximumFailed` (default zero). SARIF checks accept `maximumErrors` and `maximumWarnings` (both default zero). Pin the report bytes as the artifact. The runtime recomputes counts from the report and records a receipt for that artifact. The report producer’s provenance and the completeness of the underlying test coverage remain separate prerequisites.
 
 In Omnicog Desktop, open **Tools → Institutions** and enter the loopback service port and control token. Connect to list runs, or choose **Launch** and select a JSON file with the same configuration accepted by `POST /v1/runs`. The Observatory checks the journal against the service's current head before displaying it. You can follow execution, scrub past events, and save a portable recording. At the current view you can pause, resume, cancel, steer a paused institution, or rule on a pending docket. The desktop keeps the token in memory for the connection and clears it on disconnect or window close.
+
+For named credentials, start the service with `--operators grants.json`. Supply each token through its configured environment variable. This example grants the named operator access to the `research` organization and permits inspection and human rulings.
+
+```json
+{
+  "version": 1,
+  "operators": [
+    {
+      "id": "methods-reviewer",
+      "organization": "research",
+      "credentialEnv": "OMNICOG_CIE_OPERATOR_METHODS_REVIEWER",
+      "permissions": ["read", "rule"]
+    }
+  ]
+}
+```
+
+The supported permissions are `read` for run status, journals, and memory, `submit` for launch, `operate` for pause, resume, cancellation, and steering, `rule` for adjudication, and `certify` for decision certificates. The desktop connection uses `read` to list runs. For steering and rulings with a named credential, the server verifies that `operator` matches the authenticated ID and scopes replay keys to that ID and organization. Restart with updated grants or tokens to revoke or rotate them.
 
 | Method and path | Purpose |
 | :--- | :--- |
@@ -33,7 +51,7 @@ In Omnicog Desktop, open **Tools → Institutions** and enter the loopback servi
 
 On orderly shutdown the service settles active calls and pauses unfinished runs. After an unexpected exit it reconstructs job status from the journal. Review any paused job and resume it explicitly. Calls with unknown usage consume their reservation. A retried role must fit the remaining budget. Restart with the same route configuration to finish existing jobs.
 
-Set `spec.adjudication.humanReview` to `counterexample` or `nonapproval` to require a ruling for those outcomes. The status and exported journal report the docket ID and proposed decision. The ruling request contains `head`, `docket`, `operator`, `ruling`, and `rationale`. Rulings can uphold the proposed verdict, mark it inconclusive, or dismiss a model counterexample when an independent check supports the claim and the original reviewers met quorum. A directly checked contradiction still blocks approval. The service token authorizes the ruling. The operator field records the identity declared by that authorized client. To rule on an offline run, use `org rule --ledger runs.sqlite --run run-id --input ruling.json`.
+Set `spec.adjudication.humanReview` to `counterexample` or `nonapproval` to require a ruling for those outcomes. The status and exported journal report the docket ID and proposed decision. The ruling request contains `head`, `docket`, `operator`, `ruling`, and `rationale`. Rulings can uphold the proposed verdict, mark it inconclusive, or dismiss a model counterexample when an independent check supports the claim and the original reviewers met quorum. A directly checked contradiction still blocks approval. An administrator can supply a declared operator ID. A named credential binds that ID to the grant. To rule on an offline run, use `org rule --ledger runs.sqlite --run run-id --input ruling.json`.
 
 For a charter that normally requires three or more reviewer families, set `spec.adjudication.degradedQuorum.minimumFamilies` and `minimumApprovals` to opt into a lower threshold during a model outage. Retain at least two families and require supporting evidence. The kernel checks that every reviewer in each credited unavailable family has a recorded transport or provider outage and that those families could have met the normal quorum. A current rejection or any checked contradiction blocks the fallback. The decision and signed certificate identify the ordinary requirement, achieved counts, and unavailable families.
 

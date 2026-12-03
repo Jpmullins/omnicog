@@ -24,7 +24,7 @@ import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { checkInput, organizationCheck } from './org-checks.js'
 import { compileOrganization, compileRunSpecification, orgCompilationSchema, pinnedCompilationSchema } from './org-compiler.js'
-import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
+import { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
@@ -120,7 +120,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
-      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json]',
+      'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json] [--operators grants.json]',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
       'omnicog org steer --ledger runs.sqlite --run run-id --input guidance.json [--archive events.jsonl]',
@@ -171,13 +171,15 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
       workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' }, 'reorganization-registry': { type: 'string' },
+      operators: { type: 'string' },
     } })
     const path = resolve(required(values.ledger, 'ledger'))
     const routesPath = resolve(required(values.routes, 'routes'))
     const signingKey = values['private-key'] && resolve(values['private-key'])
     const memoryPath = values.memory && resolve(values.memory)
     const registryPath = values['reorganization-registry'] && resolve(values['reorganization-registry'])
-    const inputs = [routesPath, signingKey, registryPath]
+    const grantsPath = values.operators && resolve(values.operators)
+    const inputs = [routesPath, signingKey, registryPath, grantsPath]
     if (inputs.includes(path) || (memoryPath && inputs.includes(memoryPath))) {
       throw new Error('Choose databases separate from the service input files.')
     }
@@ -186,7 +188,8 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const routes = controlRoutesSchema.parse(JSON.parse(await readText(routesPath, configLimit)))
     const signer = signingKey ? createPrivateKey(await readText(signingKey, 128 * 1024)) : undefined
     const registry = registryPath ? reorganizationRegistrySchema.parse(JSON.parse(await readText(registryPath, configLimit))) : undefined
-    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry,
+    const grants = grantsPath ? controlGrantsSchema.parse(JSON.parse(await readText(grantsPath, configLimit))) : undefined
+    const service = await startOrganizationControl({ path, routes, port, workers: Number(values.workers ?? 1), signer, memoryPath, registry, grants,
       token: process.env.OMNICOG_CIE_CONTROL_TOKEN ?? '', credentials: process.env })
     const stop = () => { void service.close().catch(() => undefined) }
     process.on('SIGINT', stop)

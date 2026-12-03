@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Radio, ShieldCheck } from 'lucide-react'
-import type { InstitutionControlCommand, InstitutionRun, InstitutionRunPage } from '../shared/institution-control.js'
+import type { InstitutionControlCommand, InstitutionPermission, InstitutionRun, InstitutionRunPage } from '../shared/institution-control.js'
 import { observationAt } from '../shared/observation.js'
 import type { Observation } from '../shared/observation.js'
 import type { DesktopBridge } from '../shared/protocol.js'
@@ -68,7 +68,7 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
         const before = command.type === 'list' && command.before
         const existing = before ? page?.runs ?? [] : command.type === 'list' && view ? [view.run] : []
         const runs = [...new Map([...existing, ...result.page.runs].map(run => [run.id, run])).values()]
-        setPage({ runs, next: result.page.next })
+        setPage({ ...result.page, runs })
         if (command.type === 'connect') {
           setToken('')
           select(runs[0]?.id ?? '')
@@ -80,7 +80,7 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
       }
       if (command.type === 'launch' && result.run) {
         const run = result.run
-        setPage(previous => ({ runs: [run, ...(previous?.runs.filter(item => item.id !== run.id) ?? [])], next: previous?.next ?? null }))
+        setPage(previous => ({ ...previous, runs: [run, ...(previous?.runs.filter(item => item.id !== run.id) ?? [])], next: previous?.next ?? null }))
         select(run.id)
       }
       if ((command.type === 'control' || command.type === 'rule' || command.type === 'steer') && result.run) {
@@ -100,6 +100,7 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
   const actionable = run && !busy && !pollProblem && cursor === null && !run.pendingAction
   const verified = run?.head && current?.institution?.journalHead === run.head
   const canSteer = verified && run.status === 'paused' && run.futurePhases?.length
+  const allowed = (permission: InstitutionPermission) => !page?.permissions || page.permissions.includes(permission)
   const open = (type: 'cancel' | 'steer' | 'rule', run: InstitutionRun) => {
     setProblem('')
     setPending({ type, run, key: crypto.randomUUID() })
@@ -132,7 +133,8 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
         </select></label>
         {page.next && <button className="quiet" disabled={busy} onClick={() => void submit({ type: 'list', before: page.next! })}>Load older runs</button>}
         <button className="quiet" disabled={busy} onClick={() => void submit({ type: 'list' })}>Refresh runs</button>
-        <button className="primary" disabled={busy} onClick={() => { setProblem(''); setPending({ type: 'launch', key: crypto.randomUUID() }) }}><Plus size={16} /> Launch</button>
+        {allowed('submit') && <button className="primary" disabled={busy} onClick={() => { setProblem(''); setPending({ type: 'launch', key: crypto.randomUUID() }) }}><Plus size={16} /> Launch</button>}
+        {page.operator && <small>Signed in as {page.operator}</small>}
         <button className="quiet" disabled={busy} onClick={() => void submit({ type: 'disconnect' })}>Disconnect</button>
       </div>
       {!page.runs.length && <p className="callout">No institution runs yet.</p>}
@@ -140,29 +142,31 @@ export function Institutions({ send, active }: { send?: Send; active: boolean })
       {run && <section className="panel institution-connect" aria-label="Run controls">
         <div aria-live="polite"><strong>{statuses[run.status]}</strong>{run.phase && <span> · {run.phase}</span>}
           {run.pendingAction && <span> · {run.pendingAction === 'pause' ? 'Pausing' : 'Canceling'}</span>}</div>
-        {['queued', 'running'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'pause' })}>Pause</button>}
-        {['paused', 'failed'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'resume' })}>Resume</button>}
-        {Boolean(canSteer) && <button className="quiet" disabled={!actionable} onClick={() => open('steer', run)}>Steer</button>}
-        {run.status === 'awaiting-adjudication' && verified && run.docket && <button className="quiet" disabled={!actionable} onClick={() => open('rule', run)}>Rule</button>}
-        {['queued', 'running', 'paused', 'failed', 'awaiting-adjudication'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => open('cancel', run)}>Cancel run</button>}
+        {allowed('operate') && <>
+          {['queued', 'running'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'pause' })}>Pause</button>}
+          {['paused', 'failed'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => void submit({ type: 'control', id: run.id, action: 'resume' })}>Resume</button>}
+          {Boolean(canSteer) && <button className="quiet" disabled={!actionable} onClick={() => open('steer', run)}>Steer</button>}
+          {['queued', 'running', 'paused', 'failed', 'awaiting-adjudication'].includes(run.status) && <button className="quiet" disabled={!actionable} onClick={() => open('cancel', run)}>Cancel run</button>}
+        </>}
+        {allowed('rule') && run.status === 'awaiting-adjudication' && verified && run.docket && <button className="quiet" disabled={!actionable} onClick={() => open('rule', run)}>Rule</button>}
         {current && <button className="quiet" onClick={() => saveRecording(current)}>Save recording</button>}
       </section>}
       {run?.error && <p className="callout warning" role="alert">{run.error}</p>}
       {current && <Institution history={current} displayed={cursor === null ? current : observationAt(current, cursor)} position={{ cursor, seek: setCursor }} />}
     </>}
     {problem && !pending && <p className="callout warning" role="alert">{problem}</p>}
-    {pending && <InstitutionAction pending={pending} busy={busy} problem={problem} close={() => { if (!busy) setPending(undefined) }}
+    {pending && <InstitutionAction pending={pending} identity={page?.operator} busy={busy} problem={problem} close={() => { if (!busy) setPending(undefined) }}
       submit={async command => { if (await submit(command)) setPending(undefined) }} />}
   </div>
 }
 
-function InstitutionAction({ pending, busy, problem, close, submit }: {
-  pending: Pending; busy: boolean; problem: string; close: () => void; submit: (command: InstitutionControlCommand) => Promise<void>
+function InstitutionAction({ pending, identity, busy, problem, close, submit }: {
+  pending: Pending; identity?: string; busy: boolean; problem: string; close: () => void; submit: (command: InstitutionControlCommand) => Promise<void>
 }) {
   const [configuration, setConfiguration] = useState('')
   const [fileProblem, setFileProblem] = useState('')
   const selectedFile = useRef(0)
-  const [operator, setOperator] = useState('')
+  const [operator, setOperator] = useState(identity ?? '')
   const [message, setMessage] = useState('')
   const [phase, setPhase] = useState(pending.type === 'steer' ? pending.run.futurePhases?.[0] ?? '' : '')
   const [ruling, setRuling] = useState<'uphold' | 'inconclusive' | 'dismiss-counterexample'>('uphold')
@@ -192,7 +196,7 @@ function InstitutionAction({ pending, busy, problem, close, submit }: {
       }} /></label>}
       {pending.type === 'cancel' && <p>Cancel {pending.run.id}? The journal will keep the settled work.</p>}
       {(pending.type === 'steer' || pending.type === 'rule') && <>
-        <label>Operator ID<input required maxLength={96} pattern="[a-z0-9][a-z0-9._\-]*" value={operator} onChange={event => setOperator(event.target.value)} /></label>
+        <label>Operator ID<input required readOnly={Boolean(identity)} maxLength={96} pattern="[a-z0-9][a-z0-9._\-]*" value={operator} onChange={event => setOperator(event.target.value)} /></label>
         {pending.type === 'steer' && <label>Future phase<select value={phase} onChange={event => setPhase(event.target.value)}>
           {pending.run.futurePhases?.map(id => <option key={id} value={id}>{id}</option>)}
         </select></label>}
