@@ -23,6 +23,7 @@ import type { AssignmentModels, LaneModel, ProviderReceipt } from './assignment-
 import { swarmLaneLayout, swarmSetupName } from './swarm-setup.js'
 import type { SwarmSetup } from './swarm-setup.js'
 import type { WorkbenchCommand, WorkbenchReply } from './workbench-session.js'
+import type { InstitutionControlCommand, InstitutionControlReply } from './institution-control.js'
 
 export const providerSchema = z.object({
   id: z.string().min(1).max(100),
@@ -294,6 +295,7 @@ export type BrowserState = { selected?: string; tabs: BrowserTab[] }
 export type DesktopBridge = {
   snapshot(): Promise<Snapshot>
   workbench(command: WorkbenchCommand): Promise<WorkbenchReply>
+  institutionControl(command: InstitutionControlCommand): Promise<InstitutionControlReply>
   command(command: Command, researchTab?: string): Promise<Result>
   connect(provider: Provider, key: string): Promise<Result>
   providerModels(route: ProviderRoute, key: string): Promise<ProviderModel[]>

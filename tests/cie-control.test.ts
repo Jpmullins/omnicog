@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
+import { InstitutionControl } from '../src/desktop/institution-control.js'
 import { contentHash } from '../src/kernel/canonical.js'
 import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { peerView } from '../src/kernel/reducer.js'
@@ -70,6 +71,11 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   const settings = { path: join(dir, 'service.sqlite'), routes, credentials: {}, token, workers: 1, port: 0, signer: privateKey }
   let service = await startOrganizationControl(settings)
   t.after(async () => { await service.close(); await rm(dir, { recursive: true, force: true }) })
+  const desktop = new InstitutionControl()
+  t.after(() => desktop.disconnect())
+  const connectDesktop = () => desktop.command({ type: 'connect', port: Number(new URL(service.url).port), token })
+  await assert.rejects(desktop.command({ type: 'connect', port: Number(new URL(service.url).port), token: 'a'.repeat(32) }), /Authentication required/)
+  assert.deepEqual((await connectDesktop()).page?.runs, [])
   const auth = { authorization: 'Bearer ' + token }
   const read = async (id: string) => (await (await fetch(service.url + '/v1/runs/' + id, { headers: auth })).json())
   const action = (id: string, name: string) => fetch(service.url + '/v1/runs/' + id + '/' + name, { method: 'POST', headers: auth })
@@ -92,12 +98,17 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   const admission = await submit(plan)
   assert.equal(admission.status, 202)
   const { id } = await admission.json()
+  assert.equal((await desktop.command({ type: 'launch', key: 'one-run', configuration: JSON.stringify(plan) })).run?.id, id)
   const repeat = await submit(plan)
   assert.equal(repeat.status, 200)
   assert.equal((await repeat.json()).id, id)
   assert.equal((await submit({ ...plan, objective: 'Do something different.' })).status, 409)
   const state = await until(id, 'complete')
   assert.equal(state.decision.verdict, 'approved')
+  const visible = await desktop.command({ type: 'read', id })
+  assert.equal(visible.observation?.institution?.journalHead, state.head)
+  assert.equal(visible.observation?.institution?.decision?.verdict, 'approved')
+  assert.equal((await desktop.command({ type: 'read', id, knownHead: state.head })).observation, undefined)
   assert.equal(inference, 2)
   const events = service.url + '/v1/runs/' + id + '/events?head='
   const archive = await fetch(events + state.head, { headers: auth })
@@ -107,6 +118,7 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.equal(verifyOrganizationCertificate(certificate, { key: publicKey, now: Date.now(), expectedHead: state.head }).decision.verdict, 'approved')
   await service.close()
   service = await startOrganizationControl(settings)
+  await connectDesktop()
   assert.equal((await read(id)).head, state.head)
   assert.equal((await submit(plan)).status, 200)
   assert.equal(inference, 2)
@@ -117,7 +129,7 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   const queued = await (await submit(plan, 'queued-run')).json()
   assert.equal(queued.status, 'queued')
   assert.equal((await action(queued.id, 'cancel')).status, 202)
-  assert.equal((await action(pause.id, 'pause')).status, 202)
+  assert.equal((await desktop.command({ type: 'control', id: pause.id, action: 'pause' })).run?.pendingAction, 'pause')
   const paused = await until(pause.id, 'paused')
   assert.equal(paused.spent.inferenceCalls, 1)
   assert.equal(paused.phase, 'draft')
@@ -140,10 +152,13 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.equal((await steer({ ...steering, head: steered.head }, 'other-key')).status, 409)
   await service.close()
   service = await startOrganizationControl(settings)
+  await connectDesktop()
   assert.equal((await read(pause.id)).head, steered.head)
   assert.equal((await (await steer()).json()).steeringHead, steered.head)
+  assert.equal((await desktop.command({ type: 'steer', id: pause.id, key: 'steer-review', ...steering })).run?.head, steered.head)
+  assert.equal((await desktop.command({ type: 'read', id: pause.id })).observation?.institution?.steering?.[0].guidance, steering.guidance)
   assert.equal((await until(queued.id, 'canceled')).head, undefined)
-  assert.equal((await action(pause.id, 'resume')).status, 202)
+  assert.equal((await desktop.command({ type: 'control', id: pause.id, action: 'resume' })).run?.id, pause.id)
   const resumed = await until(pause.id, 'complete')
   assert.equal(resumed.spent.inferenceCalls, 3)
   assert.equal(resumed.decision.verdict, 'approved')
@@ -201,13 +216,15 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.equal((await fetch(certificateUrl, { headers: auth })).status, 409)
   await service.close()
   service = await startOrganizationControl(settings)
+  await connectDesktop()
   assert.deepEqual((await until(dissent.id, 'awaiting-adjudication')).docket, awaiting.docket)
   const rule = (ruling: string, key: string) => fetch(service.url + '/v1/runs/' + dissent.id + '/ruling', {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json', 'Idempotency-Key': key },
     body: JSON.stringify({ head: awaiting.head, docket: awaiting.docket.id, operator: 'qa-operator', ruling, rationale: 'Reviewed the pinned CSV.' }),
   })
   assert.equal((await rule('dismiss-counterexample', 'invalid-ruling')).status, 409)
-  assert.equal((await rule('uphold', 'valid-ruling')).status, 200)
+  assert.equal((await desktop.command({ type: 'rule', id: dissent.id, head: awaiting.head, docket: awaiting.docket.id,
+    key: 'valid-ruling', operator: 'qa-operator', ruling: 'uphold', rationale: 'Reviewed the pinned CSV.' })).run?.status, 'complete')
   const resolved = await until(dissent.id, 'complete')
   assert.equal(resolved.decision.verdict, 'rejected')
   assert.equal(resolved.decision.reason, 'human-adjudication')

@@ -29,6 +29,7 @@ import { SwarmRoom } from './SwarmRoom.js'
 import type { CsvAttachment } from './SwarmRoom.js'
 import { Observe } from './Observe.js'
 import { Institution } from './Institution.js'
+import { Institutions } from './Institutions.js'
 import { LiveSources, useLiveSources } from './LiveSources.js'
 import { Workspaces } from './Workspaces.js'
 import { McpAppsPage, McpAppsProvider, McpEvidenceContext } from './McpApps.js'
@@ -52,6 +53,7 @@ const initial: Snapshot = { runs: [sample], providers: [], templates: starterTem
 const mainNav = [
   { id: 'swarms', title: 'Swarms', icon: Network },
   { id: 'live', title: 'Live swarms', icon: Radio },
+  { id: 'institutions', title: 'Institutions', icon: ShieldCheck },
   { id: 'templates', title: 'Templates', icon: Layers3 },
   { id: 'repositories', title: 'Repositories', icon: GitBranch },
   { id: 'apps', title: 'MCP Apps', icon: Puzzle },
@@ -727,6 +729,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
           'Review the attached GitHub pull request changes for correctness, regressions, and test coverage. Cite files and changed lines in the supplied patches. State the scope of the review, report supported findings, and identify any questions the patch leaves open.', { sources: [source] },
         )} />}
         {page === 'apps' && <McpAppsPage connector={mcpConnector} />}
+        <div hidden={page !== 'institutions'}><Institutions send={desktop?.institutionControl} active={page === 'institutions'} /></div>
         <LiveSources live={live} visible={page === 'live'} desktop={desktop} providers={data.providers} saved={data.workspaces} command={command} connect={() => navigate('connections')} />
       </div>
       </main>

@@ -342,3 +342,8 @@
 @media (max-width: 520px) {
   .institution-decision { flex-wrap: wrap; }
 }
+.institution-connect { display: flex; align-items: end; gap: 12px; flex-wrap: wrap; padding: 14px; }
+.institution-connect label, .institution-action label { display: grid; gap: 4px; }
+.institution-connect select { max-width: min(350px, 80vw); }
+.institution-action { display: grid; gap: 12px; }
+.institution-action button { justify-self: start; }

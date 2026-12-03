@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron') as typeof import('ele
 contextBridge.exposeInMainWorld('omnicog', {
   snapshot: () => ipcRenderer.invoke('omnicog:snapshot'),
   workbench: (command: unknown) => ipcRenderer.invoke('omnicog:workbench', command),
+  institutionControl: (command: unknown) => ipcRenderer.invoke('omnicog:institution-control', command),
   command: (command: unknown, researchTab?: unknown) => ipcRenderer.invoke('omnicog:command', command, researchTab),
   connect: (provider: unknown, key: string) => ipcRenderer.invoke('omnicog:connect', provider, key),
   providerModels: (route: unknown, key: string) => ipcRenderer.invoke('omnicog:provider-models', route, key),

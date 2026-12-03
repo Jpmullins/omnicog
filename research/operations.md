@@ -15,6 +15,8 @@ Send JSON containing the organization `spec`, pinned `artifact`, full `artifactT
 
 Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a SARIF report with `sarif-findings`. JUnit checks require `minimumExecuted` and accept `maximumFailed` (default zero). SARIF checks accept `maximumErrors` and `maximumWarnings` (both default zero). Pin the report bytes as the artifact. The runtime recomputes counts from the report and records a receipt for that artifact. The report producer’s provenance and the completeness of the underlying test coverage remain separate prerequisites.
 
+In Omnicog Desktop, open **Tools → Institutions** and enter the loopback service port and control token. Connect to list runs, or choose **Launch** and select a JSON file with the same configuration accepted by `POST /v1/runs`. The Observatory checks the journal against the service's current head before displaying it. You can follow execution, scrub past events, and save a portable recording. At the current view you can pause, resume, cancel, steer a paused institution, or rule on a pending docket. The desktop keeps the token in memory for the connection and clears it on disconnect or window close.
+
 | Method and path | Purpose |
 | :--- | :--- |
 | `GET /v1/health` | Check readiness, queue capacity, and aggregate job counts. |

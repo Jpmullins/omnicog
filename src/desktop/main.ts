@@ -12,6 +12,7 @@ import type { BrowserCommand, Provider, ProviderModel, ProviderRoute, Result, Sa
 import { call, dataDirectory } from '../daemon/transport.js'
 import { EmbeddedBrowser } from './browser.js'
 import { WorkbenchSession } from './workbench-session.js'
+import { InstitutionControl } from './institution-control.js'
 import { ResearchBrowser } from './research-browser.js'
 import { Vault } from './vault.js'
 import { GitWorkspace } from './git.js'
@@ -64,6 +65,7 @@ const chatgpt = new ChatgptPlan(directory, {
 let chatgptStartupError = ''
 const observation = new LiveObserver()
 let workbench: WorkbenchSession
+const institutionControl = new InstitutionControl()
 let worker: ChildProcess | undefined
 let window: BrowserWindow | undefined
 let browser: EmbeddedBrowser | undefined
@@ -370,6 +372,7 @@ function openWindow(previous?: BrowserWindow, recovery = { lastReload: -Infinity
   view.on('closed', () => {
     if (window !== view) return
     workbench.closeWindow()
+    institutionControl.disconnect()
     browser?.close()
     browser = undefined
     git?.close()
@@ -433,6 +436,10 @@ if (process.argv.includes('--omnicog-mcp')) {
   ipcMain.handle('omnicog:workbench', (event, command: unknown) => {
     fromApp(event)
     return workbench.command(command)
+  })
+  ipcMain.handle('omnicog:institution-control', (event, command: unknown) => {
+    fromApp(event)
+    return institutionControl.command(command)
   })
   ipcMain.handle('omnicog:observe', (event, command: unknown) => {
     fromApp(event)

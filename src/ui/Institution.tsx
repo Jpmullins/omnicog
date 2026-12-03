@@ -54,7 +54,7 @@ export function Institution({ history, displayed, position }: { history: Observa
       <section className="panel" aria-labelledby="institution-charter">
         <div className="panel-title"><span id="institution-charter"><Workflow size={16} /> Charter</span></div>
         <div className="institution-content">
-          <p>{approvalRule.minimumApprovals} approvals across at least {approvalRule.minimumFamilies} {approvalRule.minimumFamilies === 1 ? 'model family' : 'model families'}.
+          <p>{approvalRule.minimumApprovals} {approvalRule.minimumApprovals === 1 ? 'approval' : 'approvals'} across at least {approvalRule.minimumFamilies} {approvalRule.minimumFamilies === 1 ? 'model family' : 'model families'}.
             {approvalRule.requireSupportingEvidence ? ' Approval requires a supporting receipt.' : ''}</p>
           {forkedFrom && <p>Forked from <strong>{forkedFrom.run}</strong> after event {forkedFrom.sequence}. {forkedFrom.rationale}</p>}
           <ol className="institution-phases">
