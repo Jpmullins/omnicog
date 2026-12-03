@@ -9,7 +9,7 @@ import { memoryExperimentSchema, runMemoryExperiment } from '../bench/memory-run
 import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
 import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
 import { compareVerification, verificationDataset } from '../bench/verification.js'
-import { hashJson } from '../kernel/canonical.js'
+import { contentHash, hashJson } from '../kernel/canonical.js'
 import { evidenceSchema } from '../kernel/events.js'
 import type { MemoryFact } from '../kernel/events.js'
 import { parseRecord, readJournalLines, replayJournal } from '../kernel/journal.js'
@@ -21,6 +21,7 @@ import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudic
 import { checkInput, csvTotalCheck } from './org-checks.js'
 import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
+import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
 import { runOrganizationMcp } from './org-mcp.js'
@@ -90,7 +91,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command === undefined || command === '--help') {
     console.log([
       'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
-      'omnicog org verify --archive events.jsonl [--head sha256]',
+      'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl]',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
@@ -100,6 +101,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
+      'omnicog org fork --parent parent.jsonl --head sha256 --run child-id --input config.json --artifact artifact.txt --ledger runs.sqlite --reason rationale',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
@@ -160,6 +162,42 @@ export async function runOrgCli(args: string[]): Promise<void> {
     } finally { ledger.close() }
     return
   }
+  if (command === 'fork') {
+    const { values } = parseArgs({ args: flags, options: {
+      parent: { type: 'string' }, head: { type: 'string' }, run: { type: 'string' }, input: { type: 'string' },
+      artifact: { type: 'string' }, ledger: { type: 'string' }, reason: { type: 'string' },
+    } })
+    const paths = [required(values.parent, 'parent'), required(values.input, 'input'), required(values.artifact, 'artifact'),
+      required(values.ledger, 'ledger')].map(path => resolve(path))
+    const [parentPath, configPath, artifactPath, database] = paths
+    if (new Set(paths).size !== paths.length) throw new Error('Choose distinct paths for the parent journal, configuration, artifact, and destination ledger.')
+    const parentHead = digest.parse(required(values.head, 'head'))
+    const parent = [...readJournalLines(await readText(parentPath, archiveLimit))].map(parseRecord)
+    const prefixLength = parent.findIndex(record => record.hash === parentHead) + 1
+    if (!prefixLength) throw new Error('The parent archive does not contain the captured head.')
+    const { state } = replayJournal(parent.slice(0, prefixLength), parentHead)
+    const config = runConfig.parse(JSON.parse(await readText(configPath, configLimit)))
+    const artifactText = await readText(artifactPath, configLimit)
+    if (contentHash(artifactText) !== config.artifact.sha256 || hashJson(config.artifact) !== hashJson(state.artifact)
+      || config.objective !== state.objective) throw new Error('The artifact, bytes, and objective are fixed at the fork.')
+    const checked = checkInput(config.artifact, artifactText, config.checks).map(receipt => [receipt, true] as const)
+    const evidence = [...checked, ...config.evidence.map(receipt => [receipt, false] as const)]
+    if (new Set(evidence.map(([receipt]) => receipt.id)).size !== evidence.length
+      || evidence.length !== [...state.evidence.values()].filter(item => item.role === undefined).length
+      || evidence.some(([receipt, independentlyChecked]) => {
+        const prior = state.evidence.get(receipt.id)
+        return !prior || prior.role !== undefined || Boolean(prior.checked) !== independentlyChecked || hashJson(prior.receipt) !== hashJson(receipt)
+      })) throw new Error('The shared evidence and checks are fixed at the fork.')
+    modelRouter(config.routes, config.spec.roles, process.env)
+    const records = createOrganizationFork(parent, { parentHead, child: required(values.run, 'run'), spec: config.spec,
+      configurationHash: hashJson(state.memory === undefined ? config : { config, memory: state.memory }), rationale: required(values.reason, 'reason') })
+    const ledger = new OrgLedger(database)
+    try {
+      const { head, state: saved } = ledger.restore(records, records.at(-1)!.hash)
+      console.log(JSON.stringify({ run: head.run, head: head.hash, status: saved.status, forkedFrom: saved.forkedFrom, spent: saved.spent }))
+    } finally { ledger.close() }
+    return
+  }
   if (command === 'certify' || command === 'verify-certificate' || command === 'memory') {
     const files = { read: readText, write: saveOutput }
     if (command === 'memory') await memoryCommand(flags, files)
@@ -214,19 +252,21 @@ export async function runOrgCli(args: string[]): Promise<void> {
   }
   const outputOptions = { archive: { type: 'string' }, recording: { type: 'string' } } as const
   if (command === 'verify' || command === 'project') {
-    const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' } } })
+    const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' }, parent: { type: 'string' } } })
     if (command === 'verify' && values.recording) throw new Error('Use org project to create an Observatory recording.')
     const path = resolve(required(values.archive, 'archive'))
     const head = values.head === undefined ? undefined : digest.parse(values.head)
     const records = [...readJournalLines(await readText(path, archiveLimit))].map(parseRecord)
-    const snapshot = replayJournal(records, head)
+    const snapshot = values.parent ? verifyOrganizationFork(
+      [...readJournalLines(await readText(resolve(values.parent), archiveLimit))].map(parseRecord), records, digest.parse(required(head, 'head')),
+    ) : replayJournal(records, head)
     if (command === 'project') {
       const output = resolve(required(values.recording, 'recording'))
       if (output === path) throw new Error('Choose a recording path different from the source journal.')
       await recording(output, records, head)
     }
     console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status,
-      decision: snapshot.state.decision, docket: snapshot.state.docket }))
+      decision: snapshot.state.decision, docket: snapshot.state.docket, forkedFrom: snapshot.state.forkedFrom }))
     return
   }
   if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
@@ -251,7 +291,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (new Set(ids).size !== ids.length) throw new Error('Receipt and check IDs must be unique.')
   if (config.checks.length > config.spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
   const checks = checkInput(config.artifact, artifactText, config.checks)
-  let memory: MemoryFact[] | undefined
+  let memory: readonly MemoryFact[] | undefined
   if (memoryPath && values.subject) {
     const source = new EvidenceMemory(memoryPath)
     try {
@@ -263,7 +303,6 @@ export async function runOrgCli(args: string[]): Promise<void> {
       source.close()
     }
   }
-  const configurationHash = hashJson(memory === undefined ? config : { config, memory })
   const models = modelRouter(config.routes, config.spec.roles, process.env)
   const ledger = new OrgLedger(database)
   const controller = new AbortController()
@@ -271,11 +310,17 @@ export async function runOrgCli(args: string[]): Promise<void> {
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', interrupt)
   try {
+    if (values.resume && memory === undefined) {
+      const prior = ledger.load(run)
+      if (prior?.state.forkedFrom) memory = prior.state.memory
+    }
+    const configurationHash = hashJson(memory === undefined ? config : { config, memory })
     const { head, state } = await runOrganization(ledger, { ...config, run, artifactText, checks, memory, configurationHash,
       models, resume: values.resume, signal: controller.signal })
     if (archive) await saveOutput(archive, ledger.export(run, head.hash))
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
-    console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket, spent: state.spent }))
+    console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket,
+      forkedFrom: state.forkedFrom, spent: state.spent }))
     if (state.status === 'paused') process.exitCode = 130
     if (state.status === 'budget-breached') process.exitCode = 2
   } finally {

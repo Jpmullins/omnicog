@@ -23,6 +23,7 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
   let frame: JournalSnapshot | undefined
   const governance: InstitutionObservation = {
     startedAt, journalHead: head.hash, specHash: state.specHash, artifact: state.artifact, approvalRule: state.spec.adjudication,
+    forkedFrom: state.forkedFrom,
     budget: state.spec.budget, spending: [], evidence: [], dissent: [],
     phases: state.spec.phases.map((phase, index) => ({
       id: phase.id, kind: phase.kind, visibility: phase.visibility, participants: phase.participants.length,

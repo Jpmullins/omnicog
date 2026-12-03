@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { decisionReasonSchema, docketRulingSchema } from '../kernel/events.js'
+import { decisionReasonSchema, docketRulingSchema, forkOriginSchema } from '../kernel/events.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -15,6 +15,7 @@ export const institutionObservationSchema = z.strictObject({
   journalHead: digest,
   specHash: digest,
   artifact,
+  forkedFrom: forkOriginSchema.optional(),
   approvalRule: z.strictObject({
     minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
     humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
@@ -59,6 +60,7 @@ export function institutionAt(observation: InstitutionObservation, time: number)
       closedAt: phase.closedAt !== undefined && phase.closedAt <= time ? phase.closedAt : undefined,
     })),
     memory: time >= observation.startedAt ? observation.memory : [],
+    forkedFrom: time >= observation.startedAt ? observation.forkedFrom : undefined,
     evidence: observation.evidence.filter(item => item.at <= time),
     dissent: observation.dissent.filter(item => item.at <= time),
     spending: observation.spending.filter(item => item.at <= time),

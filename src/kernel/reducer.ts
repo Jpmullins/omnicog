@@ -1,5 +1,5 @@
 import { hashJson } from './canonical.js'
-import type { DecisionReason, EvidenceReceipt, MemoryFact, OrgEvent, Submission } from './events.js'
+import type { DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, Submission } from './events.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
@@ -23,6 +23,7 @@ export type OrgState = {
   objective: string
   configurationHash?: string
   memory?: readonly MemoryFact[]
+  forkedFrom?: ForkOrigin
   phase: number
   outcomes: readonly RoleOutcome[]
   evidence: ReadonlyMap<string, RecordedEvidence>
@@ -190,6 +191,7 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     return {
       status: 'running', spec: event.spec, specHash: hashJson(event.spec), artifact: event.artifact, objective: event.objective,
       configurationHash: event.configurationHash, memory: event.memory,
+      forkedFrom: event.forkedFrom,
       phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
     }
   }

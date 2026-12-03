@@ -36,6 +36,7 @@ export function applyRecord(snapshot: JournalSnapshot | undefined, record: Journ
     || (head && (record.run !== head.run || record.at < head.at))) {
     throw new Error('The journal chain contains a gap, discontinuity, or reordered record.')
   }
+  if (record.event.type === 'run.opened' && record.event.forkedFrom?.run === record.run) throw new Error('A journal cannot name itself as its parent.')
   return { head: record, state: reduceOrg(snapshot?.state, record.event) }
 }
 

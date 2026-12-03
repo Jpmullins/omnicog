@@ -36,6 +36,13 @@ export type Submission = z.infer<typeof submissionSchema>
 export const docketRulingSchema = z.enum(['uphold', 'inconclusive', 'dismiss-counterexample'])
 export const decisionReasonSchema = z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum', 'human-adjudication'])
 export type DecisionReason = z.infer<typeof decisionReasonSchema>
+export const forkOriginSchema = z.strictObject({
+  run: identifier,
+  head: digest,
+  sequence: z.number().int().positive(),
+  rationale: summary,
+})
+export type ForkOrigin = z.infer<typeof forkOriginSchema>
 
 const measuredCounter = z.number().int().min(0).max(100_000_000_000)
 export const inferenceReceiptSchema = z.strictObject({
@@ -58,7 +65,7 @@ const inferenceResult = z.discriminatedUnion('kind', [
 
 export const orgEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('run.opened'), spec: orgSpecSchema, artifact: artifactSchema, objective: summary,
-    configurationHash: digest.optional(), memory: z.array(memoryFactSchema).max(256).optional() }),
+    configurationHash: digest.optional(), memory: z.array(memoryFactSchema).max(256).optional(), forkedFrom: forkOriginSchema.optional() }),
   z.strictObject({ type: z.literal('evidence.recorded'), receipt: evidenceSchema, role: identifier.optional() }),
   z.strictObject({ type: z.literal('input.checked'), receipt: evidenceSchema }),
   z.strictObject({ type: z.literal('role.submitted'), role: identifier, submission: submissionSchema }),

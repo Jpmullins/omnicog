@@ -28,6 +28,12 @@ On orderly shutdown the service settles active calls and pauses unfinished runs.
 
 Set `spec.adjudication.humanReview` to `counterexample` or `nonapproval` to require a ruling for those outcomes. The status and exported journal report the docket ID and proposed decision. The ruling request contains `head`, `docket`, `operator`, `ruling`, and `rationale`. Rulings can uphold the proposed verdict, mark it inconclusive, or dismiss a model counterexample when an independent check supports the claim and the original reviewers met quorum. A directly checked contradiction still blocks approval. The service token authorizes the ruling. The operator field records the identity declared by that authorized client. To rule on an offline run, use `org rule --ledger runs.sqlite --run run-id --input ruling.json`.
 
+## Counterfactual runs
+
+Choose the digest of a completed phase before final adjudication. Run `org fork --parent parent.jsonl --head <digest> --run <child-id> --input child.json --artifact <original-file> --ledger runs.sqlite --reason <rationale>`. Keep the organization, completed roles and phases, objective, artifact, and shared evidence fixed. Change prospective roles or phases in the child configuration. The child inherits the recorded outcomes, verified memory, and resource use at the selected phase boundary.
+
+Resume the child with `org run --resume` and its existing run ID, configuration, artifact, and ledger. Export the completed child and run `org verify --archive child.jsonl --head <child-head> --parent parent.jsonl` to check ancestry against the parent. The Observatory shows the parent run and phase boundary.
+
 ## Paired worker routes
 
 Use `"kind": "a2a"` for an Omnicog worker that advertises metered inference. Set `endpoint` to its pairing URL and `credentialEnv` to an `OMNICOG_CIE_…` variable containing its token. The role's model ID must match the authenticated worker card. Use an HTTPS endpoint or a loopback address forwarded over SSH.

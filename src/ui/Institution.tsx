@@ -20,7 +20,7 @@ export function Institution({ history, displayed, position }: { history: Observa
   const activity = useMemo(() => replayActivity(history), [history])
   const institution = displayed.institution
   if (!institution) return null
-  const { decision, docket, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
+  const { decision, docket, forkedFrom, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
   const used = institution.spending.at(-1)?.total
   const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
   const limit = budget.inputTokens + budget.outputTokens
@@ -53,6 +53,7 @@ export function Institution({ history, displayed, position }: { history: Observa
         <div className="institution-content">
           <p>{approvalRule.minimumApprovals} approvals across at least {approvalRule.minimumFamilies} {approvalRule.minimumFamilies === 1 ? 'model family' : 'model families'}.
             {approvalRule.requireSupportingEvidence ? ' Approval requires a supporting receipt.' : ''}</p>
+          {forkedFrom && <p>Forked from <strong>{forkedFrom.run}</strong> after event {forkedFrom.sequence}. {forkedFrom.rationale}</p>}
           <ol className="institution-phases">
             {phases.map(phase => <li key={phase.id}>
               <span><strong>{phase.id}</strong><small>{visibility[phase.visibility]} · {phase.participants} {phase.participants === 1 ? 'participant' : 'participants'}</small></span>
@@ -62,6 +63,7 @@ export function Institution({ history, displayed, position }: { history: Observa
           <details className="institution-digests"><summary>Artifact and journal pins</summary>
             <dl><dt>{artifact.ref}</dt><dd><code>{artifact.sha256}</code></dd>
               <dt>Charter SHA-256</dt><dd><code>{institution.specHash}</code></dd>
+              {forkedFrom && <><dt>Parent journal SHA-256</dt><dd><code>{forkedFrom.head}</code></dd></>}
               <dt>Recording journal head</dt><dd><code>{institution.journalHead}</code></dd></dl>
           </details>
         </div>

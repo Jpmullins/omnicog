@@ -46,7 +46,7 @@ export async function organizationMcpServer(manifestPath: string, read: Reader) 
   }, async ({ id, head }) => {
     const { snapshot: { state }, records } = await inspect(id, head)
     return show({ id, head, name: state.spec.name, status: state.status, artifact: state.artifact, specHash: state.specHash,
-      decision: state.decision, spent: state.spent, events: records.length })
+      decision: state.decision, forkedFrom: state.forkedFrom, spent: state.spent, events: records.length })
   })
   server.registerTool('read_institutional_events', {
     description: 'Read a bounded page of audit events from a shared closed journal. Pass the returned next sequence to continue.',

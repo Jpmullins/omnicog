@@ -22,6 +22,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.
+- [Executable counterfactual fork](./experiments/counterfactual-fork/README.md) reruns only the review after an independently verified historical checkpoint.
 - [Control service operations](./operations.md) covers local deployment, run lifecycle, paired routes, and backup and restore.
 - [brief.md](./brief.md) — Founding brief (§§1–12 verbatim; §§13–36 structured summary of full prompt).
 - [experiments/omnicog-testbed-gap-analysis.md](./experiments/omnicog-testbed-gap-analysis.md) — Line-verified audit of `src/` vs. $S = (A, G, P, E, B, M)$ and complete 18-item §19 infrastructure checklist.

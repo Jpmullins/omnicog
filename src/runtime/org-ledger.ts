@@ -116,6 +116,32 @@ export class OrgLedger {
     return this.records(run, expectedHead).map(canonicalJson).join('\n') + '\n'
   }
 
+  restore(records: readonly JournalRecord[], expectedHead: string): JournalSnapshot {
+    const snapshot = replayJournal(records, expectedHead)
+    const { run, sequence } = snapshot.head
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      const current = this.readState(run)
+      if (current) {
+        const checkpoint = this.database.prepare('SELECT hash FROM org_events WHERE run_id = ? AND sequence = ?').get(run, sequence)
+        if (checkpoint?.hash !== expectedHead) throw new Error('The destination run already has different history.')
+        this.database.exec('COMMIT')
+        return structuredClone(current)
+      }
+      if (this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?').get(run, Date.now())) {
+        throw new Error('An executor holds the destination run lease.')
+      }
+      const insert = this.database.prepare('INSERT INTO org_events (run_id, sequence, command, hash, record) VALUES (?, ?, ?, ?, ?)')
+      for (const record of records) insert.run(run, record.sequence, record.id, record.hash, canonicalJson(record))
+      this.database.exec('COMMIT')
+      this.remember(run, snapshot)
+      return structuredClone(snapshot)
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
   private remember(run: string, snapshot: JournalSnapshot) {
     this.cache.delete(run)
     if (this.cache.size >= 16) this.cache.delete(this.cache.keys().next().value!)

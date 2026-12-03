@@ -17,6 +17,7 @@ import { hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { usageKeys, zeroUsage } from '../build/src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../build/src/runtime/org-certificate.js'
+import { verifyOrganizationFork } from '../build/src/runtime/org-fork.js'
 
 const source = new URL('../research/experiments/', import.meta.url)
 const bytes = path => readFile(new URL(path, source))
@@ -66,6 +67,13 @@ assert.equal(new Set(a2aCalls.map(call => call.receipt.executor.instanceId)).siz
 assert.equal(a2aRun.state.decision.reason, 'insufficient-quorum')
 assert.equal(a2aRun.state.spent.inputTokens, 1356)
 assert.equal(a2aRun.state.spent.outputTokens, 238)
+
+const fork = [...readJournalLines((await bytes('counterfactual-fork/fork.jsonl')).toString('utf8'))]
+const forkParent = [...readJournalLines((await bytes('csv-reproduction/clean.jsonl')).toString('utf8'))]
+const forkResult = verifyOrganizationFork(forkParent, fork, 'b1aecba9b62a65faec8244e35114ba310b1fd996b362b73a6e67592c087aead0')
+assert.equal(forkResult.state.forkedFrom.sequence, 5)
+assert.equal(forkResult.state.spent.inferenceCalls, 3)
+assert.equal(forkResult.state.decision.verdict, 'approved')
 
 const viability = await compressed('continuing-viability/viability-run.json.gz')
 const plan = continuingExperimentSchema.parse(await json('continuing-viability/plan.json'))
