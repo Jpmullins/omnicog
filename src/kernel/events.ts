@@ -68,8 +68,14 @@ export const viabilitySignalsSchema = z.array(z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('budget-burn'), unit: z.enum(usageKeys), spent: viabilityUsage, budget: viabilityUsage,
     basisPoints: z.number().int().min(1).max(10_000) }),
 ])).min(1).max(3)
-export const decisionReasonSchema = z.enum(['quorum', 'counterexample', 'no-claim', 'insufficient-quorum', 'human-adjudication'])
+export const decisionReasonSchema = z.enum(['quorum', 'degraded-quorum', 'counterexample', 'no-claim', 'insufficient-quorum', 'human-adjudication'])
 export type DecisionReason = z.infer<typeof decisionReasonSchema>
+export const degradedQuorumSchema = z.strictObject({
+  expectedApprovals: z.number().int().min(2).max(1024), expectedFamilies: z.number().int().min(3).max(1024),
+  unavailableFamilies: z.array(identifier).min(1).max(1024),
+})
+export const routeUnavailableSchema = z.enum(['provider-status', 'timeout', 'connection'])
+export type RouteUnavailable = z.infer<typeof routeUnavailableSchema>
 export const forkOriginSchema = z.strictObject({
   run: identifier,
   head: digest,
@@ -93,7 +99,7 @@ export const inferenceReceiptSchema = z.strictObject({
 export type InferenceReceipt = z.infer<typeof inferenceReceiptSchema>
 const inferenceResult = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('report'), submission: submissionSchema }),
-  z.strictObject({ kind: z.literal('failure'), reason: summary }),
+  z.strictObject({ kind: z.literal('failure'), reason: summary, unavailable: routeUnavailableSchema.optional() }),
   z.strictObject({ kind: z.literal('interrupted') }),
 ])
 

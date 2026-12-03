@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { decisionReasonSchema, docketRulingSchema, forkOriginSchema, operatorGuidanceSchema, viabilitySignalsSchema } from '../kernel/events.js'
+import { decisionReasonSchema, degradedQuorumSchema, docketRulingSchema, forkOriginSchema, operatorGuidanceSchema, viabilitySignalsSchema } from '../kernel/events.js'
+import { degradedQuorumPolicySchema } from '../kernel/spec.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -13,6 +14,7 @@ const artifact = z.strictObject({ ref: z.string().min(1).max(2048), sha256: dige
 const approvalRule = z.strictObject({
   minimumApprovals: z.number().int().positive(), minimumFamilies: z.number().int().positive(), requireSupportingEvidence: z.boolean(),
   humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
+  degradedQuorum: degradedQuorumPolicySchema.optional(),
 })
 const phases = z.array(z.strictObject({
   id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
@@ -55,6 +57,7 @@ export const institutionObservationSchema = z.strictObject({
     verdict: z.enum(['approved', 'rejected', 'inconclusive']),
     reason: decisionReasonSchema,
     approvals: z.number().int().nonnegative(), families: z.number().int().nonnegative(), evidence: z.array(id).max(65_536),
+    degradedQuorum: degradedQuorumSchema.optional(),
   }).optional(),
 })
 export type InstitutionObservation = z.infer<typeof institutionObservationSchema>

@@ -54,6 +54,11 @@ export const viabilityPolicySchema = z.strictObject({
 }).refine(policy => policy.phaseFailureLimit !== undefined || policy.phaseDissentLimit !== undefined || policy.burn !== undefined,
   'Configure at least one viability limit.')
 
+export const degradedQuorumPolicySchema = z.strictObject({
+  minimumApprovals: z.number().int().min(2).max(1024),
+  minimumFamilies: z.number().int().min(2).max(1024),
+})
+
 export const orgSpecSchema = z.strictObject({
   version: z.literal(1),
   id: identifier,
@@ -67,6 +72,7 @@ export const orgSpecSchema = z.strictObject({
     minimumFamilies: z.number().int().min(1).max(1024),
     requireSupportingEvidence: z.boolean(),
     humanReview: z.enum(['counterexample', 'nonapproval']).optional(),
+    degradedQuorum: degradedQuorumPolicySchema.optional(),
   }),
 }).superRefine((spec, context) => {
   const addIssue = (path: (number | string)[], message: string) => context.addIssue({ code: 'custom', path, message })
@@ -102,6 +108,11 @@ export const orgSpecSchema = z.strictObject({
   }
   if (spec.adjudication.minimumFamilies > families.size) {
     addIssue(['adjudication', 'minimumFamilies'], 'The family threshold exceeds the number of eligible reviewer families.')
+  }
+  const { degradedQuorum, minimumApprovals, minimumFamilies, requireSupportingEvidence } = spec.adjudication
+  if (degradedQuorum && (!requireSupportingEvidence || degradedQuorum.minimumApprovals > minimumApprovals
+    || degradedQuorum.minimumFamilies >= minimumFamilies || degradedQuorum.minimumApprovals < degradedQuorum.minimumFamilies)) {
+    addIssue(['adjudication', 'degradedQuorum'], 'Degraded approval requires supporting evidence, fewer families and at least as many approvals as families.')
   }
 })
 

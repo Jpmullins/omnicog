@@ -2,7 +2,7 @@ import { createPublicKey, sign, verify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
 import { z } from 'zod'
 import { canonicalJson, contentHash } from '../kernel/canonical.js'
-import { decisionReasonSchema } from '../kernel/events.js'
+import { decisionReasonSchema, degradedQuorumSchema } from '../kernel/events.js'
 import { replayJournal } from '../kernel/journal.js'
 import { artifactSchema, digest, identifier, timestamp } from '../kernel/spec.js'
 
@@ -31,6 +31,7 @@ const payload = z.strictObject({
     reason: decisionReasonSchema,
     approvals: z.number().int().nonnegative(),
     families: z.number().int().nonnegative(),
+    degradedQuorum: degradedQuorumSchema.optional(),
   }),
   evidence: z.array(receipt).max(102_400),
   spend: usage,

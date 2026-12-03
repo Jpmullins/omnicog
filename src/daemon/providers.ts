@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import type { RouteUnavailable } from '../kernel/events.js'
 import { providerSchema } from '../shared/protocol.js'
 import type { Discovery, Provider, ProviderModel, ProviderRoute } from '../shared/protocol.js'
 
@@ -38,6 +39,21 @@ function modelHeaders(kind: Provider['kind'], key?: string): Record<string, stri
   return key ? { authorization: 'Bearer ' + key } : {}
 }
 
+class ProviderStatusError extends Error {
+  constructor(readonly status: number, message: string) { super(message) }
+}
+
+const outageStatuses = new Set([429, 500, 502, 503, 504, 529])
+const connectionFailures = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_SOCKET'])
+export function meteredRouteUnavailable(error: unknown): RouteUnavailable | undefined {
+  if (error instanceof ProviderStatusError && outageStatuses.has(error.status)) return 'provider-status'
+  if (error instanceof DOMException && error.name === 'TimeoutError') return 'timeout'
+  if (!(error instanceof TypeError) || !error.cause || typeof error.cause !== 'object' || !('code' in error.cause)) return undefined
+  const { code } = error.cause
+  if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') return 'timeout'
+  if (typeof code === 'string' && connectionFailures.has(code)) return 'connection'
+}
+
 async function request(url: string, signal: AbortSignal, options: RequestInit = {}, timeoutMs = 120_000): Promise<unknown> {
   const response = await fetch(url, {
     ...options,
@@ -46,9 +62,9 @@ async function request(url: string, signal: AbortSignal, options: RequestInit = 
   })
   if (!response.ok) {
     await response.body?.cancel()
-    if (response.status === 429) throw new Error('Provider quota or rate limit reached.')
+    if (response.status === 429) throw new ProviderStatusError(response.status, 'Provider quota or rate limit reached.')
     if (response.status === 401 || response.status === 403) throw new Error('Provider credentials or model access need attention.')
-    throw new Error('Provider returned HTTP ' + response.status + '.')
+    throw new ProviderStatusError(response.status, 'Provider returned HTTP ' + response.status + '.')
   }
   const reader = response.body?.getReader()
   if (!reader) throw new Error('The provider returned an empty response.')

@@ -40,6 +40,7 @@ const plan = {
 test('The control API authenticates, deduplicates, signs decisions, and preserves lifecycle and adjudication across restarts', { timeout: 12_000 }, async t => {
   let inference = 0
   let onBlocked: (() => void) | undefined
+  let thirdReview: 'outage' | 'invalid' | 'reject' | 'auth' | undefined
   const providerInputs: { system: string; data: Record<string, unknown> }[] = []
   const model = createServer(async (request, reply) => {
     const body = []
@@ -55,8 +56,17 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
       onBlocked = undefined
       return
     }
+    if (input.model === 'fixture-c' && (thirdReview === 'outage' || thirdReview === 'auth')) {
+      reply.writeHead(thirdReview === 'outage' ? 503 : 403).end()
+      return
+    }
+    if (input.model === 'fixture-c' && thirdReview === 'reject' && !claim) {
+      report.verdict = 'reject'
+      report.evidence = []
+    }
+    const content = input.model === 'fixture-c' && thirdReview === 'invalid' ? '{}' : JSON.stringify(report)
     reply.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
-      id: 'fixture-' + inference, choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(report) } }],
+      id: 'fixture-' + inference, choices: [{ finish_reason: 'stop', message: { content } }],
       usage: { prompt_tokens: 40, completion_tokens: 25 },
     }))
   })
@@ -253,4 +263,32 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.deepEqual(nextPage.runs.map((run: { id: string }) => run.id), [pause.id, id])
   assert.equal(nextPage.next, null)
   assert.equal((await fetch(service.url + '/v1/runs?before=-1', { headers: auth })).status, 400)
+
+  const outagePlan = { ...plan, spec: { ...plan.spec,
+    roles: [...plan.spec.roles, ...['b', 'c'].map(family => ({ ...plan.spec.roles[1], id: 'reviewer-' + family, family, model: 'fixture-' + family }))],
+    phases: [plan.spec.phases[0], { ...plan.spec.phases[1], participants: ['reviewer', 'reviewer-b', 'reviewer-c'] }],
+    budget: { ...plan.spec.budget, inferenceCalls: 4, inputTokens: 16_384, outputTokens: 1_024 },
+    adjudication: { ...plan.spec.adjudication, minimumApprovals: 3, minimumFamilies: 3, degradedQuorum: { minimumApprovals: 2, minimumFamilies: 2 } },
+  } }
+  for (const mode of ['outage', 'invalid', 'reject', 'auth'] as const) {
+    thirdReview = mode
+    const launched = await (await submit(outagePlan, 'third-review-' + mode)).json()
+    const adjudicated = await until(launched.id, 'complete')
+    assert.equal(adjudicated.spent.inferenceCalls, 4)
+    if (mode === 'outage') {
+      assert.equal(adjudicated.decision.reason, 'degraded-quorum')
+      assert.deepEqual(adjudicated.decision.degradedQuorum, { expectedApprovals: 3, expectedFamilies: 3, unavailableFamilies: ['c'] })
+      const signed = await readEndpoint('/v1/runs/' + launched.id + '/certificate')
+      const verified = verifyOrganizationCertificate(signed, { key: publicKey, expectedHead: adjudicated.head, now: Date.now() })
+      assert.deepEqual(verified.decision.degradedQuorum, adjudicated.decision.degradedQuorum)
+      const stored = await fetch(service.url + '/v1/runs/' + launched.id + '/events?head=' + adjudicated.head, { headers: auth })
+      const records = [...readJournalLines(await stored.text())].map(parseRecord)
+      assert.ok(records.some(({ event }) => event.type === 'inference.completed' && event.result.kind === 'failure'
+        && event.result.unavailable === 'provider-status' && event.accounting === 'conservative'))
+      assert.equal(projectOrganization(records, adjudicated.head).institution?.decision?.degradedQuorum?.expectedFamilies, 3)
+    } else {
+      assert.equal(adjudicated.decision.reason, 'insufficient-quorum')
+      assert.equal(adjudicated.decision.degradedQuorum, undefined)
+    }
+  }
 })

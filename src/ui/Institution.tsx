@@ -12,6 +12,7 @@ const budgetUnits = { inputTokens: 'input tokens', outputTokens: 'output tokens'
   inferenceCalls: 'inference calls', toolCalls: 'tool calls' }
 const decisionReason = {
   quorum: 'Approval quorum reached',
+  'degraded-quorum': 'Degraded approval quorum reached',
   counterexample: 'Counterexample verified',
   'no-claim': 'No claim reached review',
   'insufficient-quorum': 'Approval quorum fell short',
@@ -39,6 +40,8 @@ export function Institution({ history, displayed, position }: { history: Observa
           {docket && !docket.resolution && <p>Proposed verdict <strong>{docket.verdict}</strong>. {docket.evidence.length > 0 && <>Receipts <strong>{docket.evidence.join(', ')}</strong>.</>}</p>}
           {docket?.resolution && <p><strong>{docket.resolution.operator}</strong> · {docket.resolution.rationale}</p>}
           {decision && <p>{decision.approvals} {decision.approvals === 1 ? 'approval' : 'approvals'} across {decision.families} {decision.families === 1 ? 'model family' : 'model families'}.</p>}
+          {decision?.degradedQuorum && <p>Normal quorum requires {decision.degradedQuorum.expectedApprovals} approvals across {decision.degradedQuorum.expectedFamilies} families.
+            Unavailable families <strong>{decision.degradedQuorum.unavailableFamilies.join(', ')}</strong>.</p>}
           {decision?.evidence.length ? <p>Decision evidence <strong>{decision.evidence.join(', ')}</strong></p> : null}
         </div>
         {decision && <span className={'institution-verdict ' + decision.verdict}>{decision.verdict}</span>}

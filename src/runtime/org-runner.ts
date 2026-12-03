@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { modelJson } from '../daemon/providers.js'
+import { meteredRouteUnavailable, modelJson } from '../daemon/providers.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { submissionSchema } from '../kernel/events.js'
 import type { CompilationReceipt, EvidenceReceipt, InferenceReceipt, MemoryFact, OrgEvent, ReorganizationPlan } from '../kernel/events.js'
@@ -98,8 +98,12 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
           const submission = submissionSchema.parse(modelJson(response.text))
           result = { kind: 'report', submission }
         }
-      } catch {
+      } catch (error) {
         if (signal.aborted) result = { kind: 'interrupted' }
+        else if (!response) {
+          const unavailable = meteredRouteUnavailable(error)
+          if (unavailable) result = { kind: 'failure', unavailable, reason: 'The assigned model route was unavailable.' }
+        }
       }
     }
     const receipt: InferenceReceipt = {

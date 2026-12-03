@@ -1,10 +1,10 @@
 import { hashJson } from './canonical.js'
-import type { CompilationReceipt, DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, ReorganizationPlan, Submission } from './events.js'
+import type { CompilationReceipt, DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, ReorganizationPlan, RouteUnavailable, Submission } from './events.js'
 import { nextReorganization, validateReorganizationPlan, verifyFutureSpecification } from './reorganization.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
-type Outcome = Submission | { kind: 'failure'; reason: string }
+type Outcome = Submission | { kind: 'failure'; reason: string; unavailable?: RouteUnavailable }
 type RoleOutcome = { phase: number; role: string; outcome: Outcome }
 type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt; checked?: true }
 type Reservation = { role: string; limit: Usage; settled: boolean }
@@ -16,6 +16,7 @@ export type Decision = {
   approvals: number
   families: number
   evidence: string[]
+  degradedQuorum?: { expectedApprovals: number; expectedFamilies: number; unavailableFamilies: string[] }
 }
 
 export type OrgState = {
@@ -166,6 +167,27 @@ function recordOutcome(state: OrgState, roleId: string, outcome: Outcome): OrgSt
   return { ...state, outcomes: [...state.outcomes, { phase: state.phase, role: roleId, outcome }] }
 }
 
+function outageFallback(state: OrgState, latest: ReadonlyMap<string, Outcome>, approvals: number, families: number): Decision['degradedQuorum'] {
+  const { degradedQuorum, minimumApprovals, minimumFamilies } = state.spec.adjudication
+  if (!degradedQuorum || approvals < degradedQuorum.minimumApprovals || families < degradedQuorum.minimumFamilies
+    || [...latest.values()].some(outcome => outcome.kind === 'assessment' && outcome.verdict === 'reject')) return undefined
+  const groups = new Map<string, string[]>()
+  for (const role of state.spec.roles) {
+    if (role.kind !== 'reviewer') continue
+    const roles = groups.get(role.family) ?? []
+    roles.push(role.id)
+    groups.set(role.family, roles)
+  }
+  const unavailableFamilies = [...groups].flatMap(([family, roles]) => roles.every(role => {
+    const outcome = latest.get(role)
+    return outcome?.kind === 'failure' && outcome.unavailable
+  }) ? [family] : []).sort()
+  const unavailableReviewers = unavailableFamilies.reduce((count, family) => count + groups.get(family)!.length, 0)
+  if (unavailableFamilies.length && approvals + unavailableReviewers >= minimumApprovals && families + unavailableFamilies.length >= minimumFamilies) {
+    return { expectedApprovals: minimumApprovals, expectedFamilies: minimumFamilies, unavailableFamilies }
+  }
+}
+
 function adjudicate(state: OrgState, dismissModelCounterexamples = false): Decision {
   const latest = new Map(state.outcomes.map(({ role, outcome }) => [role, outcome]))
   const approvers = state.spec.roles.filter(role => {
@@ -187,12 +209,13 @@ function adjudicate(state: OrgState, dismissModelCounterexamples = false): Decis
     return { verdict: 'inconclusive', reason: 'no-claim', approvals: 0, families: 0, evidence: [] }
   }
   const quorum = approvers.length >= state.spec.adjudication.minimumApprovals && families >= state.spec.adjudication.minimumFamilies
+  const degradedQuorum = quorum ? undefined : outageFallback(state, latest, approvers.length, families)
   const evidence = new Set(approvers.flatMap(role => {
     const outcome = latest.get(role.id)
     return outcome?.kind === 'assessment' ? outcome.evidence : []
   }))
-  return { verdict: quorum ? 'approved' : 'inconclusive', reason: quorum ? 'quorum' : 'insufficient-quorum',
-    approvals: approvers.length, families, evidence: [...evidence] }
+  return { verdict: quorum || degradedQuorum ? 'approved' : 'inconclusive', reason: quorum ? 'quorum' : degradedQuorum ? 'degraded-quorum' : 'insufficient-quorum',
+    approvals: approvers.length, families, evidence: [...evidence], ...(degradedQuorum && { degradedQuorum }) }
 }
 
 function closeDecision(state: OrgState): OrgState {
@@ -213,7 +236,7 @@ function resolveDocket(state: OrgState, event: Extract<OrgEvent, { type: 'docket
   let decision = state.docket.proposed
   if (event.ruling === 'dismiss-counterexample') {
     const reviewed = adjudicate(state, true)
-    if (decision.reason !== 'counterexample' || reviewed.verdict !== 'approved' || !reviewed.evidence.some(id => {
+    if (decision.reason !== 'counterexample' || reviewed.reason !== 'quorum' || !reviewed.evidence.some(id => {
       const receipt = state.evidence.get(id)
       return receipt?.checked && receipt.receipt.finding === 'supports'
     })) throw new Error('Dismissing a model counterexample requires approval quorum and supporting independent computation.')
@@ -268,6 +291,10 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (!role || event.receipt.provider !== role.route || event.receipt.model !== role.model || reservation.limit.inferenceCalls !== 1
       || reservation.limit.toolCalls !== 0 || (event.accounting === 'measured' && (event.usage.inferenceCalls !== 1 || event.usage.toolCalls !== 0))) {
       throw new Error('The inference receipt does not match its reserved model and operation.')
+    }
+    if (event.result.kind === 'failure' && event.result.unavailable
+      && (event.accounting !== 'conservative' || event.receipt.responseHash || event.receipt.providerRequestId)) {
+      throw new Error('A route outage requires an attempted call without a model response.')
     }
     if (settled.status !== 'running' || event.result.kind === 'interrupted') return settled
     if (event.result.kind === 'failure') return recordOutcome(settled, role.id, event.result)
