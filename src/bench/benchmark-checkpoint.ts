@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { closeSync, constants, fstatSync, openSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { hashJson } from '../kernel/canonical.js'
+import { OrgLedger } from '../runtime/org-ledger.js'
 import { OrganizationLeases, orgExecutionLeaseMs, sqliteWrite } from '../runtime/org-lease.js'
 
 const applicationId = 0x4f4d4342
@@ -30,11 +31,18 @@ export function inspectBenchmarkCheckpoint(path: string) {
     if (id !== applicationId) throw new Error('The file is not an Omnicog benchmark checkpoint.')
     const header = database.prepare('SELECT protocol, kind, plan_hash, budget_breach FROM memory_checkpoint').get()
     if (header?.protocol !== protocol) throw new Error('The checkpoint protocol is unsupported.')
-    const { reserved, settled } = database.prepare('SELECT count(*) AS reserved, count(receipt) AS settled FROM memory_calls').get()!
+    const calls = database.prepare('SELECT count(*) AS reserved, count(receipt) AS settled FROM memory_calls').get()!
+    const hasJournals = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'org_events'").get()
+    const journalCalls = hasJournals && database.prepare(`
+      SELECT count(*) FILTER (WHERE json_extract(record, '$.event.type') = 'budget.reserved') AS reserved,
+        count(*) FILTER (WHERE json_extract(record, '$.event.type') IN ('inference.completed', 'budget.settled')) AS settled
+      FROM org_events`).get()
+    const reserved = Number(calls.reserved) + Number(journalCalls?.reserved ?? 0)
+    const settled = Number(calls.settled) + Number(journalCalls?.settled ?? 0)
     const hasLeases = database.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'org_executors'").get()
     const leaseActive = Boolean(hasLeases && database.prepare('SELECT 1 FROM org_executors WHERE expires_at > ? LIMIT 1').get(Date.now()))
     return { kind: header.kind, planHash: header.plan_hash, reserved, settled,
-      unsettled: Number(reserved) - Number(settled), leaseActive, budgetBreached: header.budget_breach === 1 }
+      unsettled: reserved - settled, leaseActive, budgetBreached: header.budget_breach === 1 }
   } finally { database.close() }
 }
 
@@ -46,7 +54,7 @@ export class BenchmarkCheckpoint<Reservation, Receipt> {
   private readonly heartbeat: NodeJS.Timeout
   readonly signal = this.stopped.signal
 
-  constructor(path: string, kind: string, planHash: string, private readonly receipts: CheckpointReceipts<Reservation, Receipt>) {
+  constructor(private readonly path: string, private readonly kind: string, planHash: string, private readonly receipts: CheckpointReceipts<Reservation, Receipt>) {
     const { label } = receipts
     this.lease = { run: `${label}-checkpoint`, owner: randomUUID() }
     const empty = isEmptyRegularFile(path, label)
@@ -130,8 +138,23 @@ export class BenchmarkCheckpoint<Reservation, Receipt> {
       const changed = this.database.prepare('UPDATE memory_calls SET receipt = ?, receipt_hash = ? WHERE slot = ? AND owner = ? AND receipt IS NULL')
         .run(JSON.stringify(receipt), hashJson(receipt), slot, this.lease.owner).changes
       if (changed !== 1) throw new Error('The checkpoint has no matching reservation.')
-      if (budgetBreach) this.database.prepare('UPDATE memory_checkpoint SET budget_breach = 1').run()
+      if (budgetBreach) this.markBudgetBreach()
     })
+  }
+
+  openComparisonJournal() {
+    if (this.kind !== 'compare') throw new Error('The checkpoint does not hold comparison journals.')
+    // The exclusive study lease fences the previous runner before its subordinate leases are cleared.
+    this.write(() => this.database.prepare("DELETE FROM org_executors WHERE run_id LIKE 'comparison-%'").run())
+    return new OrgLedger(this.path, this.lease)
+  }
+
+  recordBudgetBreach() {
+    this.write(() => this.markBudgetBreach())
+  }
+
+  private markBudgetBreach() {
+    this.database.prepare('UPDATE memory_checkpoint SET budget_breach = 1').run()
   }
 
   assertSettled(expected: number) {

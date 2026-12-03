@@ -101,7 +101,7 @@ async function runMeteredExperiment(command: string, data: unknown, signal: Abor
   }
   if (command === 'compare') {
     const { comparisonPlanSchema, runComparison } = await import('../bench/comparison-runner.js')
-    return runComparison(comparisonPlanSchema.parse(data), process.env, signal)
+    return runComparison(comparisonPlanSchema.parse(data), process.env, signal, checkpointPath)
   }
   if (command === 'viability') {
     const { continuingExperimentSchema, runContinuingExperiment } = await import('../bench/continuing-runner.js')
@@ -146,7 +146,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org restore --backup backup-directory --destination restore-directory [--manifest-sha256 sha256]',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
-      'omnicog org compare --input comparison-plan.json --report comparison-run.json',
+      'omnicog org compare --input comparison-plan.json --report comparison-run.json [--checkpoint progress.sqlite]',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog bench --status progress.sqlite',
@@ -399,7 +399,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (['analyze', 'probe', 'compare', 'compile', 'fit-compiler', 'viability', 'compare-memory'].includes(command)) {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
-      ...(command === 'compare-memory' ? { checkpoint: { type: 'string' } } as const : {}),
+      ...(command === 'compare-memory' || command === 'compare' ? { checkpoint: { type: 'string' } } as const : {}),
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
     } })
     const input = resolve(required(values.input, 'input'))

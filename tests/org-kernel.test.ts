@@ -230,10 +230,12 @@ test('Viability rules use settled results and pause once per signal without weak
   const limit = { ...zeroUsage, inferenceCalls: 1 }
   const first = reduceOrg(undefined, { ...opened, spec: guarded })
   const draft = [claim('author-a'), claim('author-b'), close('draft')].reduce<OrgState>(reduceOrg, first)
-  const two = reduceOrg(reduceOrg(draft, { type: 'budget.reserved', id: 'a', role: 'review-a', limit }),
+  const two = reduceOrg(reduceOrg(draft, { type: 'budget.reserved', id: 'a', role: 'review-a', limit, requestHash: '1'.repeat(64) }),
     { type: 'budget.reserved', id: 'b', role: 'review-b', limit })
   const response = { usage: limit, accounting: 'measured', type: 'inference.completed' } as const
   const receipt = (role: 'a' | 'b') => ({ provider: role, model: 'fixture-' + role, durationMs: 50, requestHash: '1'.repeat(64) })
+  assert.throws(() => reduceOrg(two, { ...response, id: 'a', receipt: { ...receipt('a'), requestHash: '2'.repeat(64) },
+    result: { kind: 'failure', reason: 'Invalid response.' } }), /does not match its reserved model and operation/)
   const failure = reduceOrg(two, { ...response, id: 'a', receipt: receipt('a'), result: { kind: 'failure', reason: 'Invalid response.' } })
   assert.equal(nextViabilityPause(failure), undefined)
   const settled = reduceOrg(failure, { ...response, id: 'b', receipt: receipt('b'), result: {

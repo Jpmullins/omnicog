@@ -7,7 +7,7 @@ import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 type Outcome = Submission | { kind: 'failure'; reason: string; unavailable?: RouteUnavailable }
 type RoleOutcome = { phase: number; role: string; outcome: Outcome }
 type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt; checked?: true }
-type Reservation = { role: string; limit: Usage; settled: boolean }
+type Reservation = { role: string; limit: Usage; settled: boolean; requestHash?: string }
 type Steering = Omit<Extract<OrgEvent, { type: 'run.steered' }>, 'type'> & { phaseIndex: number; binding: string }
 type ViabilityPause = Omit<Extract<OrgEvent, { type: 'viability.paused' }>, 'type'>
 export type Decision = {
@@ -302,7 +302,8 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (event.type === 'budget.settled') return settled
     const role = state.spec.roles.find(role => role.id === reservation.role)
     if (!role || event.receipt.provider !== role.route || event.receipt.model !== role.model || reservation.limit.inferenceCalls !== 1
-      || reservation.limit.toolCalls !== 0 || (event.accounting === 'measured' && (event.usage.inferenceCalls !== 1 || event.usage.toolCalls !== 0))) {
+      || reservation.limit.toolCalls !== 0 || (reservation.requestHash && event.receipt.requestHash !== reservation.requestHash)
+      || (event.accounting === 'measured' && (event.usage.inferenceCalls !== 1 || event.usage.toolCalls !== 0))) {
       throw new Error('The inference receipt does not match its reserved model and operation.')
     }
     if (event.result.kind === 'failure' && event.result.unavailable
@@ -376,9 +377,13 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
       if (state.reservations.has(event.id)) throw new Error('This reservation ID is already in use.')
       if (state.reservations.size >= reservationLimit) throw new Error('The run reached its reservation limit.')
       if (!event.limit.inferenceCalls && !event.limit.toolCalls) throw new Error('Reserve at least one metered operation.')
+      if (event.requestHash && (event.limit.inferenceCalls !== 1 || event.limit.toolCalls !== 0)) {
+        throw new Error('A request digest must bind a single inference reservation.')
+      }
       const reserved = sum(state.reserved, event.limit)
       if (!fits(sum(state.spent, reserved), state.spec.budget)) throw new Error('The reservation would exceed the remaining run budget.')
-      const reservations = new Map(state.reservations).set(event.id, { role: event.role, limit: event.limit, settled: false })
+      const reservations = new Map(state.reservations).set(event.id, { role: event.role, limit: event.limit, settled: false,
+        ...(event.requestHash && { requestHash: event.requestHash }) })
       return { ...state, reserved, reservations }
     }
     case 'phase.closed': {

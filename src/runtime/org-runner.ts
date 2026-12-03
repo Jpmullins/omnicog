@@ -43,8 +43,11 @@ export type RunOptions = {
   concurrency: number
   models: ModelRouter
   resume?: boolean
+  finishUnconfirmedAssignments?: boolean
   signal?: AbortSignal
 }
+
+const unconfirmedResult = { kind: 'failure', reason: 'The assignment ended without a confirmed model response.' } as const
 
 export async function runOrganization(ledger: OrgLedger, options: RunOptions): Promise<JournalSnapshot> {
   if (contentHash(options.artifactText) !== options.artifact.sha256) throw new Error('The input does not match the pinned artifact digest.')
@@ -92,7 +95,7 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
           accounting = 'measured'
           usage = measured.data
         }
-        if (signal.aborted) {
+        if (signal.aborted && !options.finishUnconfirmedAssignments) {
           result = { kind: 'interrupted' }
           failure = { kind: 'interrupted' }
         } else if (accounting === 'conservative') {
@@ -104,8 +107,13 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
         } else failure = { kind: 'incomplete-model-output' }
       } catch (error) {
         if (signal.aborted) {
-          result = { kind: 'interrupted' }
-          failure = { kind: 'interrupted' }
+          if (options.finishUnconfirmedAssignments) {
+            result = unconfirmedResult
+            failure = { kind: 'unconfirmed-dispatch' }
+          } else {
+            result = { kind: 'interrupted' }
+            failure = { kind: 'interrupted' }
+          }
         } else if (response) failure = { kind: 'invalid-model-output' }
         else {
           failure = meteredFailure(error)
@@ -156,7 +164,16 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
       if (!prior) commit({ type: 'input.checked', receipt })
     }
     for (const [id, reservation] of get().state.reservations) {
-      if (!reservation.settled) commit({ type: 'budget.settled', id, accounting: 'conservative', usage: reservation.limit })
+      if (reservation.settled) continue
+      if (!options.finishUnconfirmedAssignments) {
+        commit({ type: 'budget.settled', id, accounting: 'conservative', usage: reservation.limit })
+        continue
+      }
+      const role = get().state.spec.roles.find(item => item.id === reservation.role)
+      if (!role || !reservation.requestHash) throw new Error('The interrupted assignment has no pinned model request.')
+      commit({ type: 'inference.completed', id, accounting: 'conservative', usage: reservation.limit,
+        receipt: { provider: role.route, model: role.model, requestHash: reservation.requestHash, durationMs: 0, failure: { kind: 'unconfirmed-dispatch' } },
+        result: unconfirmedResult })
     }
     if (get().state.status === 'paused') commit({ type: 'run.resumed' })
 
@@ -192,7 +209,8 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
             continue
           }
           const request = randomUUID()
-          commit({ type: 'budget.reserved', id: request, role: id, limit })
+          commit({ type: 'budget.reserved', id: request, role: id, limit,
+            ...(options.finishUnconfirmedAssignments && { requestHash: call.requestHash }) })
           active.push(execute(role, call, request))
         }
       } catch (error) {

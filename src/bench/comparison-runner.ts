@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { modelJson } from '../daemon/providers.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { defineOrg, identifier, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
@@ -11,6 +10,7 @@ import { runOrganization } from '../runtime/org-runner.js'
 import { adjustPValues } from './panel-statistics.js'
 import { runShadowBaseline } from './shadow-baseline.js'
 import { compareVerification, verificationDataset, verificationTruth } from './verification.js'
+import { openVerificationCheckpoint, runVerificationCall, verificationJudgment } from './verification-call.js'
 import { checkWptCase, wptCheck, wptObjective } from './wpt-verification.js'
 
 const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
@@ -39,8 +39,7 @@ export const comparisonPlanSchema = z.strictObject({
   cases: z.array(z.union([csvCase, reportCase])).min(2).max(1000),
 })
 type ComparisonPlan = z.infer<typeof comparisonPlanSchema>
-const baselineResponse = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), explanation: z.string().max(16_384) })
-const structuredVerdict = { jsonSchema: z.toJSONSchema(baselineResponse, { target: 'draft-7', io: 'input' }) }
+const structuredVerdict = { jsonSchema: z.toJSONSchema(verificationJudgment, { target: 'draft-7', io: 'input' }) }
 const exceeds = (used: Usage, limit: Usage) => usageKeys.some(key => used[key] > limit[key])
 const add = (target: Usage, other: Usage, factor = 1) => { for (const key of usageKeys) target[key] += other[key] * factor }
 const system = [
@@ -76,7 +75,7 @@ export function prepareComparisonCase(item: ComparisonPlan['cases'][number]) {
   return { id, truth, artifactText: report, artifact, verification, objective, profile: check.kind + '/1' }
 }
 
-export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, externalSignal: AbortSignal) {
+export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.ProcessEnv, externalSignal: AbortSignal, checkpointPath?: string) {
   if (new Set(plan.cases.map(item => item.id)).size !== plan.cases.length
     || new Set(plan.cases.map(item => contentHash('csv' in item ? item.csv : item.report))).size !== plan.cases.length) {
     throw new Error('The comparison requires distinct case IDs and artifacts.')
@@ -142,15 +141,25 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
   if (exceeds(required, plan.totalBudget)) throw new Error('The total budget does not cover the planned comparison.')
   const used = { ...zeroUsage }
   const reports = []
-  const ledger = new OrgLedger(':memory:')
+  const planHash = hashJson(plan)
+  const checkpoint = checkpointPath === undefined ? undefined : openVerificationCheckpoint(checkpointPath, planHash)
+  let ledger: OrgLedger
+  try { ledger = checkpoint?.openComparisonJournal() ?? new OrgLedger(':memory:') }
+  catch (error) { checkpoint?.close(); throw error }
   const stop = new AbortController()
-  const signal = AbortSignal.any([externalSignal, stop.signal])
+  const signal = AbortSignal.any([externalSignal, stop.signal, ...(checkpoint ? [checkpoint.signal] : [])])
   let breached = false
   function recordBreach() {
     breached = true
+    checkpoint?.recordBudgetBreach()
     stop.abort()
   }
   try {
+    if (checkpoint && scenarios.some((_, scenario) => cases.some((_, index) =>
+      ledger.load(`comparison-${scenario}-${index}`)?.state.status === 'budget-breached'))) {
+      recordBreach()
+      throw new Error('The checkpoint records a budget breach and cannot resume.')
+    }
     for (const [scenarioIndex, scenario] of scenarios.entries()) {
       async function compareCase(caseIndex: number) {
         const item = cases[caseIndex]
@@ -160,47 +169,31 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
           const time = performance.now()
           const result = await runOrganization(ledger, { run, spec: scenario.spec, artifact: item.artifact,
             artifactText: item.artifactText, objective: item.objective, concurrency: scenario.reviewers,
-            models: scenario.models, checks: receipts, signal })
+            models: scenario.models, checks: receipts, signal, ...(checkpoint && { resume: Boolean(ledger.load(run)),
+              configurationHash: planHash, finishUnconfirmedAssignments: true }) })
           add(used, result.state.spent)
           if (result.state.status === 'budget-breached') recordBreach()
           const verdict = result.state.decision?.verdict ?? 'inconclusive'
+          const records = ledger.records(run, result.head.hash)
           return { verdict, usage: result.state.spent, head: result.head.hash, status: result.state.status,
-            elapsedMs: Math.round(performance.now() - time), records: ledger.records(run, result.head.hash) }
+            elapsedMs: checkpoint ? result.head.at - records[0].at : Math.round(performance.now() - time), records }
         }
         const baseline = async () => {
           if (scenario.bestOf) {
             const result = await runShadowBaseline(scenario.baseline, { objective: item.objective, artifactText: item.artifactText, evidence: receipts },
-              scenario.bestOf, signal, { artifactVerification: !onlyCsv, format })
+              scenario.bestOf, signal, { artifactVerification: !onlyCsv, format, checkpoint, prefix: run })
             add(used, result.usage)
             if (result.breached) recordBreach()
             return result
           }
           const request = scenario.baseline(instructions, JSON.stringify({ objective: item.objective, artifactText: item.artifactText, evidence: receipts }), format)
-          const time = performance.now()
-          let verdict: 'approved' | 'rejected' | 'inconclusive' = 'inconclusive'
-          let spent = request.limit
-          let requestId: string | undefined
-          let outputHash: string | undefined
-          let measured = false
-          let explanation: string | undefined
-          try {
-            const output = await request.execute(signal)
-            requestId = output.providerRequestId
-            outputHash = contentHash(output.text)
-            const consumption = usageSchema.safeParse(output.usage)
-            if (consumption.success) {
-              measured = true
-              spent = consumption.data
-              if (exceeds(spent, request.limit)) recordBreach()
-              else if (output.complete) ({ verdict, explanation } = baselineResponse.parse(modelJson(output.text)))
-            }
-          } catch {
-            // Keep attempted cases in the report and count incomplete judgments as abstentions.
-          }
-          const usage = { ...spent, toolCalls: receipts.length }
+          const receipt = await runVerificationCall(request, signal, checkpoint && { checkpoint, slot: run + '.single' })
+          if (exceeds(receipt.usage, request.limit)) recordBreach()
+          const usage = { ...receipt.usage, toolCalls: receipts.length }
           add(used, usage)
-          const record = { verdict, usage, requestHash: request.requestHash, requestId, outputHash, explanation, measured,
-            elapsedMs: Math.round(performance.now() - time) }
+          const record = { verdict: receipt.judgment?.verdict ?? 'inconclusive' as const, usage, requestHash: receipt.requestHash,
+            requestId: receipt.providerRequestId, outputHash: receipt.responseHash, explanation: receipt.judgment?.explanation,
+            measured: receipt.measured, elapsedMs: receipt.elapsedMs, ...(receipt.failure && { failure: receipt.failure }) }
           return { ...record, head: hashJson(record) }
         }
         let baselineResult: Awaited<ReturnType<typeof baseline>>
@@ -259,12 +252,16 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
         complete, trials, partial, dataset, report: dataset && compareVerification(dataset, { ...plan, maxFalseRejection: 0.05 }) })
       if (!complete) break
     }
+    if (reports.length === scenarios.length && reports.every(report => report.complete)) {
+      checkpoint?.assertSettled(reports.flatMap(report => report.trials).reduce((count, row) => count + row.baseline.usage.inferenceCalls, 0))
+    }
   } finally {
-    ledger.close()
+    try { ledger.close() }
+    finally { checkpoint?.close() }
   }
   const complete = reports.length === scenarios.length && reports.every(item => item.complete)
   const rawPValues = complete ? reports.flatMap(({ report }) => report ? [report.falseApprovals.exactPairedP, report.falseRejections.exactPairedP,
     ...(report.incompleteEvidence ? [report.incompleteEvidence.unfoundedDecisions.exactPairedP] : [])] : []) : []
   const multiplicity = complete ? { rawPValues, holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') } : undefined
-  return { version: 1, configHash: hashJson(plan), used, breached, complete, reports, multiplicity }
+  return { version: 1, configHash: planHash, used, breached, complete, reports, multiplicity }
 }

@@ -138,7 +138,7 @@ export const orgEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('role.failed'), role: identifier, reason: summary }),
   z.strictObject({ type: z.literal('phase.closed'), phase: identifier, reorganization: identifier.optional() }),
   z.strictObject({ type: z.literal('fork.configured'), spec: orgSpecSchema }),
-  z.strictObject({ type: z.literal('budget.reserved'), id: identifier, role: identifier, limit: usageSchema }),
+  z.strictObject({ type: z.literal('budget.reserved'), id: identifier, role: identifier, limit: usageSchema, requestHash: digest.optional() }),
   z.strictObject({ type: z.literal('budget.settled'), id: identifier, usage: usageSchema, accounting: z.enum(['measured', 'conservative', 'unstarted']) }),
   z.strictObject({ type: z.literal('inference.completed'), id: identifier, usage: usageSchema,
     accounting: z.enum(['measured', 'conservative', 'unstarted']), receipt: inferenceReceiptSchema, result: inferenceResult }),
