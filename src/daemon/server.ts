@@ -21,6 +21,7 @@ import { assignmentProvider } from '../shared/assignment-models.js'
 import { mcpDraftRequest, mcpShareCommand } from '../shared/mcp-swarm.js'
 import type { SwarmViewData } from '../shared/mcp-swarm.js'
 import {
+  backupOrgStoreRequestSchema,
   cancelOrgRunRequestSchema,
   createOrgRequestSchema,
   docketIdParamSchema,
@@ -193,6 +194,13 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
       if (pathname === '/orgs/snapshot' && request.method === 'GET') {
         return result(200, orgService.snapshot())
       }
+      if (pathname === '/orgs/public-key' && request.method === 'GET') {
+        return result(200, orgService.getPublicKey())
+      }
+      if (pathname === '/orgs/backup' && request.method === 'POST') {
+        const body = backupOrgStoreRequestSchema.parse(await read(request))
+        return result(200, await orgService.createBackup(body.destinationDir))
+      }
       if (pathname === '/orgs' && request.method === 'GET') {
         return result(200, orgService.listOrgs())
       }
@@ -200,7 +208,7 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
         return result(200, orgService.createOrg(createOrgRequestSchema.parse(await read(request))))
       }
 
-      const orgRunRoute = pathname.match(/^\/orgs\/runs\/([^/]+)(?:\/(cancel|certificate|observation|events|chaos|fork))?$/)
+      const orgRunRoute = pathname.match(/^\/orgs\/runs\/([^/]+)(?:\/(cancel|certificate|observation|events|trace|chaos|fork))?$/)
       if (orgRunRoute) {
         const runId = runIdParamSchema.parse(decodeURIComponent(orgRunRoute[1]))
         const action = orgRunRoute[2]
@@ -218,6 +226,9 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
         }
         if (action === 'observation' && request.method === 'GET') {
           return result(200, orgService.getRunObservation(runId))
+        }
+        if (action === 'trace' && request.method === 'GET') {
+          return result(200, orgService.getRunTraceOtlp(runId))
         }
         if (action === 'events' && request.method === 'GET') {
           const detail = orgService.getRunDetail(runId)

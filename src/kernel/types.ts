@@ -147,7 +147,7 @@ export type ViabilityPolicy = z.infer<typeof viabilityPolicySchema>
 export const orgArchetypeSchema = z.enum(['living_research_institute', 'living_codebase_guild', 'persistent_war_room', 'custom'])
 export type OrgArchetype = z.infer<typeof orgArchetypeSchema>
 
-export const RESERVED_ORG_IDS = new Set(['runs', 'snapshot'])
+export const RESERVED_ORG_IDS = new Set(['runs', 'snapshot', 'public-key', 'backup'])
 
 export const reorganizationPolicySchema = z.strictObject({
   mode: z.enum(['skip_phase_on_unanimous_clean', 'escalate_phase_on_disagreement']),

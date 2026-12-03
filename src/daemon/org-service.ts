@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from 'node:crypto'
-import { chmodSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
@@ -9,8 +9,11 @@ import {
   defineOrg,
   evaluateArtifactMutations,
   eventsToObservation,
+  exportOrgTraceOtlp,
+  generateEd25519KeyPair,
   HashChainedLedger,
   reduceOrg,
+  resolveEd25519PrivateKey,
   sha256Hex,
   tombstoneCrystal,
   verifyCertificateSignature,
@@ -25,7 +28,11 @@ import type {
   LedgerEntry,
   OrgSpec,
   OrgState,
+  OtlpTraceExport,
 } from '../kernel/index.js'
+import { backupOrgStore } from './org-backup.js'
+import type { OrgBackupResult } from './org-backup.js'
+import { OrgExecutionLeases } from './org-lease.js'
 import {
   ChaosFaultInjector,
   OrgRunner,
@@ -80,31 +87,81 @@ type ActiveRunHandle = {
   inFlight: Set<Promise<unknown>>
 }
 
+type LoadedSigningKey = {
+  signingSecret: string
+  publicKeyPem: string
+  keyId: string
+}
+
 /**
- * Atomically creates `org-signing.key` (O_CREAT | O_EXCL, 0600) or verifies an existing regular file.
- * Refuses to silently overwrite a corrupted/short key file so historical certificates are never invalidated.
+ * Atomically creates an Ed25519 PKCS#8 private key (`org-signing-ed25519.pem`, O_CREAT | O_EXCL, 0600)
+ * and publishes its companion SPKI public key (`org-signing.pub`, 0644).
+ * Refuses to follow symlinks or silently overwrite a corrupted key file.
  */
-function loadOrCreateSigningSecret(directory: string): string {
-  const keyPath = join(directory, 'org-signing.key')
-  const candidate = randomBytes(32).toString('hex')
+function loadOrCreateSigningKey(directory: string): LoadedSigningKey {
+  const pemPath = join(directory, 'org-signing-ed25519.pem')
+  const pubPath = join(directory, 'org-signing.pub')
+  const legacyPath = join(directory, 'org-signing.key')
+
+  const publishPublicKey = (publicKeyPem: string) => {
+    try {
+      if (existsSync(pubPath)) {
+        const pubStat = lstatSync(pubPath)
+        if (!pubStat.isFile()) {
+          throw new Error('org-signing.pub is not a regular file; refusing to follow symlink or directory.')
+        }
+      }
+      writeFileSync(pubPath, publicKeyPem, { mode: 0o644 })
+      chmodSync(pubPath, 0o644)
+    } catch (err) {
+      if ((err as Error).message.includes('not a regular file')) throw err
+    }
+  }
+
+  // Backward compatibility with existing pre-Ed25519 data directories
+  if (!existsSync(pemPath) && existsSync(legacyPath)) {
+    const stat = lstatSync(legacyPath)
+    if (!stat.isFile()) {
+      throw new Error('org-signing.key is not a regular file; refusing to follow symlink or directory.')
+    }
+    chmodSync(legacyPath, 0o600)
+    const legacySeed = readFileSync(legacyPath, 'utf8').trim()
+    if (legacySeed.length < 32) {
+      throw new Error('Existing org-signing.key is corrupted (< 32 chars); refusing to rotate automatically.')
+    }
+    const resolved = resolveEd25519PrivateKey(legacySeed)
+    publishPublicKey(resolved.publicKeyPem)
+    return { signingSecret: legacySeed, publicKeyPem: resolved.publicKeyPem, keyId: resolved.keyId }
+  }
+
+  const generated = generateEd25519KeyPair()
   try {
-    writeFileSync(keyPath, candidate + '\n', { mode: 0o600, flag: 'wx' })
-    chmodSync(keyPath, 0o600)
-    return candidate
+    writeFileSync(pemPath, generated.privateKeyPem, { mode: 0o600, flag: 'wx' })
+    chmodSync(pemPath, 0o600)
+    publishPublicKey(generated.publicKeyPem)
+    return {
+      signingSecret: generated.privateKeyPem,
+      publicKeyPem: generated.publicKeyPem,
+      keyId: generated.keyId,
+    }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code
     if (code !== 'EEXIST') throw err
   }
-  const stat = lstatSync(keyPath)
+
+  const stat = lstatSync(pemPath)
   if (!stat.isFile()) {
-    throw new Error('org-signing.key is not a regular file; refusing to follow symlink or directory.')
+    throw new Error('org-signing-ed25519.pem is not a regular file; refusing to follow symlink or directory.')
   }
-  chmodSync(keyPath, 0o600)
-  const existing = readFileSync(keyPath, 'utf8').trim()
-  if (existing.length < 32) {
-    throw new Error('Existing org-signing.key is corrupted (< 32 chars); refusing to rotate automatically.')
+  chmodSync(pemPath, 0o600)
+  const existingPem = readFileSync(pemPath, 'utf8').trim()
+  const resolved = resolveEd25519PrivateKey(existingPem)
+  publishPublicKey(resolved.publicKeyPem)
+  return {
+    signingSecret: existingPem,
+    publicKeyPem: resolved.publicKeyPem,
+    keyId: resolved.keyId,
   }
-  return existing
 }
 
 /**
@@ -242,9 +299,14 @@ function createDemoGateway(scenario: StartOrgRunRequest['demoScenario'] = 'clean
  * and per-run hash-chained JSONL audit ledgers (`org-ledgers/<runId>.jsonl`).
  */
 export class OrgService {
+  private readonly storeDirectory: string
   private readonly db: DatabaseSync
+  private readonly leases: OrgExecutionLeases
+  private readonly ownerId: string
   private readonly ledgerDir: string
   private readonly signingSecret: string
+  private readonly publicKeyPem: string
+  private readonly signingKeyId: string
   private readonly activeRuns = new Map<string, ActiveRunHandle>()
   private readonly busyRuns = new Set<string>()
   private closing = false
@@ -255,13 +317,19 @@ export class OrgService {
     directory: string,
     private readonly providerResolver: ProviderResolver,
   ) {
+    this.storeDirectory = directory
+    this.ownerId = 'org-svc-' + randomUUID().slice(0, 12)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     this.ledgerDir = join(directory, 'org-ledgers')
     mkdirSync(this.ledgerDir, { recursive: true, mode: 0o700 })
-    this.signingSecret = loadOrCreateSigningSecret(directory)
+    const loadedKey = loadOrCreateSigningKey(directory)
+    this.signingSecret = loadedKey.signingSecret
+    this.publicKeyPem = loadedKey.publicKeyPem
+    this.signingKeyId = loadedKey.keyId
 
     this.db = new DatabaseSync(join(directory, 'orgs.sqlite'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
+    this.leases = new OrgExecutionLeases(this.db)
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS orgs (
         id TEXT PRIMARY KEY,
@@ -739,6 +807,9 @@ export class OrgService {
       },
     })
 
+    if (!this.leases.acquire(runId, this.ownerId)) {
+      throw new Error(`Run "${runId}" is currently leased by another active daemon instance.`)
+    }
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(runId, handle)
     this.persistRunState(runner.getState(), meta)
@@ -750,6 +821,7 @@ export class OrgService {
         if (runner.isTerminal()) {
           runner.ledger.close()
           this.activeRuns.delete(runId)
+          if (!this.dbClosed) this.leases.release(runId, this.ownerId)
         }
         this.emitChange()
       }),
@@ -829,15 +901,38 @@ export class OrgService {
     }
   }
 
+  getPublicKey(): { keyId: string; publicKeyPem: string; algorithm: 'ed25519' } {
+    return {
+      keyId: this.signingKeyId,
+      publicKeyPem: this.publicKeyPem,
+      algorithm: 'ed25519',
+    }
+  }
+
+  getRunTraceOtlp(runId: string): OtlpTraceExport {
+    const detail = this.getRunDetail(runId)
+    if (!detail) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
+    return exportOrgTraceOtlp(detail.entries, detail.state)
+  }
+
+  async createBackup(destinationDir: string): Promise<OrgBackupResult> {
+    this.assertNotClosing()
+    return backupOrgStore(this.storeDirectory, destinationDir)
+  }
+
   getRunCertificate(runId: string): OrgCertificateVerification {
     const detail = this.getRunDetail(runId)
     if (!detail) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
     if (!detail.state.certificate) {
       throw new Error(`Run "${runId}" has not issued an Organization Certificate yet (status: ${detail.state.status}).`)
     }
+    const cert = detail.state.certificate
+    const signatureValid = cert.signingKeyId === 'cie-kernel-hmac-v1'
+      ? verifyCertificateSignature(cert, this.signingSecret, { allowLegacyHmac: true })
+      : verifyCertificateSignature(cert, this.publicKeyPem)
     return {
-      certificate: detail.state.certificate,
-      signatureValid: verifyCertificateSignature(detail.state.certificate, this.signingSecret),
+      certificate: cert,
+      signatureValid,
       ledgerValid: detail.ledgerValid,
       ledgerEntryCount: detail.entries.length,
     }
@@ -911,6 +1006,9 @@ export class OrgService {
       },
       { state: replayed.state, pendingCommands: replayed.pendingCommands },
     )
+    if (!this.leases.acquire(runId, this.ownerId)) {
+      throw new Error(`Run "${runId}" is currently leased by another active daemon instance.`)
+    }
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(runId, handle)
     return handle
@@ -956,6 +1054,7 @@ export class OrgService {
           if (handle.runner.isTerminal()) {
             handle.runner.ledger.close()
             this.activeRuns.delete(runId)
+            if (!this.dbClosed) this.leases.release(runId, this.ownerId)
           }
           this.emitChange()
         }),
@@ -994,6 +1093,7 @@ export class OrgService {
     this.persistRunState(nextState, handle.meta)
     handle.runner.ledger.close()
     this.activeRuns.delete(runId)
+    if (!this.dbClosed) this.leases.release(runId, this.ownerId)
     this.emitChange()
     return nextState
   }
@@ -1083,6 +1183,9 @@ export class OrgService {
       },
     })
 
+    if (!this.leases.acquire(newRunId, this.ownerId)) {
+      throw new Error(`Fork run "${newRunId}" lease acquisition failed.`)
+    }
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(newRunId, handle)
     this.persistRunState(runner.getState(), meta)
@@ -1096,6 +1199,7 @@ export class OrgService {
           if (runner.isTerminal()) {
             runner.ledger.close()
             this.activeRuns.delete(newRunId)
+            if (!this.dbClosed) this.leases.release(newRunId, this.ownerId)
           }
           this.emitChange()
         }),
@@ -1105,6 +1209,7 @@ export class OrgService {
     } else if (runner.isTerminal()) {
       runner.ledger.close()
       this.activeRuns.delete(newRunId)
+      if (!this.dbClosed) this.leases.release(newRunId, this.ownerId)
     }
 
     this.emitChange()
@@ -1164,6 +1269,7 @@ export class OrgService {
         }
         await Promise.allSettled([...handle.inFlight])
         this.persistRunState(handle.runner.getState(), handle.meta)
+        this.leases.release(handle.runner.runId, this.ownerId)
       } catch {
         // Ignore shutdown errors
       } finally {

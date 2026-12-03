@@ -466,12 +466,15 @@ if (process.argv.includes('--omnicog-mcp')) {
     }
     switch (cmd.type) {
       case 'snapshot': return daemon('/orgs/snapshot')
+      case 'getPublicKey': return daemon('/orgs/public-key')
       case 'createOrg': return daemon('/orgs', cmd.payload)
       case 'updateCharter': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/charter', cmd.payload)
       case 'startRun': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/runs', cmd.payload, ORG_EXECUTION_TIMEOUT_MS)
       case 'getRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId))
       case 'getObservation': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/observation')
       case 'getCertificate': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/certificate')
+      case 'getTrace': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/trace')
+      case 'backupStore': return daemon('/orgs/backup', cmd.payload)
       case 'resolveDocket': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/docket/' + encodeURIComponent(cmd.docketId) + '/resolve', cmd.payload, ORG_EXECUTION_TIMEOUT_MS)
       case 'cancelRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/cancel', cmd.payload)
       case 'injectChaos': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/chaos', cmd.payload)

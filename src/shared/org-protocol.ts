@@ -119,14 +119,22 @@ export const invalidateCrystalsRequestSchema = z.union([
 ])
 export type InvalidateCrystalsRequest = z.infer<typeof invalidateCrystalsRequestSchema>
 
+export const backupOrgStoreRequestSchema = z.strictObject({
+  destinationDir: z.string().trim().min(1).max(1024),
+})
+export type BackupOrgStoreRequest = z.infer<typeof backupOrgStoreRequestSchema>
+
 export const orgBridgeCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('snapshot') }),
+  z.strictObject({ type: z.literal('getPublicKey') }),
   z.strictObject({ type: z.literal('createOrg'), payload: createOrgRequestSchema }),
   z.strictObject({ type: z.literal('updateCharter'), orgId: orgIdParamSchema, payload: updateCharterRequestSchema }),
   z.strictObject({ type: z.literal('startRun'), orgId: orgIdParamSchema, payload: startOrgRunRequestSchema }),
   z.strictObject({ type: z.literal('getRun'), runId: runIdParamSchema }),
   z.strictObject({ type: z.literal('getObservation'), runId: runIdParamSchema }),
   z.strictObject({ type: z.literal('getCertificate'), runId: runIdParamSchema }),
+  z.strictObject({ type: z.literal('getTrace'), runId: runIdParamSchema }),
+  z.strictObject({ type: z.literal('backupStore'), payload: backupOrgStoreRequestSchema }),
   z.strictObject({ type: z.literal('resolveDocket'), runId: runIdParamSchema, docketId: docketIdParamSchema, payload: resolveDocketRequestSchema }),
   z.strictObject({ type: z.literal('cancelRun'), runId: runIdParamSchema, payload: cancelOrgRunRequestSchema }),
   z.strictObject({ type: z.literal('injectChaos'), runId: runIdParamSchema, payload: injectChaosRequestSchema }),

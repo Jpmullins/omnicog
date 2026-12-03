@@ -82,8 +82,26 @@ async function board(id: string, watch: boolean): Promise<void> {
       console.log(output)
       if (!report.allPassed) process.exitCode = 1
     } else if (command === 'org') {
-      const output = await (await import('../bench/cli.js')).runOrgCli(args)
-      console.log(output)
+      if (args[0] === 'backup' && args[1] && args[2]) {
+        const { backupOrgStore } = await import('./org-backup.js')
+        const res = await backupOrgStore(args[1], args[2])
+        console.log(JSON.stringify(res, null, 2))
+      } else if (args[0] === 'restore' && args[1] && args[2]) {
+        const { restoreOrgStore } = await import('./org-backup.js')
+        const shaIdx = args.indexOf('--manifest-sha256')
+        const expectedManifestSha256 = shaIdx >= 0 ? args[shaIdx + 1] : undefined
+        const res = await restoreOrgStore(args[1], args[2], { expectedManifestSha256 })
+        console.log(JSON.stringify(res, null, 2))
+      } else if (args[0] === 'public-key') {
+        const pub = await call<{ keyId: string; publicKeyPem: string }>('/orgs/public-key')
+        console.log(JSON.stringify(pub, null, 2))
+      } else if (args[0] === 'trace' && args[1]) {
+        const trace = await call('/orgs/runs/' + encodeURIComponent(args[1]) + '/trace')
+        console.log(JSON.stringify(trace, null, 2))
+      } else {
+        const output = await (await import('../bench/cli.js')).runOrgCli(args)
+        console.log(output)
+      }
     } else if (command === 'board') {
       await board(args.find(argument => !argument.startsWith('--')) ?? 'sample', args.includes('--watch'))
     } else if (command === 'runs') {
