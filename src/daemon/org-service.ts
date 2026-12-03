@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
   createLivingCodebaseGuildCharter,
@@ -12,11 +12,13 @@ import {
   exportOrgTraceOtlp,
   generateEd25519KeyPair,
   HashChainedLedger,
+  publicKeyFingerprint,
   reduceOrg,
   resolveEd25519PrivateKey,
   sha256Hex,
   tombstoneCrystal,
   verifyCertificateSignature,
+  verifyCertificateWithPublicKey,
   verifyLedgerChain,
 } from '../kernel/index.js'
 import type {
@@ -32,7 +34,7 @@ import type {
 } from '../kernel/index.js'
 import { backupOrgStore } from './org-backup.js'
 import type { OrgBackupResult } from './org-backup.js'
-import { OrgExecutionLeases } from './org-lease.js'
+import { DEFAULT_ORG_LEASE_TTL_MS, OrgExecutionLeases, sqliteWriteTransaction } from './org-lease.js'
 import {
   ChaosFaultInjector,
   OrgRunner,
@@ -85,82 +87,152 @@ type ActiveRunHandle = {
   runner: OrgRunner
   meta: RunMeta
   inFlight: Set<Promise<unknown>>
+  leaseTimer?: ReturnType<typeof setInterval>
 }
 
 type LoadedSigningKey = {
   signingSecret: string
   publicKeyPem: string
   keyId: string
+  trustedPublicKeys: Map<string, string>
+}
+
+const STRICT_PKCS8_PEM = /^-----BEGIN PRIVATE KEY-----[\s\S]+-----END PRIVATE KEY-----$/
+const STRICT_SPKI_PEM = /^-----BEGIN PUBLIC KEY-----[\s\S]+-----END PUBLIC KEY-----$/
+
+function lstatIfPresent(filePath: string) {
+  try {
+    return lstatSync(filePath)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw err
+  }
+}
+
+function writeAtomicRegularFile(filePath: string, content: string, mode: number): void {
+  const existing = lstatIfPresent(filePath)
+  if (existing && !existing.isFile()) {
+    throw new Error(`${filePath} is not a regular file; refusing to follow symlink or directory.`)
+  }
+  const tmpPath = filePath + '.tmp-' + randomUUID().slice(0, 8)
+  const fd = openSync(tmpPath, 'wx', mode)
+  try {
+    writeFileSync(fd, content, 'utf8')
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  chmodSync(tmpPath, mode)
+  renameSync(tmpPath, filePath)
 }
 
 /**
- * Atomically creates an Ed25519 PKCS#8 private key (`org-signing-ed25519.pem`, O_CREAT | O_EXCL, 0600)
- * and publishes its companion SPKI public key (`org-signing.pub`, 0644).
- * Refuses to follow symlinks or silently overwrite a corrupted key file.
+ * Atomically creates an Ed25519 PKCS#8 private key (`org-signing-ed25519.pem`, O_CREAT | O_EXCL, 0600),
+ * publishes its SPKI public key (`org-signing.pub`, 0644), and preserves any prior trusted public keys
+ * (e.g. from a restored backup whose private key was intentionally excluded) in `org-signing-trusted.json`
+ * so historical certificates remain verifiable after restore or key rotation.
  */
 function loadOrCreateSigningKey(directory: string): LoadedSigningKey {
   const pemPath = join(directory, 'org-signing-ed25519.pem')
   const pubPath = join(directory, 'org-signing.pub')
+  const trustedPath = join(directory, 'org-signing-trusted.json')
   const legacyPath = join(directory, 'org-signing.key')
 
-  const publishPublicKey = (publicKeyPem: string) => {
-    try {
-      if (existsSync(pubPath)) {
-        const pubStat = lstatSync(pubPath)
-        if (!pubStat.isFile()) {
-          throw new Error('org-signing.pub is not a regular file; refusing to follow symlink or directory.')
-        }
+  const trustedPublicKeys = new Map<string, string>()
+
+  // Load any previously archived trusted public keys
+  const trustedStat = lstatIfPresent(trustedPath)
+  if (trustedStat) {
+    if (!trustedStat.isFile()) {
+      throw new Error('org-signing-trusted.json is not a regular file; refusing to follow symlink or directory.')
+    }
+    const parsed = JSON.parse(readFileSync(trustedPath, 'utf8')) as Record<string, string>
+    for (const pem of Object.values(parsed)) {
+      if (typeof pem === 'string' && STRICT_SPKI_PEM.test(pem.trim())) {
+        const keyId = publicKeyFingerprint(pem)
+        trustedPublicKeys.set(keyId, pem.trim() + '\n')
       }
-      writeFileSync(pubPath, publicKeyPem, { mode: 0o644 })
-      chmodSync(pubPath, 0o644)
-    } catch (err) {
-      if ((err as Error).message.includes('not a regular file')) throw err
     }
   }
 
-  // Backward compatibility with existing pre-Ed25519 data directories
-  if (!existsSync(pemPath) && existsSync(legacyPath)) {
-    const stat = lstatSync(legacyPath)
-    if (!stat.isFile()) {
-      throw new Error('org-signing.key is not a regular file; refusing to follow symlink or directory.')
+  // Also capture any existing org-signing.pub BEFORE publishing a new active key (crucial for backup restore!)
+  const existingPubStat = lstatIfPresent(pubPath)
+  if (existingPubStat) {
+    if (!existingPubStat.isFile()) {
+      throw new Error('org-signing.pub is not a regular file; refusing to follow symlink or directory.')
     }
+    const priorPub = readFileSync(pubPath, 'utf8').trim()
+    if (STRICT_SPKI_PEM.test(priorPub)) {
+      const priorKeyId = publicKeyFingerprint(priorPub)
+      trustedPublicKeys.set(priorKeyId, priorPub + '\n')
+    }
+  }
+
+  const persistPublicKeyring = (activeKeyId: string, activePublicKeyPem: string) => {
+    trustedPublicKeys.set(activeKeyId, activePublicKeyPem.trim() + '\n')
+    writeAtomicRegularFile(pubPath, activePublicKeyPem.trim() + '\n', 0o644)
+    const obj: Record<string, string> = {}
+    for (const [k, v] of [...trustedPublicKeys.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      obj[k] = v
+    }
+    writeAtomicRegularFile(trustedPath, JSON.stringify(obj, null, 2) + '\n', 0o644)
+  }
+
+  const pemStat = lstatIfPresent(pemPath)
+  if (pemStat && !pemStat.isFile()) {
+    throw new Error('org-signing-ed25519.pem is not a regular file; refusing to follow symlink or directory.')
+  }
+
+  const legacyStat = lstatIfPresent(legacyPath)
+  if (legacyStat && !legacyStat.isFile()) {
+    throw new Error('org-signing.key is not a regular file; refusing to follow symlink or directory.')
+  }
+
+  // Backward compatibility with pre-Ed25519 data directories
+  if (!pemStat && legacyStat) {
     chmodSync(legacyPath, 0o600)
     const legacySeed = readFileSync(legacyPath, 'utf8').trim()
     if (legacySeed.length < 32) {
       throw new Error('Existing org-signing.key is corrupted (< 32 chars); refusing to rotate automatically.')
     }
     const resolved = resolveEd25519PrivateKey(legacySeed)
-    publishPublicKey(resolved.publicKeyPem)
-    return { signingSecret: legacySeed, publicKeyPem: resolved.publicKeyPem, keyId: resolved.keyId }
+    persistPublicKeyring(resolved.keyId, resolved.publicKeyPem)
+    return { signingSecret: legacySeed, publicKeyPem: resolved.publicKeyPem, keyId: resolved.keyId, trustedPublicKeys }
   }
 
-  const generated = generateEd25519KeyPair()
-  try {
-    writeFileSync(pemPath, generated.privateKeyPem, { mode: 0o600, flag: 'wx' })
-    chmodSync(pemPath, 0o600)
-    publishPublicKey(generated.publicKeyPem)
-    return {
-      signingSecret: generated.privateKeyPem,
-      publicKeyPem: generated.publicKeyPem,
-      keyId: generated.keyId,
+  if (!pemStat) {
+    const generated = generateEd25519KeyPair()
+    try {
+      writeFileSync(pemPath, generated.privateKeyPem, { mode: 0o600, flag: 'wx' })
+      chmodSync(pemPath, 0o600)
+      persistPublicKeyring(generated.keyId, generated.publicKeyPem)
+      return {
+        signingSecret: generated.privateKeyPem,
+        publicKeyPem: generated.publicKeyPem,
+        keyId: generated.keyId,
+        trustedPublicKeys,
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
     }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code !== 'EEXIST') throw err
   }
 
-  const stat = lstatSync(pemPath)
-  if (!stat.isFile()) {
+  const finalPemStat = lstatSync(pemPath)
+  if (!finalPemStat.isFile()) {
     throw new Error('org-signing-ed25519.pem is not a regular file; refusing to follow symlink or directory.')
   }
   chmodSync(pemPath, 0o600)
   const existingPem = readFileSync(pemPath, 'utf8').trim()
+  if (!STRICT_PKCS8_PEM.test(existingPem)) {
+    throw new Error('Existing org-signing-ed25519.pem is corrupted (not a valid PKCS#8 PRIVATE KEY PEM); refusing to derive fallback key.')
+  }
   const resolved = resolveEd25519PrivateKey(existingPem)
-  publishPublicKey(resolved.publicKeyPem)
+  persistPublicKeyring(resolved.keyId, resolved.publicKeyPem)
   return {
     signingSecret: existingPem,
     publicKeyPem: resolved.publicKeyPem,
     keyId: resolved.keyId,
+    trustedPublicKeys,
   }
 }
 
@@ -302,11 +374,13 @@ export class OrgService {
   private readonly storeDirectory: string
   private readonly db: DatabaseSync
   private readonly leases: OrgExecutionLeases
+  private readonly leaseTtlMs: number
   private readonly ownerId: string
   private readonly ledgerDir: string
   private readonly signingSecret: string
   private readonly publicKeyPem: string
   private readonly signingKeyId: string
+  private readonly trustedPublicKeys: Map<string, string>
   private readonly activeRuns = new Map<string, ActiveRunHandle>()
   private readonly busyRuns = new Set<string>()
   private closing = false
@@ -316,8 +390,10 @@ export class OrgService {
   constructor(
     directory: string,
     private readonly providerResolver: ProviderResolver,
+    options: { leaseTtlMs?: number } = {},
   ) {
     this.storeDirectory = directory
+    this.leaseTtlMs = options.leaseTtlMs ?? DEFAULT_ORG_LEASE_TTL_MS
     this.ownerId = 'org-svc-' + randomUUID().slice(0, 12)
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     this.ledgerDir = join(directory, 'org-ledgers')
@@ -326,6 +402,7 @@ export class OrgService {
     this.signingSecret = loadedKey.signingSecret
     this.publicKeyPem = loadedKey.publicKeyPem
     this.signingKeyId = loadedKey.keyId
+    this.trustedPublicKeys = loadedKey.trustedPublicKeys
 
     this.db = new DatabaseSync(join(directory, 'orgs.sqlite'))
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;')
@@ -422,6 +499,10 @@ export class OrgService {
       }[]
 
     for (const row of rows) {
+      if (!this.leases.acquire(row.run_id, this.ownerId, this.leaseTtlMs)) {
+        // Actively leased by another live daemon instance; never cancel or touch it!
+        continue
+      }
       let ledger: HashChainedLedger | undefined
       try {
         const persisted = JSON.parse(row.state_json) as OrgState
@@ -464,6 +545,52 @@ export class OrgService {
         // Never prevent daemon startup if an old corrupted row cannot be replayed
       } finally {
         ledger?.close()
+        this.leases.release(row.run_id, this.ownerId)
+      }
+    }
+  }
+
+  private acquireLeaseOrThrow(runId: string): void {
+    if (!this.leases.acquire(runId, this.ownerId, this.leaseTtlMs)) {
+      const holder = this.leases.currentOwner(runId)
+      throw new Error(
+        `Run "${runId}" is currently leased by another active daemon instance${holder ? ` ("${holder}")` : ''}.`,
+      )
+    }
+  }
+
+  private startLeaseHeartbeat(runId: string, handle: ActiveRunHandle): void {
+    this.stopLeaseHeartbeat(handle)
+    const intervalMs = Math.max(50, Math.floor(this.leaseTtlMs / 3))
+    const timer = setInterval(() => {
+      if (this.dbClosed || this.closing) {
+        this.stopLeaseHeartbeat(handle)
+        return
+      }
+      if (!this.leases.renew(runId, this.ownerId, this.leaseTtlMs)) {
+        this.stopLeaseHeartbeat(handle)
+        this.activeRuns.delete(runId)
+        void handle.runner.abortShadow('Execution lease lost to another daemon instance')
+      }
+    }, intervalMs)
+    timer.unref?.()
+    handle.leaseTimer = timer
+  }
+
+  private stopLeaseHeartbeat(handle: ActiveRunHandle): void {
+    if (handle.leaseTimer) {
+      clearInterval(handle.leaseTimer)
+      handle.leaseTimer = undefined
+    }
+  }
+
+  private releaseRunLease(runId: string, handle?: ActiveRunHandle): void {
+    if (handle) this.stopLeaseHeartbeat(handle)
+    if (!this.dbClosed) {
+      try {
+        this.leases.release(runId, this.ownerId)
+      } catch {
+        // Ignore release errors during shutdown
       }
     }
   }
@@ -485,6 +612,10 @@ export class OrgService {
     return new HashChainedLedger({
       db: this.db,
       jsonlPath,
+      beforeWrite: id => {
+        this.leases.assertOwned(id, this.ownerId)
+        this.leases.renew(id, this.ownerId, this.leaseTtlMs)
+      },
     })
   }
 
@@ -695,30 +826,34 @@ export class OrgService {
 
   private persistRunState(state: OrgState, meta: RunMeta): void {
     if (this.dbClosed) return
-    this.db
-      .prepare(`
-        INSERT INTO org_runs (run_id, org_id, status, execution_mode, demo_scenario, parent_run_id, forked_from_seq, state_json, started_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO UPDATE SET
-          status = excluded.status,
-          state_json = excluded.state_json,
-          updated_at = excluded.updated_at
-      `)
-      .run(
-        state.runId,
-        state.orgId,
-        state.status,
-        meta.executionMode,
-        meta.demoScenario ?? null,
-        meta.parentRunId ?? null,
-        meta.forkedFromSeq ?? null,
-        JSON.stringify(state),
-        state.startedAt,
-        state.updatedAt,
-      )
-    if (state.precedents.length > 0) {
-      this.upsertPrecedents(state.precedents)
-    }
+    sqliteWriteTransaction(this.db, () => {
+      this.leases.assertOwned(state.runId, this.ownerId)
+      this.leases.renew(state.runId, this.ownerId, this.leaseTtlMs)
+      this.db
+        .prepare(`
+          INSERT INTO org_runs (run_id, org_id, status, execution_mode, demo_scenario, parent_run_id, forked_from_seq, state_json, started_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(run_id) DO UPDATE SET
+            status = excluded.status,
+            state_json = excluded.state_json,
+            updated_at = excluded.updated_at
+        `)
+        .run(
+          state.runId,
+          state.orgId,
+          state.status,
+          meta.executionMode,
+          meta.demoScenario ?? null,
+          meta.parentRunId ?? null,
+          meta.forkedFromSeq ?? null,
+          JSON.stringify(state),
+          state.startedAt,
+          state.updatedAt,
+        )
+      if (state.precedents.length > 0) {
+        this.upsertPrecedents(state.precedents)
+      }
+    })
   }
 
   private readPersistedRunRow(runId: string) {
@@ -807,21 +942,28 @@ export class OrgService {
       },
     })
 
-    if (!this.leases.acquire(runId, this.ownerId)) {
-      throw new Error(`Run "${runId}" is currently leased by another active daemon instance.`)
-    }
+    this.acquireLeaseOrThrow(runId)
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(runId, handle)
+    this.startLeaseHeartbeat(runId, handle)
     this.persistRunState(runner.getState(), meta)
 
     const work = this.trackHandleWork(
       handle,
       runner.start().finally(() => {
-        this.persistRunState(runner.getState(), meta)
+        const finalState = runner.getState()
+        try {
+          this.persistRunState(finalState, meta)
+        } catch {
+          // Lease may have been lost
+        }
         if (runner.isTerminal()) {
           runner.ledger.close()
           this.activeRuns.delete(runId)
-          if (!this.dbClosed) this.leases.release(runId, this.ownerId)
+          this.releaseRunLease(runId, handle)
+        } else if (finalState.status === 'awaiting_docket') {
+          // Release lease while idle awaiting human operator so another daemon/restart can cleanly resume
+          this.releaseRunLease(runId, handle)
         }
         this.emitChange()
       }),
@@ -915,9 +1057,11 @@ export class OrgService {
     return exportOrgTraceOtlp(detail.entries, detail.state)
   }
 
-  async createBackup(destinationDir: string): Promise<OrgBackupResult> {
+  async createBackup(destinationDir?: string): Promise<OrgBackupResult> {
     this.assertNotClosing()
-    return backupOrgStore(this.storeDirectory, destinationDir)
+    const resolvedDest = destinationDir
+      ?? join(dirname(resolve(this.storeDirectory)), 'org-backups', 'org-backup-' + Date.now() + '-' + randomUUID().slice(0, 8))
+    return backupOrgStore(this.storeDirectory, resolvedDest)
   }
 
   getRunCertificate(runId: string): OrgCertificateVerification {
@@ -927,9 +1071,13 @@ export class OrgService {
       throw new Error(`Run "${runId}" has not issued an Organization Certificate yet (status: ${detail.state.status}).`)
     }
     const cert = detail.state.certificate
-    const signatureValid = cert.signingKeyId === 'cie-kernel-hmac-v1'
-      ? verifyCertificateSignature(cert, this.signingSecret, { allowLegacyHmac: true })
-      : verifyCertificateSignature(cert, this.publicKeyPem)
+    let signatureValid = false
+    if (cert.signingKeyId === 'cie-kernel-hmac-v1') {
+      signatureValid = verifyCertificateSignature(cert, this.signingSecret, { allowLegacyHmac: true })
+    } else {
+      const trustedPem = this.trustedPublicKeys.get(cert.signingKeyId) ?? this.publicKeyPem
+      signatureValid = verifyCertificateWithPublicKey(cert, trustedPem)
+    }
     return {
       certificate: cert,
       signatureValid,
@@ -1006,11 +1154,10 @@ export class OrgService {
       },
       { state: replayed.state, pendingCommands: replayed.pendingCommands },
     )
-    if (!this.leases.acquire(runId, this.ownerId)) {
-      throw new Error(`Run "${runId}" is currently leased by another active daemon instance.`)
-    }
+    this.acquireLeaseOrThrow(runId)
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(runId, handle)
+    this.startLeaseHeartbeat(runId, handle)
     return handle
   }
 
@@ -1031,6 +1178,9 @@ export class OrgService {
           throw new Error(`Run "${runId}" is not awaiting docket resolution (status: ${persistedState.status}).`)
         }
         handle = this.hydratePausedRun(runId, row)
+      } else {
+        this.acquireLeaseOrThrow(runId)
+        this.startLeaseHeartbeat(runId, handle)
       }
 
       const currentState = handle.runner.getState()
@@ -1050,11 +1200,18 @@ export class OrgService {
           this.persistRunState(finalState, handle.meta)
           return finalState
         }).finally(() => {
-          this.persistRunState(handle.runner.getState(), handle.meta)
+          const cur = handle.runner.getState()
+          try {
+            this.persistRunState(cur, handle.meta)
+          } catch {
+            // Lease may have been lost
+          }
           if (handle.runner.isTerminal()) {
             handle.runner.ledger.close()
             this.activeRuns.delete(runId)
-            if (!this.dbClosed) this.leases.release(runId, this.ownerId)
+            this.releaseRunLease(runId, handle)
+          } else if (cur.status === 'awaiting_docket') {
+            this.releaseRunLease(runId, handle)
           }
           this.emitChange()
         }),
@@ -1087,13 +1244,15 @@ export class OrgService {
       }
       // Hydrate paused awaiting_docket run after restart so operator can cleanly cancel it!
       handle = this.hydratePausedRun(runId, row, true)
+    } else {
+      this.acquireLeaseOrThrow(runId)
     }
 
     const nextState = await this.trackHandleWork(handle, handle.runner.cancel(reason))
     this.persistRunState(nextState, handle.meta)
     handle.runner.ledger.close()
     this.activeRuns.delete(runId)
-    if (!this.dbClosed) this.leases.release(runId, this.ownerId)
+    this.releaseRunLease(runId, handle)
     this.emitChange()
     return nextState
   }
@@ -1109,6 +1268,12 @@ export class OrgService {
         throw new Error(`Cannot inject chaos into inactive run "${runId}" (status: ${row.status}).`)
       }
       handle = this.hydratePausedRun(runId, row)
+      // Release lease immediately if still paused in awaiting_docket so another instance is not blocked
+      if (handle.runner.getState().status === 'awaiting_docket') {
+        this.releaseRunLease(runId, handle)
+      }
+    } else if (handle.runner.getState().status === 'running') {
+      this.leases.assertOwned(runId, this.ownerId)
     }
     const rule: ChaosFaultRule = {
       id: req.id ?? 'chaos-' + randomUUID().slice(0, 8),
@@ -1157,37 +1322,43 @@ export class OrgService {
       forkedFromSeq: req.uptoSeq,
     }
 
-    const runner = OrgRunner.fromFork({
-      newRunId,
-      sourceRunId,
-      sourceEntries,
-      uptoSeq: req.uptoSeq,
-      spec: defined.spec,
-      orgSpecHash: defined.orgSpecHash,
-      signingSecret: this.signingSecret,
-      gateway,
-      ledger: this.makeLedger(newRunId),
-      crystals: this.listCrystals(defined.spec.id),
-      precedents: this.listPrecedents(defined.spec.id),
-      fallbackObjective: sourceState.objective,
-      fallbackArtifactRef: sourceState.artifactRef,
-      fallbackVersionPins: sourceState.versionPins,
-      fallbackStartedAt: sourceState.startedAt,
-      onEvent: (_entry, state) => {
-        this.persistRunState(state, meta)
-        this.emitChange()
-      },
-      onPersistCrystals: (_oid, crystals) => {
-        this.upsertCrystals(crystals)
-        this.emitChange()
-      },
-    })
-
-    if (!this.leases.acquire(newRunId, this.ownerId)) {
-      throw new Error(`Fork run "${newRunId}" lease acquisition failed.`)
+    // Acquire lease BEFORE OrgRunner.fromFork() writes any forked ledger entries!
+    this.acquireLeaseOrThrow(newRunId)
+    let runner: OrgRunner
+    try {
+      runner = OrgRunner.fromFork({
+        newRunId,
+        sourceRunId,
+        sourceEntries,
+        uptoSeq: req.uptoSeq,
+        spec: defined.spec,
+        orgSpecHash: defined.orgSpecHash,
+        signingSecret: this.signingSecret,
+        gateway,
+        ledger: this.makeLedger(newRunId),
+        crystals: this.listCrystals(defined.spec.id),
+        precedents: this.listPrecedents(defined.spec.id),
+        fallbackObjective: sourceState.objective,
+        fallbackArtifactRef: sourceState.artifactRef,
+        fallbackVersionPins: sourceState.versionPins,
+        fallbackStartedAt: sourceState.startedAt,
+        onEvent: (_entry, state) => {
+          this.persistRunState(state, meta)
+          this.emitChange()
+        },
+        onPersistCrystals: (_oid, crystals) => {
+          this.upsertCrystals(crystals)
+          this.emitChange()
+        },
+      })
+    } catch (err) {
+      this.releaseRunLease(newRunId)
+      throw err
     }
+
     const handle: ActiveRunHandle = { runner, meta, inFlight: new Set() }
     this.activeRuns.set(newRunId, handle)
+    this.startLeaseHeartbeat(newRunId, handle)
     this.persistRunState(runner.getState(), meta)
 
     const initialStatus = runner.getState().status
@@ -1195,11 +1366,18 @@ export class OrgService {
       const work = this.trackHandleWork(
         handle,
         runner.start().finally(() => {
-          this.persistRunState(runner.getState(), meta)
+          const finalState = runner.getState()
+          try {
+            this.persistRunState(finalState, meta)
+          } catch {
+            // Lease may have been lost
+          }
           if (runner.isTerminal()) {
             runner.ledger.close()
             this.activeRuns.delete(newRunId)
-            if (!this.dbClosed) this.leases.release(newRunId, this.ownerId)
+            this.releaseRunLease(newRunId, handle)
+          } else if (finalState.status === 'awaiting_docket') {
+            this.releaseRunLease(newRunId, handle)
           }
           this.emitChange()
         }),
@@ -1209,7 +1387,9 @@ export class OrgService {
     } else if (runner.isTerminal()) {
       runner.ledger.close()
       this.activeRuns.delete(newRunId)
-      if (!this.dbClosed) this.leases.release(newRunId, this.ownerId)
+      this.releaseRunLease(newRunId, handle)
+    } else if (initialStatus === 'awaiting_docket') {
+      this.releaseRunLease(newRunId, handle)
     }
 
     this.emitChange()
@@ -1260,16 +1440,19 @@ export class OrgService {
 
     const shutdowns = [...this.activeRuns.values()].map(async handle => {
       try {
+        this.stopLeaseHeartbeat(handle)
         const status = handle.runner.getState().status
         if (status === 'awaiting_docket') {
           // Preserve awaiting_docket runs intact across daemon restarts, but abort dangling shadow LLM calls
           await handle.runner.abortShadow('Daemon shutting down')
         } else if (!handle.runner.isTerminal()) {
-          await handle.runner.cancel('Daemon shutting down')
+          if (this.leases.acquire(handle.runner.runId, this.ownerId, this.leaseTtlMs)) {
+            await handle.runner.cancel('Daemon shutting down')
+            this.persistRunState(handle.runner.getState(), handle.meta)
+          }
         }
         await Promise.allSettled([...handle.inFlight])
-        this.persistRunState(handle.runner.getState(), handle.meta)
-        this.leases.release(handle.runner.runId, this.ownerId)
+        this.releaseRunLease(handle.runner.runId, handle)
       } catch {
         // Ignore shutdown errors
       } finally {

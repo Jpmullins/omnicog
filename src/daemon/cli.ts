@@ -72,6 +72,7 @@ async function board(id: string, watch: boolean): Promise<void> {
 
   const [, , command, ...args] = process.argv
   const isDaemonRpc = command === 'runs' || command === 'board' || command === 'control'
+    || (command === 'org' && (args[0] === 'public-key' || args[0] === 'trace'))
   try {
     if (command === 'mcp') {
       await (await import('./mcp.js')).runMcp()
@@ -82,20 +83,38 @@ async function board(id: string, watch: boolean): Promise<void> {
       console.log(output)
       if (!report.allPassed) process.exitCode = 1
     } else if (command === 'org') {
-      if (args[0] === 'backup' && args[1] && args[2]) {
+      const sub = args[0]
+      if (sub === 'backup') {
+        const { parseArgs } = await import('node:util')
+        const parsed = parseArgs({ args: args.slice(1), strict: true, allowPositionals: true })
+        if (parsed.positionals.length !== 2) throw new Error('Usage: omnicog org backup <storeDir> <destinationDir>')
         const { backupOrgStore } = await import('./org-backup.js')
-        const res = await backupOrgStore(args[1], args[2])
+        const res = await backupOrgStore(parsed.positionals[0], parsed.positionals[1])
         console.log(JSON.stringify(res, null, 2))
-      } else if (args[0] === 'restore' && args[1] && args[2]) {
+      } else if (sub === 'restore') {
+        const { parseArgs } = await import('node:util')
+        const parsed = parseArgs({
+          args: args.slice(1),
+          strict: true,
+          allowPositionals: true,
+          options: { 'manifest-sha256': { type: 'string' } },
+        })
+        if (parsed.positionals.length !== 2) {
+          throw new Error('Usage: omnicog org restore <backupDir> <targetDir> [--manifest-sha256 <64-hex>]')
+        }
+        const expectedManifestSha256 = parsed.values['manifest-sha256']
+        if (expectedManifestSha256 !== undefined && !/^[0-9a-f]{64}$/i.test(expectedManifestSha256)) {
+          throw new Error('--manifest-sha256 must be a 64-character hex SHA-256 digest.')
+        }
         const { restoreOrgStore } = await import('./org-backup.js')
-        const shaIdx = args.indexOf('--manifest-sha256')
-        const expectedManifestSha256 = shaIdx >= 0 ? args[shaIdx + 1] : undefined
-        const res = await restoreOrgStore(args[1], args[2], { expectedManifestSha256 })
+        const res = await restoreOrgStore(parsed.positionals[0], parsed.positionals[1], { expectedManifestSha256 })
         console.log(JSON.stringify(res, null, 2))
-      } else if (args[0] === 'public-key') {
+      } else if (sub === 'public-key') {
+        if (args.length !== 1) throw new Error('Usage: omnicog org public-key')
         const pub = await call<{ keyId: string; publicKeyPem: string }>('/orgs/public-key')
         console.log(JSON.stringify(pub, null, 2))
-      } else if (args[0] === 'trace' && args[1]) {
+      } else if (sub === 'trace') {
+        if (args.length !== 2) throw new Error('Usage: omnicog org trace <runId>')
         const trace = await call('/orgs/runs/' + encodeURIComponent(args[1]) + '/trace')
         console.log(JSON.stringify(trace, null, 2))
       } else {
@@ -111,7 +130,7 @@ async function board(id: string, watch: boolean): Promise<void> {
       const result = await call<Result>('/command', { type: 'control', runId: args[1], action: args[0] })
       console.log(result.runId)
     } else {
-      console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog bench <exp0|exp1|exp2|exp3|all> [--seed N] [--trials N] [--format json|markdown] [--out path]\nomnicog org charters|verify-ledger <events.jsonl> [--run <runId>]\nomnicog mcp\nomnicog worker --help')
+      console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog bench <exp0|exp1|exp2|exp3|all> [--seed N] [--trials N] [--format json|markdown] [--out path]\nomnicog org charters|verify-ledger <events.jsonl> [--run <runId>]|public-key|trace <runId>|backup <storeDir> <destDir>|restore <backupDir> <targetDir> [--manifest-sha256 <hex>]\nomnicog mcp\nomnicog worker --help')
     }
   } catch (cause) {
     const failure = cause as NodeJS.ErrnoException

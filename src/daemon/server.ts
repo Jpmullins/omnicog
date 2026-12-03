@@ -191,14 +191,17 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
 
       // Collective Intelligence Suite — Institutional Organization Control Plane (/orgs/*)
       const pathname = (request.url ?? '/').split('?')[0]
-      if (pathname === '/orgs/snapshot' && request.method === 'GET') {
+      if (pathname === '/orgs/snapshot') {
+        if (request.method !== 'GET') return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
         return result(200, orgService.snapshot())
       }
-      if (pathname === '/orgs/public-key' && request.method === 'GET') {
+      if (pathname === '/orgs/public-key') {
+        if (request.method !== 'GET') return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
         return result(200, orgService.getPublicKey())
       }
-      if (pathname === '/orgs/backup' && request.method === 'POST') {
-        const body = backupOrgStoreRequestSchema.parse(await read(request))
+      if (pathname === '/orgs/backup') {
+        if (request.method !== 'POST') return result(405, { error: `Method ${request.method} not allowed on ${pathname}.` })
+        const body = backupOrgStoreRequestSchema.parse(await read(request, true))
         return result(200, await orgService.createBackup(body.destinationDir))
       }
       if (pathname === '/orgs' && request.method === 'GET') {

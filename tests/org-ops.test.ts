@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -18,27 +19,27 @@ async function shutdownDaemon(running: Awaited<ReturnType<typeof serve>>) {
   await Promise.all([running.agUi.close(), running.mcpShare.close(), running.orgService.close(), running.engine.close()])
 }
 
-test('OrgExecutionLeases enforces exclusive run ownership, renewal, expiry takeover, and split-brain fencing', () => {
+test('OrgExecutionLeases enforces exclusive run ownership, renewal, expiry takeover, TTL validation, and split-brain fencing', () => {
   const db = new DatabaseSync(':memory:')
   try {
     const leases = new OrgExecutionLeases(db)
     const t0 = 10_000
 
+    assert.throws(() => leases.acquire('run-1', 'svc-a', 0, t0), /finite positive/)
+    assert.throws(() => leases.acquire('run-1', 'svc-a', -50, t0), /finite positive/)
+
     assert.equal(leases.acquire('run-1', 'svc-a', 5_000, t0), true)
     assert.equal(leases.currentOwner('run-1', t0 + 1_000), 'svc-a')
-    // Second service instance MUST NOT steal active lease
     assert.equal(leases.acquire('run-1', 'svc-b', 5_000, t0 + 1_000), false)
     assert.throws(() => leases.assertOwned('run-1', 'svc-b', t0 + 1_000), /held by another active service/)
 
-    // Renewal extends TTL for current owner only
     assert.equal(leases.renew('run-1', 'svc-b', 5_000, t0 + 2_000), false)
     assert.equal(leases.renew('run-1', 'svc-a', 5_000, t0 + 2_000), true)
     assert.equal(leases.acquire('run-1', 'svc-b', 5_000, t0 + 6_000), false)
 
-    // After TTL expiry (t0 + 2_000 + 5_000 = t0 + 7_000), svc-b can cleanly take over
     assert.equal(leases.acquire('run-1', 'svc-b', 5_000, t0 + 7_500), true)
     assert.equal(leases.currentOwner('run-1', t0 + 8_000), 'svc-b')
-    leases.release('run-1', 'svc-a') // wrong owner release is a no-op
+    leases.release('run-1', 'svc-a')
     assert.equal(leases.currentOwner('run-1', t0 + 8_000), 'svc-b')
     leases.release('run-1', 'svc-b')
     assert.equal(leases.currentOwner('run-1', t0 + 8_000), undefined)
@@ -47,7 +48,97 @@ test('OrgExecutionLeases enforces exclusive run ownership, renewal, expiry takeo
   }
 })
 
-test('Hot online SQLite backup, tamper rejection, verified restore, Ed25519 /orgs/public-key, and zero-prose OTLP /trace work end-to-end', async () => {
+test('Dual OrgService instances enforce live lease renewal, prevent startup reconciliation takeover of leased runs, and reject corrupted PEM/symlinks', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'cie-dual-lease-'))
+  const storeDir = join(root, 'store')
+  let releaseSlow: (() => void) | undefined
+  const slowLlm = createServer(async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    await new Promise<void>(resolve => {
+      releaseSlow = resolve
+      req.once('close', resolve)
+    })
+    if (res.writableEnded) return
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      id: 'slow-1',
+      model: 'mock-model',
+      choices: [{ message: { content: JSON.stringify({ stance: 'support', scopeRef: 'repo://lease', neutralPremise: 'OK', evidenceReceiptIds: [] }) } }],
+      usage: { prompt_tokens: 100, completion_tokens: 40 },
+    }))
+  })
+  await new Promise<void>((resolve, reject) => {
+    slowLlm.once('error', reject)
+    slowLlm.listen(0, '127.0.0.1', resolve)
+  })
+  const addr = slowLlm.address()
+  if (!addr || typeof addr === 'string') throw new Error('Expected TCP port')
+  const baseUrl = `http://127.0.0.1:${addr.port}/v1`
+
+  const providers = [
+    { id: 'anthropic-primary', name: 'a', kind: 'compatible' as const, baseUrl, model: 'claude-sonnet-4-5' },
+    { id: 'openai-primary', name: 'o', kind: 'compatible' as const, baseUrl, model: 'gpt-5' },
+    { id: 'google-primary', name: 'g', kind: 'compatible' as const, baseUrl, model: 'gemini-2.5-pro' },
+    { id: 'local-vllm', name: 'v', kind: 'compatible' as const, baseUrl, model: 'llama-3.3-70b-instruct' },
+  ]
+  const resolver = {
+    listProviders: () => providers,
+    getProviderKey: () => '',
+    isProviderAvailable: () => true,
+  }
+
+  // Short 300ms TTL to prove heartbeat renewal keeps lease alive past TTL!
+  const svc1 = new OrgService(storeDir, resolver, { leaseTtlMs: 300 })
+  let svc2: OrgService | undefined
+  try {
+    const liveRun = await svc1.startRun('org.living-research-institute', {
+      objective: 'Test dual-daemon lease fencing and heartbeat renewal',
+      artifactRef: 'repo://lease',
+      versionPins: { 'repo://lease': 'v1' },
+      simulateDemo: false,
+      awaitSettled: false,
+    })
+    assert.equal(liveRun.status, 'running')
+
+    // Wait > 450ms (> 1.5x TTL) to verify heartbeat renewal kept svc1's lease alive!
+    await new Promise(r => setTimeout(r, 450))
+
+    // Start a SECOND OrgService against the SAME SQLite store: startup reconciliation MUST NOT cancel svc1's leased run!
+    svc2 = new OrgService(storeDir, resolver, { leaseTtlMs: 300 })
+    const observedBySvc2 = svc2.getRunDetail(liveRun.runId)
+    assert.ok(observedBySvc2)
+    assert.equal(observedBySvc2.state.status, 'running')
+
+    // Release slow server and clean up both services
+    releaseSlow?.()
+    await svc2.close()
+    svc2 = undefined
+    await svc1.close()
+
+    // Corrupted PEM file MUST fail closed (never silently derive a seed!)
+    const badPemDir = join(root, 'bad-pem')
+    const tmpSvc = new OrgService(badPemDir, resolver)
+    await tmpSvc.close()
+    writeFileSync(join(badPemDir, 'org-signing-ed25519.pem'), 'CORRUPTED_GARBAGE_NOT_PEM\n', 'utf8')
+    assert.throws(() => new OrgService(badPemDir, resolver), /corrupted/i)
+
+    // Dangling symlink at org-signing.pub MUST fail closed!
+    const symDir = join(root, 'sym-pub')
+    const symInit = new OrgService(symDir, resolver)
+    await symInit.close()
+    rmSync(join(symDir, 'org-signing.pub'))
+    symlinkSync(join(root, 'nonexistent-target.pub'), join(symDir, 'org-signing.pub'))
+    assert.throws(() => new OrgService(symDir, resolver), /not a regular file/i)
+  } finally {
+    releaseSlow?.()
+    await svc2?.close()
+    await svc1.close()
+    await new Promise<void>(resolve => { slowLlm.close(() => resolve()); slowLlm.closeAllConnections() })
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('Hot online SQLite backup, symlink/tamper rejection, verified restore with preserved trusted keyring, Ed25519 /orgs/public-key, and zero-prose OTLP /trace work end-to-end', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cie-ops-'))
   const liveDir = join(root, 'live')
   const backupDir = join(root, 'backup-snap')
@@ -108,7 +199,7 @@ test('Hot online SQLite backup, tamper rejection, verified restore, Ed25519 /org
     assert.equal(backed.manifest.database.runs, 2)
     assert.equal(backed.manifest.database.ledgers.length, 2)
 
-    // 6. Verified restore into a fresh directory succeeds & restores paused docket cleanly!
+    // 6. Verified restore into a fresh directory + starting a new OrgService MUST preserve historical certificate verification!
     const restored = await restoreOrgStore(backupDir, restoredDir, { expectedManifestSha256: backed.manifestSha256 })
     assert.equal(restored.manifestSha256, backed.manifestSha256)
     const restoredPubPem = readFileSync(join(restoredDir, 'org-signing.pub'), 'utf8')
@@ -120,6 +211,11 @@ test('Hot online SQLite backup, tamper rejection, verified restore, Ed25519 /org
       isProviderAvailable: () => false,
     })
     try {
+      // Historical certificate MUST STILL verify true even after restoredSvc creates its own fresh active key!
+      const restoredCertCheck = restoredSvc.getRunCertificate(verified.runId)
+      assert.equal(restoredCertCheck.signatureValid, true)
+      assert.equal(restoredCertCheck.ledgerValid, true)
+
       const restoredPaused = restoredSvc.getRunDetail(paused.runId)
       assert.ok(restoredPaused)
       assert.equal(restoredPaused.state.status, 'awaiting_docket')
@@ -134,7 +230,13 @@ test('Hot online SQLite backup, tamper rejection, verified restore, Ed25519 /org
       await restoredSvc.close()
     }
 
-    // 7. Tampering with backup manifest or SQLite file MUST cause restoreOrgStore to reject!
+    // 7. Symlink ancestor escape & tamper detection MUST reject!
+    const symlinkIntoLive = join(root, 'link-into-live')
+    symlinkSync(liveDir, symlinkIntoLive)
+    await assert.rejects(
+      () => backupOrgStore(liveDir, join(symlinkIntoLive, 'escaped-backup')),
+      /cannot be inside/,
+    )
     await assert.rejects(
       () => restoreOrgStore(backupDir, join(root, 'restored-bad-sha'), { expectedManifestSha256: '0'.repeat(64) }),
       /does not match/,
@@ -143,11 +245,6 @@ test('Hot online SQLite backup, tamper rejection, verified restore, Ed25519 /org
     await assert.rejects(
       () => restoreOrgStore(backupDir, join(root, 'restored-tampered')),
       /digest does not match/,
-    )
-    // Backup inside liveDir MUST be rejected
-    await assert.rejects(
-      () => backupOrgStore(liveDir, join(liveDir, 'nested-backup')),
-      /cannot be inside/,
     )
   } finally {
     await shutdownDaemon(running)

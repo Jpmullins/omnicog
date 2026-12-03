@@ -120,7 +120,7 @@ export const invalidateCrystalsRequestSchema = z.union([
 export type InvalidateCrystalsRequest = z.infer<typeof invalidateCrystalsRequestSchema>
 
 export const backupOrgStoreRequestSchema = z.strictObject({
-  destinationDir: z.string().trim().min(1).max(1024),
+  destinationDir: z.string().trim().min(1).max(1024).optional(),
 })
 export type BackupOrgStoreRequest = z.infer<typeof backupOrgStoreRequestSchema>
 

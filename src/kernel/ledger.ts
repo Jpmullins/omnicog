@@ -88,11 +88,13 @@ export class HashChainedLedger {
   private readonly db?: DatabaseSync
   private readonly ownsDb: boolean
   private readonly jsonlPath?: string
+  private readonly beforeWrite?: (runId: string) => void
   private readonly memoryEntries = new Map<string, LedgerEntry[]>()
   private closed = false
 
-  constructor(options: { sqlitePath?: string; db?: DatabaseSync; jsonlPath?: string } = {}) {
+  constructor(options: { sqlitePath?: string; db?: DatabaseSync; jsonlPath?: string; beforeWrite?: (runId: string) => void } = {}) {
     this.jsonlPath = options.jsonlPath
+    this.beforeWrite = options.beforeWrite
     if (this.jsonlPath) {
       mkdirSync(dirname(this.jsonlPath), { recursive: true })
     }
@@ -127,6 +129,7 @@ export class HashChainedLedger {
     if (this.db) {
       this.db.exec('BEGIN IMMEDIATE')
       try {
+        this.beforeWrite?.(runId)
         const last = this.db
           .prepare('SELECT seq, entry_hash FROM org_events WHERE run_id = ? ORDER BY seq DESC LIMIT 1')
           .get(runId) as { seq: number; entry_hash: string } | undefined
@@ -139,10 +142,11 @@ export class HashChainedLedger {
           .run(entry.runId, entry.seq, entry.at, entry.prevHash, entry.entryHash, JSON.stringify(entry.event))
         this.db.exec('COMMIT')
       } catch (err) {
-        this.db.exec('ROLLBACK')
+        try { this.db.exec('ROLLBACK') } catch { /* already rolled back */ }
         throw err
       }
     } else {
+      this.beforeWrite?.(runId)
       const list = this.memoryEntries.get(runId) ?? []
       const last = list.at(-1)
       const seq = (last?.seq ?? 0) + 1

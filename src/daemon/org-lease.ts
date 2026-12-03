@@ -2,6 +2,12 @@ import type { DatabaseSync } from 'node:sqlite'
 
 export const DEFAULT_ORG_LEASE_TTL_MS = 30_000
 
+function assertValidTtl(ttlMs: number): void {
+  if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+    throw new Error('Execution lease TTL must be a finite positive number of milliseconds.')
+  }
+}
+
 export function sqliteWriteTransaction<T>(db: DatabaseSync, operation: () => T): T {
   db.exec('BEGIN IMMEDIATE')
   try {
@@ -9,7 +15,11 @@ export function sqliteWriteTransaction<T>(db: DatabaseSync, operation: () => T):
     db.exec('COMMIT')
     return result
   } catch (err) {
-    db.exec('ROLLBACK')
+    try {
+      db.exec('ROLLBACK')
+    } catch {
+      // SQLite may have already rolled back on constraint/busy failure
+    }
     throw err
   }
 }
@@ -31,6 +41,7 @@ export class OrgExecutionLeases {
 
   acquire(runId: string, owner: string, ttlMs = DEFAULT_ORG_LEASE_TTL_MS, now = Date.now()): boolean {
     if (!runId || !owner) throw new Error('runId and owner are required to acquire an execution lease.')
+    assertValidTtl(ttlMs)
     const res = this.db
       .prepare(`
         INSERT INTO org_executors (run_id, owner, expires_at)
@@ -40,18 +51,19 @@ export class OrgExecutionLeases {
           expires_at = excluded.expires_at
         WHERE org_executors.expires_at <= ? OR org_executors.owner = excluded.owner
       `)
-      .run(runId, owner, now + ttlMs, now)
+      .run(runId, owner, Math.trunc(now + ttlMs), Math.trunc(now))
     return Number(res.changes) === 1
   }
 
   renew(runId: string, owner: string, ttlMs = DEFAULT_ORG_LEASE_TTL_MS, now = Date.now()): boolean {
+    assertValidTtl(ttlMs)
     const res = this.db
       .prepare(`
         UPDATE org_executors
         SET expires_at = ?
         WHERE run_id = ? AND owner = ? AND expires_at > ?
       `)
-      .run(now + ttlMs, runId, owner, now)
+      .run(Math.trunc(now + ttlMs), runId, owner, Math.trunc(now))
     return Number(res.changes) === 1
   }
 
@@ -62,7 +74,7 @@ export class OrgExecutionLeases {
   currentOwner(runId: string, now = Date.now()): string | undefined {
     const row = this.db
       .prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?')
-      .get(runId, now) as { owner?: string } | undefined
+      .get(runId, Math.trunc(now)) as { owner?: string } | undefined
     return typeof row?.owner === 'string' ? row.owner : undefined
   }
 
