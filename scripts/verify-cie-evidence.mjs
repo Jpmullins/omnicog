@@ -937,7 +937,48 @@ for (const round of npmMemoryColdStarts) {
   assert.equal(calibration.filter(item => item.expected === 'release').length, 3)
   assert.equal(holdout.filter(item => item.expected === 'release').length, 4)
 }
-assert.ok(npmStaleOpportunities > 0)
+assert.equal(npmStaleOpportunities, 27)
+const npmMemoryEvidence = await json('npm-memory-history/evidence.json')
+const npmMemoryArchive = await bytes('npm-memory-history/memory-run.json.gz')
+const npmMemoryRaw = gunzipSync(npmMemoryArchive)
+const npmMemoryResult = JSON.parse(npmMemoryRaw)
+const npmMemoryReplay = verifyMemoryTrajectory(npmMemoryPlan, npmMemoryResult)
+assert.equal(npmMemoryEvidence.sourceCommit, 'add46834222955c5e50a826a52fde53f4431c7ad')
+assert.equal(npmMemoryEvidence.manifestHash, hashJson(await json('npm-memory-history/manifest.json')))
+assert.equal(npmMemoryEvidence.planSha256, npmMemoryRegistration.planSha256)
+assert.equal(npmMemoryEvidence.configHash, npmMemoryReplay.configHash)
+assert.equal(npmMemoryEvidence.rawSha256, contentHash(npmMemoryRaw))
+assert.equal(npmMemoryEvidence.archiveSha256, contentHash(npmMemoryArchive))
+assert.equal(npmMemoryEvidence.reportHash, npmMemoryReplay.reportHash)
+assert.deepEqual(npmMemoryEvidence.providers.qwen, { version: qwenWindProof.providerVersion })
+assert.deepEqual(npmMemoryEvidence.providers.smollm.data, [
+  { id: npmMemoryPlan.rotations[0].model, revision: npmMemoryPlan.rotations[0].modelRevision },
+])
+assert.equal(npmMemoryReplay.eligible, true)
+assert.deepEqual(npmMemoryReplay.earlyAccuracy, [0, 0.5])
+assert.equal(npmMemoryReplay.inferenceCalls, 7212)
+assert.equal(npmMemoryReplay.measuredCalls, 6354)
+assert.equal(npmMemoryReplay.unusableCalls, 858)
+assert.equal(npmMemoryReplay.unresolvedChoiceDigests, 0)
+const npmMemoryCalls = [...npmMemoryResult.calibration.flatMap(row => row.decisions.map(item => item.decision)),
+  ...npmMemoryResult.holdout.flatMap(row => row.cycles.flatMap(cycle => Object.values(cycle.arms).flatMap(arm => [...arm.drafts, arm.decision])))]
+const npmMemoryMeters = {}
+for (const call of npmMemoryCalls) {
+  const key = call.assignment.model
+  const route = npmMemoryMeters[key] ??= { attempted: 0, measured: 0, usable: 0 }
+  route.attempted++
+  route.measured += Number(call.measured)
+  route.usable += Number(Boolean(call.judgment))
+  assert.equal(Boolean(call.responseHash), call.measured)
+}
+assert.deepEqual(npmMemoryEvidence.metering, { attempted: npmMemoryReplay.inferenceCalls, measured: npmMemoryReplay.measuredCalls,
+  unavailable: npmMemoryReplay.unusableCalls, routes: npmMemoryMeters })
+assert.equal(npmMemoryMeters[npmMemoryPlan.model].attempted, npmMemoryMeters[npmMemoryPlan.model].measured)
+assert.deepEqual(npmMemoryReplay.summary.armStatistics.map(arm => arm.invalidDecisions), [103, 102, 90])
+for (const control of ['verifiedMinusRetrieval', 'verifiedMinusDisabled']) {
+  const [lower, upper] = npmMemoryReplay.summary[control].cumulativeRegret.interval
+  assert.ok(lower < 0 && upper > 0)
+}
 
 async function verifyCheckedReportStudy(archive, plan, proof) {
   const result = await compressed(archive)
@@ -1698,6 +1739,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
   npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases, npmStaleOpportunities,
+  npmMemoryCalls: npmMemoryReplay.inferenceCalls, npmMemoryMeasuredCalls: npmMemoryReplay.measuredCalls,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls, mirroredViabilityCalls: mirrorMeasured,

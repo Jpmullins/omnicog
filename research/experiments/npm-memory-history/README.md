@@ -36,3 +36,17 @@ node build/src/daemon/cli.js bench --manifest "$study_dir/manifest.json" --repor
 ```
 
 The corpus covers published package declarations. The work to measure institutional memory in multi-week research corpora has its own remaining source and scoring requirements.
+
+## Results
+
+The single-agent screen qualified with 0 of 6 correct commitments in cycle one and 3 of 6 in cycle two. The study reached all 7,212 registered call slots. It retained 6,354 measured, usable responses and 858 full reservations without a response or judgment. All 858 unresolved calls occurred during the SmolLM2 period, which returned 1,734 measured responses in 2,592 slots. Qwen returned a measured response for all 4,620 of its slots. The saved receipts cannot identify the cause of the SmolLM2 interruptions. The registered scoring treats unavailable final decisions as deferrals. [Run receipts](memory-run.json.gz) · [Archive and metering checks](evidence.json)
+
+| Memory condition | Mean cumulative regret over 100 cycles | Unavailable final decisions |
+| :--- | ---: | ---: |
+| Verified | 229.25 | 103 |
+| Ordinary retrieval | 228.75 | 102 |
+| Disabled | 248.50 | 90 |
+
+Verified memory changed mean cumulative regret by +0.50 versus ordinary retrieval (paired 95% episode interval −27.76 to 27.75) and by −19.25 versus disabled memory (−47.75 to 7.26). Both intervals span zero. The adaptation comparisons between the first and last same-model windows also span zero. These estimates include the registered penalties for the serving failures.
+
+Verified memory withheld superseded ranges in all 27 cycles where ordinary retrieval carried an earlier opposing declaration. In those cycles, the model still made 7 wrong commitments with verified memory, compared with 6 under retrieval and 5 with memory disabled. The episode-level rare-error subset contained four cases. One verified-memory error gave a one-sided 95% upper bound of 75.1%, above the 2% target. The eight holdout packages and the unmetered model period limit the precision of this comparison.

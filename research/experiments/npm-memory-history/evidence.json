@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "sourceCommit": "add46834222955c5e50a826a52fde53f4431c7ad",
+  "manifestHash": "7f844f7213d12b1995df736485cbba8a9b0be729891192ae731e004f1b839fa0",
+  "planSha256": "db89aa29be52af03a6d5d4f1a1c3275e623b832f0454badbe1e41f176d7ff361",
+  "configHash": "9c041d5afeb494c4341c27f565c6c0778b01ccb1596f295a303dde0bb3b6d81d",
+  "rawSha256": "e1710769c2f1eb646f4f58ef075cfa04b422498a4769a3c17d10a7ec8ae1ad01",
+  "archiveSha256": "3e8416300b0785bef4d29980c839ca607ab59c3f72cf1c4a9d562584960a788f",
+  "reportHash": "868714e2b736a77ab6aead81a522e23b372f4fa902ed9fad045bb498b27fc5f0",
+  "providers": {
+    "qwen": {
+      "version": "0.20.1+7124b12a.dev"
+    },
+    "smollm": {
+      "data": [
+        {
+          "id": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+          "revision": "31b70e2e869a7173562077fd711b654946d38674"
+        }
+      ]
+    }
+  },
+  "metering": {
+    "attempted": 7212,
+    "measured": 6354,
+    "unavailable": 858,
+    "routes": {
+      "qwen3.8-27b": {
+        "attempted": 4620,
+        "measured": 4620,
+        "usable": 4620
+      },
+      "HuggingFaceTB/SmolLM2-1.7B-Instruct": {
+        "attempted": 2592,
+        "measured": 1734,
+        "usable": 1734
+      }
+    }
+  }
+}
