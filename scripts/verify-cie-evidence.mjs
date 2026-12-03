@@ -14,7 +14,7 @@ import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff
 import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
-import { liveReorganizationStudySchema } from '../build/src/bench/live-reorganization-study.js'
+import { liveReorganizationStudySchema, verifyLiveReorganizationStudy } from '../build/src/bench/live-reorganization-study.js'
 import { memoryArms } from '../build/src/bench/memory-environment.js'
 import { verifyMemorySentinel, verifyMemoryTrajectory } from '../build/src/bench/memory-report.js'
 import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule } from '../build/src/bench/memory-runner.js'
@@ -1691,6 +1691,40 @@ for (const [cohort, count, seeds] of [['early', 8, liveReorganizationPlan.earlyS
 const liveReorganizationCycles = 2 * liveReorganizationPlan.holdoutSeeds.length * liveReorganizationPlan.rounds
 assert.equal(liveReorganizationPlan.totalBudget.inferenceCalls,
   4 * liveReorganizationPlan.earlySeeds.length + 3 * liveReorganizationPlan.calibrationSeeds.length + 9 * liveReorganizationCycles)
+const qwenReorganizationProof = await json(liveReorganizationFolder + '/qwen-evidence.json')
+const qwenReorganizationArchive = await bytes(liveReorganizationFolder + '/qwen-run.json.gz')
+const qwenReorganizationRaw = gunzipSync(qwenReorganizationArchive)
+const qwenReorganization = JSON.parse(qwenReorganizationRaw)
+const qwenReorganizationReplay = await verifyLiveReorganizationStudy(liveReorganizationPlan, qwenReorganization)
+assert.equal(qwenReorganizationProof.sourceCommit, '55236976887e8fa398e2b8687f67a6349782db01')
+assert.equal(qwenReorganizationProof.archiveSha256, contentHash(qwenReorganizationArchive))
+assert.equal(qwenReorganizationProof.rawSha256, contentHash(qwenReorganizationRaw))
+assert.equal(qwenReorganizationProof.configHash, qwenReorganizationReplay.configHash)
+assert.equal(qwenReorganizationProof.reportHash, qwenReorganizationReplay.reportHash)
+assert.equal(qwenReorganizationProof.planSha256, contentHash(await bytes(liveReorganizationFolder + '/plan.json')))
+assert.equal(qwenReorganizationProof.manifestSha256, contentHash(await bytes(liveReorganizationFolder + '/manifest.json')))
+assert.equal(qwenReorganizationProof.manifestHash, hashJson(await json(liveReorganizationFolder + '/manifest.json')))
+assert.equal(qwenReorganizationProof.provider.model.id, liveReorganizationPlan.model)
+assert.equal(qwenReorganizationProof.provider.version, mirrorProof.providerVersion)
+const qwenReorganizationCalls = Object.values(qwenReorganization.calls)
+assert.equal(qwenReorganizationCalls.length, 392)
+assert.equal(qwenReorganizationProof.attempted, qwenReorganizationReplay.inferenceCalls)
+assert.equal(qwenReorganizationProof.measured, qwenReorganizationCalls.filter(call => call.response?.usage).length)
+const qwenReorganizationUsable = qwenReorganization.early.flatMap(row => row.variants).flatMap(variant => variant.usable).filter(Boolean).length
+  + qwenReorganization.calibration.reduce((total, row) => total + row.usable, 0)
+assert.equal(qwenReorganizationProof.usable, qwenReorganizationUsable)
+assert.equal(qwenReorganizationProof.incompleteAtOutputLimit,
+  qwenReorganizationCalls.filter(call => !call.response?.complete && call.response?.usage?.outputTokens === liveReorganizationPlan.route.maxOutputTokens).length)
+assert.equal(qwenReorganizationProof.incompleteAtOutputLimit, 14)
+assert.deepEqual(qwenReorganizationReplay.earlySuccess, [0, 0])
+assert.ok(qwenReorganization.early.flatMap(row => row.variants).every(variant => variant.transitions.every(step => step.action === 'hedge')))
+assert.deepEqual(qwenReorganizationReplay.conditionalCases, { clean: 16, flawed: 11 })
+assert.equal(qwenReorganization.calibration.filter(row => row.split && row.preferred === 'a' && row.action !== 'a').length, 9)
+assert.equal(qwenReorganization.calibration.filter(row => row.split && row.preferred === 'b' && row.action === 'a').length, 5)
+assert.equal(qwenReorganizationReplay.calibrationGate, false)
+assert.equal(qwenReorganizationReplay.qualification.result, 'no-qualified-candidate')
+assert.deepEqual(qwenReorganization.holdout, [])
+assert.deepEqual(qwenReorganizationReplay.contrasts, [])
 for (const episode of reorganizationStudy.episodes) {
   const world = { kind: reorganizationPlan.environment, seed: episode.seed,
     shockProbability: reorganizationPlan.shockProbability, feedbackDelay: reorganizationPlan.feedbackDelay }

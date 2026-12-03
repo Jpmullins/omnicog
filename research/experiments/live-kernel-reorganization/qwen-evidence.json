@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "sourceCommit": "55236976887e8fa398e2b8687f67a6349782db01",
+  "planSha256": "8ec0c4328bc2f7c8050a8dffdff423bef8be468cd657f97bef009126b69ad1b1",
+  "manifestSha256": "e606650111ceae33007293206705ef4ed5f73d6db316285f707faba5c44e0fdc",
+  "rawSha256": "d0caa13d21bd75d8682d5b0aeb3ae08c899d22784d02c74e71c07a558a5e2949",
+  "archiveSha256": "ec8ee1cd5f6e3b06f53a92a3a823f50770ef69811dbbb0f01b08d8cffa615be3",
+  "reportHash": "e5763239ddc45c6812bda34995fd6940ff0487a2ff56f06f683536d9c2258842",
+  "configHash": "7b51adcad51e650504283cad91878388f12d042b6b75ef48e84d7e3d250df413",
+  "manifestHash": "470e44430f94a997b8153fc92684b61bae16d7094b867395ecab91d39965b49d",
+  "provider": {
+    "version": "0.20.1+7124b12a.dev",
+    "model": {
+      "id": "qwen3.8-27b",
+      "root": "Qwen/Qwen3.8-27B-FP8",
+      "maxContextTokens": 262144
+    }
+  },
+  "attempted": 392,
+  "measured": 392,
+  "usable": 378,
+  "incompleteAtOutputLimit": 14
+}

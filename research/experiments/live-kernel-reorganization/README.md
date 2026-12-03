@@ -15,6 +15,12 @@ Use the continuing evidence process with feedback delayed by two cycles and a 12
 
 The plan reserves 2,696 possible model calls across all phases. Cohort seeds come from the first four bytes of SHA-256 applied to `omnicog/live-kernel-reorganization/v1/` followed by `early`, `conditional`, or `holdout`, then a slash and the zero-based index. The Qwen3.8-27B endpoint uses the same registered checkpoint as the [mirrored viability study](../mirrored-viability/README.md). Published conclusions will apply to this environment and model route.
 
+## Qwen results
+
+The registered source completed and metered 392 calls across the early screen and calibration. The single agent hedged on all 32 early decisions, meeting both initial-loop ceilings with zero correct commitments. The conditional screen recruited 27 disagreements from 120 calibration cases. There were 16 cases where action `a` was preferred and 11 where action `b` was preferred. The plan required 15 in each class. Fourteen calibration replies reached the 160-token limit with an incomplete response, which also failed the usable-vote requirement. [Archived responses](qwen-run.json.gz) · [Source and report digests](qwen-evidence.json)
+
+Among the recruited cases, 9 of 16 preferred-`a` cases were rejected or deferred and 5 of 11 preferred-`b` cases were approved. Descriptive one-sided 97.5% exact upper bounds were 80.2% and 76.6%, respectively. The compiler produced no qualified charter and the untouched holdout was skipped as registered. The run therefore measures cold-start difficulty and conditional calibration for this route. It supplies no live estimate of adaptive token savings or loss preservation.
+
 ## Run and verify
 
 ```sh
