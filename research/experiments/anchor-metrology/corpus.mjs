@@ -37,7 +37,8 @@ export function makeAnchorPlans(corpus, previousBytes, registration) {
     const route = { id, kind: 'compatible', endpoint, inputMicrosPerMillion: 0, outputMicrosPerMillion: 0,
       maxInputTokens: 4096, maxOutputTokens: 8, timeoutMs: 120000, temperature: 0, ...(thinking && { thinking }) }
     const items = cases.map(({ item, ...anchors }) => condition === 'unanchored' ? item : { ...item, neutralContext: anchors[condition] })
-    const plan = { version: 1, model, route, choiceDecoding: 'literal-logprobs', draws: 1, concurrency: 8, seed, resamples, probes, items,
+    const plan = { version: 1, model, route, choiceDecoding: 'literal-logprobs',
+      ...(registration.choiceScorePolicy && { choiceScorePolicy: registration.choiceScorePolicy }), draws: 1, concurrency: 8, seed, resamples, probes, items,
       budget: { inputTokens: route.maxInputTokens * calls, outputTokens: route.maxOutputTokens * calls, inferenceCalls: calls, toolCalls: 0, costMicros: 0 } }
     return [id + '-' + condition, plan]
   })))
@@ -54,15 +55,16 @@ async function collect(previousBytes) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [operation, path, output, ...extra] = process.argv.slice(2)
-  if (!path || extra.length || !['collect', 'verify', 'prepare'].includes(operation) || (operation === 'prepare') !== Boolean(output)) {
-    throw new Error('Choose collect <corpus.json.gz>, verify <corpus.json.gz>, or prepare <corpus.json.gz> <directory>.')
+  const [operation, path, output, registrationPath, ...extra] = process.argv.slice(2)
+  if (!path || extra.length || !['collect', 'verify', 'prepare'].includes(operation) || (operation === 'prepare') !== Boolean(output)
+    || (registrationPath && operation !== 'prepare')) {
+    throw new Error('Choose collect <corpus.json.gz>, verify <corpus.json.gz>, or prepare <corpus.json.gz> <directory> [registration.json].')
   }
   const sourceBytes = await readFile(previousSource)
   const archive = operation === 'collect' ? null : await readFile(path)
   const corpus = archive ? JSON.parse(gunzipSync(archive)) : await collect(sourceBytes)
   if (operation === 'prepare') {
-    const registration = JSON.parse(await readFile(new URL('registration.json', import.meta.url), 'utf8'))
+    const registration = JSON.parse(await readFile(registrationPath ?? new URL('registration.json', import.meta.url), 'utf8'))
     assert.equal(sha256(archive), registration.corpusSha256)
     const plans = Object.entries(makeAnchorPlans(corpus, sourceBytes, registration)).map(([id, plan]) => {
       const text = JSON.stringify(plan, null, 2) + '\n'

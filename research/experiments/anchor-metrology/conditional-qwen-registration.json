@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "corpusSha256": "0c784d6d9f57a4a3a5c561dc2e40bc8b6d55162b4cce30627ef44ea6f3b9ea70",
+  "previousCorpusSha256": "480876897b202954a4dbccb8fce0abbf71967778d9b65ed85edfa94b4f745847",
+  "seed": 20261211,
+  "resamples": 5000,
+  "probes": [
+    "literal",
+    "paraphrase",
+    "polarity",
+    "option-order",
+    "response-format"
+  ],
+  "criteria": {
+    "icc": 0.8,
+    "auroc": 0.85,
+    "untrainedAuroc": [
+      0.35,
+      0.65
+    ]
+  },
+  "models": [
+    {
+      "id": "qwen",
+      "model": "qwen3.8-27b",
+      "revision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+      "endpoint": "http://127.0.0.1:18005/v1",
+      "thinking": "disabled",
+      "trained": true
+    }
+  ],
+  "choiceScorePolicy": "conditional",
+  "plans": {
+    "qwen-unanchored": {
+      "sha256": "2ea2082f9ba6bfa212a486a5378a1621bc24d18b6548e3e54367517d75ae61d1",
+      "calls": 240
+    },
+    "qwen-masked": {
+      "sha256": "c7c4b02a7795b11d1f278c6fd7e3fc86f9d9ed7e1276ddbae78c1a3d6e7aee36",
+      "calls": 240
+    },
+    "qwen-checked": {
+      "sha256": "62324ecaf32539364649a7b51768d886a982ad571cb8e7992c808c055133434d",
+      "calls": 240
+    }
+  }
+}

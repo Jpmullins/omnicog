@@ -21,3 +21,11 @@ node research/experiments/anchor-metrology/corpus.mjs prepare \
 node build/src/daemon/cli.js org probe --input "$study_dir/qwen-checked.json" --report "$study_dir/qwen-checked-run.json"
 node research/experiments/anchor-metrology/analysis.mjs "$study_dir" "$study_dir/summary.json"
 ```
+
+## Original Qwen readout and conditional-score follow-up
+
+All 720 Qwen calls in the original registration were metered. They returned 239 usable score pairs out of 240 unanchored calls, 236 out of 240 masked calls, and 240 out of 240 checked calls. The original comparison withheld scores for the two incomplete conditions. Five diagnostic calls repeated the missing prompts. All five returned `True` and both literal token scores. Three reproduced a combined probability below the original 0.999 floor. In those three calls the combined mass ranged from 0.99807 to 0.99884. [Original receipts and digests](original-qwen-evidence.json) · [Raw diagnostic responses](qwen-score-gaps-diagnostic.json.gz)
+
+The separate [conditional Qwen registration](conditional-qwen-registration.json) reruns all three conditions on the same cases. Require both distinct admissible tokens and agreement with the selected response. Require the sum of their reported probabilities to lie within 0.01 of one. Keep the raw log scores and subtract the log of their summed mass from both to report the two-choice conditional probabilities. The resulting log odds equal the difference of the raw scores. A missing, duplicated, or materially unnormalized pair remains unusable. The 0.01 tolerance was set after diagnosing the original run, so this follow-up tests readout recovery on the same cases. Evaluate generalization on separate cases.
+
+Generate the conditional plans in a separate directory by passing `conditional-qwen-registration.json` as the last argument to `corpus.mjs prepare`. Use the same registration as the last argument to `analysis.mjs` when scoring those runs.

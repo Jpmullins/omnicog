@@ -177,13 +177,14 @@ export async function generate(provider: Provider, key: string | undefined, prom
 }
 
 type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number;
-  choices?: readonly string[]; choiceLogprobs?: true; jsonSchema?: object; samplingSeed?: number }
+  choices?: readonly string[]; choiceLogprobs?: true; choiceScorePolicy?: 'conditional'; jsonSchema?: object; samplingSeed?: number }
 export const meteredSamplingSeed = z.number().int().min(0).max(2 ** 48 - 1)
 export type MeteredCompletion = {
   text: string
   complete: boolean
   requestId?: string
   choiceLogprobs?: number[]
+  rawChoiceLogprobs?: number[]
   usage?: { inputTokens: number; outputTokens: number; reasoningTokens?: number; cachedTokens?: number }
 }
 const meteredCount = z.number().int().min(0).max(100_000_000_000)
@@ -200,20 +201,23 @@ const tokenScore = z.object({ token: z.string(), logprob: z.number().gt(-9_999).
 const chatLogprobs = z.object({ content: z.array(z.unknown()).min(1).max(32) })
 const choiceTokenScore = tokenScore.extend({ top_logprobs: z.array(tokenScore).max(8) })
 
-function readChoiceLogprobs(logprobs: unknown, text: string, choices: readonly string[]) {
+function readChoiceLogprobs(logprobs: unknown, text: string, choices: readonly string[], policy?: 'conditional') {
   const parsed = chatLogprobs.safeParse(logprobs)
   if (!parsed.success) return undefined
   const firstScore = choiceTokenScore.safeParse(parsed.data.content[0])
   if (!firstScore.success) return undefined
   const first = firstScore.data
   if (first.token !== text || !choices.includes(first.token)) return undefined
+  if (policy && first.top_logprobs.length !== choices.length) return undefined
   const alternatives = new Map(first.top_logprobs.map(entry => [entry.token, entry.logprob]))
   if (alternatives.size !== first.top_logprobs.length || alternatives.get(first.token) !== first.logprob) return undefined
   const scores = choices.map(token => alternatives.get(token))
   if (!scores.every(score => score !== undefined)) return undefined
   const mass = scores.reduce((sum, score) => sum + Math.exp(score), 0)
-  if (Math.abs(mass - 1) > 0.001 || Math.max(...scores) - first.logprob > 0.001) return undefined
-  return scores
+  if (Math.abs(mass - 1) > (policy ? 0.01 : 0.001) || Math.max(...scores) - first.logprob > 0.001) return undefined
+  if (!policy) return { choiceLogprobs: scores }
+  const normalization = Math.log(mass)
+  return { choiceLogprobs: scores.map(score => score - normalization), rawChoiceLogprobs: scores }
 }
 const claudeMetered = z.object({
   id: meteredId.optional(),
@@ -236,6 +240,7 @@ export async function generateMetered(provider: Provider, key: string | undefine
   if ((input.choices || input.jsonSchema) && provider.kind !== 'compatible') throw new Error('Constrained output requires a compatible endpoint.')
   if (input.choices && input.jsonSchema) throw new Error('Choose one constrained response format.')
   if (input.choiceLogprobs && (!input.choices || input.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
+  if (input.choiceScorePolicy && (!input.choiceLogprobs || input.choices?.length !== 2)) throw new Error('Conditional scores require two constrained choices.')
   if (input.samplingSeed !== undefined && (!input.choices || (input.temperature ?? 0) <= 0 || !meteredSamplingSeed.safeParse(input.samplingSeed).success)) {
     throw new Error('Use a valid seed with non-greedy constrained sampling.')
   }
@@ -291,11 +296,11 @@ export async function generateMetered(provider: Provider, key: string | undefine
   const choice = result.choices[0]
   const usage = result.usage
   const text = choice?.message.content ?? ''
-  const scores = input.choiceLogprobs ? readChoiceLogprobs(choice?.logprobs, text.trim(), input.choices!) : undefined
+  const scores = input.choiceLogprobs ? readChoiceLogprobs(choice?.logprobs, text.trim(), input.choices!, input.choiceScorePolicy) : undefined
   return {
     text, complete: choice?.finish_reason === 'stop' && (!input.choices || input.choices.includes(text.trim()))
       && (!input.choiceLogprobs || scores !== undefined), requestId: result.id,
-    ...(scores && { choiceLogprobs: scores }),
+    ...scores,
     usage: usage ? { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
       reasoningTokens: usage.completion_tokens_details?.reasoning_tokens, cachedTokens: usage.prompt_tokens_details?.cached_tokens } : undefined,
   }

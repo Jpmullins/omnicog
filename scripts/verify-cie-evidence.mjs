@@ -219,6 +219,29 @@ for (const [id, plan] of Object.entries(anchorPlans)) {
 }
 assert.equal(anchorRegisteredCalls, 2880)
 
+const conditionalAnchorRegistration = await json('anchor-metrology/conditional-qwen-registration.json')
+assert.equal(conditionalAnchorRegistration.corpusSha256, anchorRegistration.corpusSha256)
+assert.equal(conditionalAnchorRegistration.previousCorpusSha256, anchorRegistration.previousCorpusSha256)
+assert.deepEqual(conditionalAnchorRegistration.models, anchorRegistration.models.filter(model => model.id === 'qwen'))
+const conditionalAnchorPlans = makeAnchorPlans(anchorCorpus, naturalSourceBytes, conditionalAnchorRegistration)
+let conditionalAnchorCalls = 0
+for (const [id, input] of Object.entries(conditionalAnchorPlans)) {
+  const plan = probeExperimentSchema.parse(input)
+  assert.equal(plan.choiceScorePolicy, 'conditional')
+  const { choiceScorePolicy, ...matched } = input
+  assert.deepEqual(matched, anchorPlans[id])
+  const proof = conditionalAnchorRegistration.plans[id]
+  assert.equal(contentHash(JSON.stringify(input, null, 2) + '\n'), proof.sha256)
+  const connect = connectMeteredRoute(plan.route, plan.model, {})
+  for (const condition of probeConditions(plan)) {
+    const request = probeRequest(plan, condition, 0)
+    connect(request.system, request.prompt, { choices: request.choices, choiceLogprobs: request.choiceLogprobs, choiceScorePolicy: request.choiceScorePolicy })
+  }
+  assert.equal(plan.budget.inferenceCalls, proof.calls)
+  conditionalAnchorCalls += proof.calls
+}
+assert.equal(conditionalAnchorCalls, 720)
+
 function verifyDerivedScore(recomputed, archived, key) {
   const actual = recomputed[key]
   const expected = archived[key]
@@ -261,7 +284,8 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     const condition = conditions.get(key)
     assert.ok(condition)
     const request = probeRequest(plan, condition, trial.draw)
-    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs, samplingSeed: request.samplingSeed } : undefined
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs,
+      choiceScorePolicy: request.choiceScorePolicy, samplingSeed: request.samplingSeed } : undefined
     const call = connect(request.system, request.prompt, format)
     assert.equal(trial.requestHash, call.requestHash)
     if (request.choices && trial.assent !== undefined) {
@@ -274,7 +298,14 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
       assert.ok([yes, no].every(score => Number.isFinite(score) && score <= 0 && score > -9_999))
       assert.ok(Math.abs(Math.exp(yes) + Math.exp(no) - 1) <= 0.001)
       assert.ok(Math.max(yes, no) - (trial.assent ? yes : no) <= 0.001)
+      if (plan.choiceScorePolicy) {
+        assert.equal(trial.rawChoiceLogprobs?.length, 2)
+        const mass = trial.rawChoiceLogprobs.reduce((sum, score) => sum + Math.exp(score), 0)
+        assert.ok(Math.abs(mass - 1) <= 0.01)
+        assert.ok(trial.rawChoiceLogprobs.every((score, index) => Math.abs(score - Math.log(mass) - trial.choiceLogprobs[index]) <= 1e-12))
+      }
     } else assert.equal(trial.choiceLogprobs, undefined)
+    if (!plan.choiceScorePolicy || trial.assent === undefined) assert.equal(trial.rawChoiceLogprobs, undefined)
     draws.set(trial.draw, trial)
     observed.set(key, draws)
     for (const unit of usageKeys) usage[unit] += trial.usage[unit]
@@ -288,7 +319,7 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     assert.equal(draws?.size, plan.draws)
     observed.delete(key)
     if (direct) {
-      const scores = draws.get(0).choiceLogprobs
+      const scores = draws.get(0).rawChoiceLogprobs ?? draws.get(0).choiceLogprobs
       return scores && { logOdds: scores[0] - scores[1] }
     }
     return { assents: [...draws.values()].filter(trial => trial.assent === true).length, trials: draws.size }
@@ -328,6 +359,53 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   }
   return probe
 }
+const qwenAnchorProof = await json('anchor-metrology/original-qwen-evidence.json')
+assert.equal(qwenAnchorProof.sourceCommit, '53031a9a347db16bcbe3471deaf96a47be053e5a')
+const qwenAnchorGaps = new Map()
+for (const [id, usable] of [['qwen-unanchored', 239], ['qwen-masked', 236], ['qwen-checked', 240]]) {
+  const filename = id + '-run.json.gz'
+  const report = await verifyProbeStudy('anchor-metrology', anchorPlans[id], filename, { allowUnusable: true })
+  const proof = qwenAnchorProof.runs[id]
+  assert.equal(proof.reportHash, hashJson(report))
+  assert.equal(proof.planSha256, anchorRegistration.plans[id].sha256)
+  assert.equal(proof.archiveSha256, contentHash(await bytes('anchor-metrology/' + filename)))
+  assert.equal(proof.configHash, report.configHash)
+  assert.equal(proof.usable, usable)
+  assert.equal(proof.attempted, 240)
+  assert.equal(report.usable, usable)
+  for (const trial of report.trials) {
+    assert.equal(trial.accounting, 'measured')
+    if (trial.assent === undefined) qwenAnchorGaps.set(trial.requestHash, trial)
+  }
+}
+const anchorDiagnosticArchive = 'anchor-metrology/qwen-score-gaps-diagnostic.json.gz'
+const anchorDiagnostic = await compressed(anchorDiagnosticArchive)
+assert.equal(qwenAnchorProof.diagnosticSha256, contentHash(await bytes(anchorDiagnosticArchive)))
+assert.equal(anchorDiagnostic.length, qwenAnchorGaps.size)
+let reproducedAnchorScoreGaps = 0
+for (const { plan: id, case: item, condition: name, requestHash, body, raw, mass } of anchorDiagnostic) {
+  const original = qwenAnchorGaps.get(requestHash)
+  assert.equal(original?.item, item)
+  assert.equal(original?.condition, name)
+  const plan = probeExperimentSchema.parse(anchorPlans[id])
+  const condition = probeConditions(plan).find(row => row.item === item && row.condition === name)
+  const request = probeRequest(plan, condition, 0)
+  const connect = connectMeteredRoute(plan.route, plan.model, {})
+  assert.equal(connect(request.system, request.prompt, { choices: request.choices, choiceLogprobs: request.choiceLogprobs }).requestHash, requestHash)
+  assert.deepEqual(body.messages, [{ role: 'system', content: request.system }, { role: 'user', content: request.prompt }])
+  assert.deepEqual(body.structured_outputs.choice, request.choices)
+  const completion = raw.choices[0]
+  assert.equal(completion.finish_reason, 'stop')
+  assert.equal(contentHash(completion.message.content), original.responseHash)
+  const choices = completion.logprobs.content[0].top_logprobs
+  assert.deepEqual(choices.map(row => row.token).sort(), [...request.choices].sort())
+  assert.ok(Math.abs(choices.reduce((sum, row) => sum + Math.exp(row.logprob), 0) - mass) <= 1e-12)
+  assert.ok(Math.abs(mass - 1) <= 0.01)
+  if (Math.abs(mass - 1) > 0.001) reproducedAnchorScoreGaps++
+  qwenAnchorGaps.delete(requestHash)
+}
+assert.equal(qwenAnchorGaps.size, 0)
+assert.equal(reproducedAnchorScoreGaps, 3)
 const naturalQwenArchive = 'qwen-run.json.gz'
 const naturalQwen = await verifyProbeStudy('natural-metrology', naturalPlans.qwen, naturalQwenArchive)
 const naturalQwenEvidence = await json('natural-metrology/qwen-evidence.json')
@@ -1479,7 +1557,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable, naturalCompletedCalls,
-  anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls,
+  anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls, conditionalAnchorCalls, reproducedAnchorScoreGaps,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,

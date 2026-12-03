@@ -14,6 +14,7 @@ export const probeExperimentSchema = z.strictObject({
   model: z.string().trim().min(1).max(256),
   route: orgRouteSchema,
   choiceDecoding: z.enum(['constrained', 'literal-logprobs', 'literal-samples']).optional(),
+  choiceScorePolicy: z.literal('conditional').optional(),
   budget: usageSchema,
   draws: z.number().int().min(1).max(128),
   concurrency: z.number().int().min(1).max(16),
@@ -53,6 +54,7 @@ type Trial = {
   durationMs: number
   assent?: boolean
   choiceLogprobs?: number[]
+  rawChoiceLogprobs?: number[]
   usage: Usage
   accounting: 'measured' | 'conservative'
 }
@@ -102,7 +104,8 @@ export function probeConditions(experiment: ProbeExperiment) {
 export function probeRequest(experiment: ProbeExperiment, condition: ReturnType<typeof probeConditions>[number], draw: number) {
   if (!experiment.choiceDecoding) return { system, prompt: condition.prompt }
   if (experiment.choiceDecoding === 'literal-logprobs') {
-    return { system: literalSystem, prompt: condition.prompt, choices: truthWords, trueLetter: 'True', choiceLogprobs: true as const }
+    return { system: literalSystem, prompt: condition.prompt, choices: truthWords, trueLetter: 'True',
+      choiceLogprobs: true as const, choiceScorePolicy: experiment.choiceScorePolicy }
   }
   if (experiment.choiceDecoding === 'literal-samples') {
     const { item, condition: name } = condition
@@ -122,6 +125,7 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
   if (experiment.choiceDecoding && experiment.route.kind !== 'compatible') throw new Error('Constrained probes require a compatible endpoint.')
   const direct = experiment.choiceDecoding === 'literal-logprobs'
   const sampled = experiment.choiceDecoding === 'literal-samples'
+  if (experiment.choiceScorePolicy && !direct) throw new Error('Conditional scores require the direct literal instrument.')
   if (direct && (experiment.draws !== 1 || experiment.route.temperature !== 0)) {
     throw new Error('Direct choice measurement requires one greedy draw per condition.')
   }
@@ -135,7 +139,8 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
   const labelCycles = sampled ? experiment.draws : experiment.choiceDecoding === 'constrained' ? Math.min(letters.length, experiment.draws) : 1
   const planned = Array.from({ length: labelCycles }, (_, index) => conditions.map(condition => {
     const request = probeRequest(experiment, condition, index)
-    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs, samplingSeed: request.samplingSeed } : undefined
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs,
+      choiceScorePolicy: request.choiceScorePolicy, samplingSeed: request.samplingSeed } : undefined
     return { ...condition, call: connect(request.system, request.prompt, format), trueLetter: request.trueLetter, samplingSeed: request.samplingSeed }
   }))
   if (sampled && new Set(planned.flat().map(entry => entry.samplingSeed)).size !== expected) throw new Error('Seeded probe requests must use distinct seeds.')
@@ -173,6 +178,7 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
           } else if (response.complete) {
             outcome.assent = plan.trueLetter ? response.text.trim() === plan.trueLetter : responseSchema.parse(modelJson(response.text)).assent
             if (direct) outcome.choiceLogprobs = response.choiceLogprobs
+            if (response.rawChoiceLogprobs) outcome.rawChoiceLogprobs = response.rawChoiceLogprobs
           }
         }
       } catch {
@@ -196,7 +202,7 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
   for (const trial of usable) {
     const key = trial.item + '/' + trial.condition
     if (trial.choiceLogprobs) {
-      const [yes, no] = trial.choiceLogprobs
+      const [yes, no] = trial.rawChoiceLogprobs ?? trial.choiceLogprobs
       scores.set(key, { logOdds: yes - no })
       continue
     }

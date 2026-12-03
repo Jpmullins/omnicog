@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "sourceCommit": "53031a9a347db16bcbe3471deaf96a47be053e5a",
+  "qwenServer": "0.20.1+7124b12a.dev",
+  "diagnosticSha256": "891bb6f18eff518687f935297b092d3c83e5eff4bfac8eace0d05dcca69b3f90",
+  "runs": {
+    "qwen-unanchored": {
+      "configHash": "3bfcdeac9513762068f0168f07ed8825140e2d6bd27336785f15afd5a29e1de5",
+      "planSha256": "bc6e0a353fbf7e44bd533c16f208723fcf67654a0294a40c02f7c2fd18390b7f",
+      "reportHash": "ab7156c101d4f9838267398b92fa8360a78fa27fb92dc7c2b7985d139859d804",
+      "archiveSha256": "eb269edbe7b7800631c82b50987cf0b053ebf207b04c75d49a268dd636e870f7",
+      "usable": 239,
+      "attempted": 240
+    },
+    "qwen-masked": {
+      "configHash": "236edc0ff209758738ff138b19b8966829a94986e50333898e2536898f33d922",
+      "planSha256": "ef620740e17258c0cb4a8f27d8e723baac92f349592ff311dbcdb6f78db4570f",
+      "reportHash": "613c585e4268b006d3801300e7923f82b873f2c50989a9b622f4de372dd17175",
+      "archiveSha256": "4aefa3791e802af220424ca19d5e5755c325ad6938e2f390490e7e88aa8efb65",
+      "usable": 236,
+      "attempted": 240
+    },
+    "qwen-checked": {
+      "configHash": "9cb5df48cd36e91dd16d4bcd00e96b8267cc73f0a9ce465081ab3915f563c120",
+      "planSha256": "5233258d54133618ed40c596759177c224b9535fb02e21f9175383b7cafa22df",
+      "reportHash": "a7fa150d2a30b8e00960474ee92c3eb53a37c2acd9a2d433656848529ac07c52",
+      "archiveSha256": "14de171f56691e074ffda607c7189cac560c086ada0213976f6d60e2946632b4",
+      "usable": 240,
+      "attempted": 240
+    }
+  }
+}

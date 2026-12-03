@@ -85,6 +85,7 @@ test('Constrained metrology keeps choice meaning matched across probes and count
 
 test('Direct metrology retains both literal token scores and withholds statistics for missing alternatives', async t => {
   let omitOne = false
+  let commonOffset = 0
   t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
     const body = JSON.parse(String(request.body))
     assert.deepEqual(body.structured_outputs, { choice: ['True', 'False'] })
@@ -92,8 +93,8 @@ test('Direct metrology retains both literal token scores and withholds statistic
     assert.equal(body.top_logprobs, 2)
     const { claim } = JSON.parse(body.messages[1].content)
     const p = claim === 'one' ? 0.8 : 0.2
-    const trueScore = { token: 'True', logprob: Math.log(p) }
-    const falseScore = { token: 'False', logprob: Math.log(1 - p) }
+    const trueScore = { token: 'True', logprob: Math.log(p) + commonOffset }
+    const falseScore = { token: 'False', logprob: Math.log(1 - p) + commonOffset }
     const selected = p > 0.5 ? trueScore : falseScore
     const alternatives = omitOne && claim === 'two' ? [selected] : [falseScore, trueScore]
     return Response.json({ id: 'fixture-score', choices: [{ message: { content: selected.token }, finish_reason: 'stop',
@@ -124,6 +125,22 @@ test('Direct metrology retains both literal token scores and withholds statistic
   assert.equal(incomplete.usable, 5)
   assert.equal(incomplete.spend.outputTokens, 20)
   assert.ok(!('report' in incomplete))
+  omitOne = false
+  commonOffset = -0.002
+  assert.equal((await runProbeExperiment(plan, {}, signal)).usable, 0)
+  const conditionalPlan = probeExperimentSchema.parse({ ...plan, choiceScorePolicy: 'conditional' })
+  const conditioned = await runProbeExperiment(conditionalPlan, {}, signal)
+  assert.ok('report' in conditioned && conditioned.report)
+  assert.equal(conditioned.usable, 10)
+  assert.notEqual(conditioned.trials[0].requestHash, report.trials[0].requestHash)
+  assert.deepEqual(conditioned.trials[0].rawChoiceLogprobs, [Math.log(0.8) - 0.002, Math.log(1 - 0.8) - 0.002])
+  assert.ok(Math.abs(conditioned.trials[0].choiceLogprobs!.reduce((mass, score) => mass + Math.exp(score), 0) - 1) < 1e-12)
+  assert.deepEqual(conditioned.dataset, report.dataset)
+  commonOffset = -0.02
+  assert.equal((await runProbeExperiment(conditionalPlan, {}, signal)).usable, 0)
+  omitOne = true
+  commonOffset = -0.002
+  assert.equal((await runProbeExperiment(conditionalPlan, {}, signal)).usable, 5)
 })
 
 test('Seeded literal metrology repeats the same words and preserves independently metered draws', async t => {

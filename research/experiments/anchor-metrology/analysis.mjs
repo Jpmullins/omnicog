@@ -77,10 +77,10 @@ export function summarizeAnchorMetrology(plans, runs, registration) {
   }
   const untrained = registration.models.find(model => !model.trained)
   const [min, max] = registration.criteria.untrainedAuroc
-  const negativeControl = Object.fromEntries(['unanchored', 'masked', 'checked'].map(condition => {
+  const negativeControl = untrained ? Object.fromEntries(['unanchored', 'masked', 'checked'].map(condition => {
     const auroc = conditions[untrained.id + '-' + condition]?.scores?.pooled.auroc.estimate
     return [condition, auroc === undefined ? null : { auroc, inDiagnosticRange: auroc >= min && auroc <= max }]
-  }))
+  })) : undefined
   return { version: 1, conditions, contrasts, negativeControl }
 }
 
@@ -98,9 +98,9 @@ async function reportAt(directory, id) {
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [directory, output, ...extra] = process.argv.slice(2)
-  if (!directory || !output || extra.length) throw new Error('Supply the run directory and a new summary output path.')
-  const registration = JSON.parse(await readFile(new URL('registration.json', import.meta.url)))
+  const [directory, output, registrationPath, ...extra] = process.argv.slice(2)
+  if (!directory || !output || extra.length) throw new Error('Supply the run directory, a new summary output path, and optionally a registration file.')
+  const registration = JSON.parse(await readFile(registrationPath ?? new URL('registration.json', import.meta.url)))
   const archive = await readFile(new URL('corpus.json.gz', import.meta.url))
   assert.equal(contentHash(archive), registration.corpusSha256)
   const previous = await readFile(new URL('../natural-metrology/corpus.json.gz', import.meta.url))

@@ -40,8 +40,8 @@ export const orgRouteSchema = z.strictObject({
   }
 })
 export type OrgRoute = z.infer<typeof orgRouteSchema>
-type OutputFormat = { choices: readonly string[]; choiceLogprobs?: true; samplingSeed?: number; jsonSchema?: never }
-  | { jsonSchema: object; choices?: never; choiceLogprobs?: never; samplingSeed?: never }
+type OutputFormat = { choices: readonly string[]; choiceLogprobs?: true; choiceScorePolicy?: 'conditional'; samplingSeed?: number; jsonSchema?: never }
+  | { jsonSchema: object; choices?: never; choiceLogprobs?: never; choiceScorePolicy?: never; samplingSeed?: never }
 
 function costMicros(route: OrgRoute, inputTokens: number, outputTokens: number) {
   const raw = BigInt(inputTokens) * BigInt(route.inputMicrosPerMillion) + BigInt(outputTokens) * BigInt(route.outputMicrosPerMillion)
@@ -60,7 +60,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
   else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
   let connection: ReturnType<typeof import('../daemon/a2a-client.js').connectA2aWorker> | undefined
   return (system: string, prompt: string, format?: OutputFormat) => {
-    const { choices, choiceLogprobs, jsonSchema, samplingSeed } = format ?? {}
+    const { choices, choiceLogprobs, choiceScorePolicy, jsonSchema, samplingSeed } = format ?? {}
     if (Buffer.byteLength(system, 'utf8') + Buffer.byteLength(prompt, 'utf8') + 256 > route.maxInputTokens) {
       throw new Error('The prompt exceeds the route’s conservative input-token allowance.')
     }
@@ -69,11 +69,12 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
       throw new Error('Use distinct bounded text choices with a compatible model route.')
     }
     if (choiceLogprobs && (!choices || route.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
+    if (choiceScorePolicy && (!choiceLogprobs || choices?.length !== 2)) throw new Error('Conditional scores require two constrained choices.')
     if (samplingSeed !== undefined && (!choices || (route.temperature ?? 0) <= 0 || !meteredSamplingSeed.safeParse(samplingSeed).success)) {
       throw new Error('Use a valid seed with non-greedy constrained sampling.')
     }
     if (jsonSchema && route.kind !== 'compatible') throw new Error('Structured output requires a compatible endpoint.')
-    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices, choiceLogprobs, jsonSchema, samplingSeed }
+    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices, choiceLogprobs, choiceScorePolicy, jsonSchema, samplingSeed }
     return {
       requestHash: hashJson({ kind: route.kind, endpoint, model, thinking: provider?.thinking, request }),
       limit: { ...zeroUsage, inferenceCalls: 1, inputTokens: route.maxInputTokens, outputTokens: route.maxOutputTokens,
@@ -87,6 +88,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
           executor: output.executor,
           reasoningTokens: usage?.reasoningTokens, cachedTokens: usage?.cachedTokens,
           ...(output.choiceLogprobs && { choiceLogprobs: output.choiceLogprobs }),
+          ...(output.rawChoiceLogprobs && { rawChoiceLogprobs: output.rawChoiceLogprobs }),
           usage: usage && {
             ...zeroUsage, inferenceCalls: 1, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens,
             costMicros: costMicros(route, usage.inputTokens, usage.outputTokens),
