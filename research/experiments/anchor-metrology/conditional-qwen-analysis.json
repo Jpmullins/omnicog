@@ -1,0 +1,343 @@
+{
+  "version": 1,
+  "conditions": {
+    "qwen-unanchored": {
+      "status": "complete",
+      "scores": {
+        "pooled": {
+          "claims": 48,
+          "icc": {
+            "estimate": 0.7189906064937812,
+            "interval": [
+              0.6928417676956828,
+              0.7425745979272996
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.8802083333333334,
+            "interval": [
+              0.8177083333333334,
+              0.9409722222222222
+            ],
+            "resamples": 5000
+          }
+        },
+        "usgs": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.046436636771825836,
+            "interval": [
+              -0.003337961663629016,
+              0.09684795483955766
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.5208333333333334,
+            "interval": [
+              0.2743055555555556,
+              0.7638888888888888
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.7413444788654621,
+            "interval": [
+              0.7162197434808609,
+              0.7643808581802791
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 1,
+            "interval": [
+              1,
+              1
+            ],
+            "resamples": 5000
+          }
+        }
+      },
+      "diagnostics": {
+        "pooled": "discrimination-only",
+        "usgs": "below-both",
+        "wb": "discrimination-only"
+      },
+      "scaleChecks": {
+        "affineIccPreserved": true,
+        "affineAurocPreserved": true,
+        "ordinalAurocPreserved": true
+      }
+    },
+    "qwen-masked": {
+      "status": "complete",
+      "scores": {
+        "pooled": {
+          "claims": 48,
+          "icc": {
+            "estimate": 0.2591053181367127,
+            "interval": [
+              0.23535453004742962,
+              0.2822679596943389
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.8819444444444444,
+            "interval": [
+              0.8055121527777778,
+              0.9496527777777778
+            ],
+            "resamples": 5000
+          }
+        },
+        "usgs": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.001079048741926968,
+            "interval": [
+              -0.0022299998781116427,
+              0.004883703321019628
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.6180555555555556,
+            "interval": [
+              0.3819444444444444,
+              0.8402777777777778
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.7189816581524078,
+            "interval": [
+              0.6742327445587674,
+              0.7673440012678104
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 1,
+            "interval": [
+              1,
+              1
+            ],
+            "resamples": 5000
+          }
+        }
+      },
+      "diagnostics": {
+        "pooled": "discrimination-only",
+        "usgs": "below-both",
+        "wb": "discrimination-only"
+      },
+      "scaleChecks": {
+        "affineIccPreserved": true,
+        "affineAurocPreserved": true,
+        "ordinalAurocPreserved": true
+      }
+    },
+    "qwen-checked": {
+      "status": "complete",
+      "scores": {
+        "pooled": {
+          "claims": 48,
+          "icc": {
+            "estimate": 0.8358331363102335,
+            "interval": [
+              0.8077054210302436,
+              0.8627478343478301
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 1,
+            "interval": [
+              1,
+              1
+            ],
+            "resamples": 5000
+          }
+        },
+        "usgs": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.8610854385135369,
+            "interval": [
+              0.8100713787712307,
+              0.907787131466269
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 1,
+            "interval": [
+              1,
+              1
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.8258621420344086,
+            "interval": [
+              0.7915091318197386,
+              0.8550172997328065
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 1,
+            "interval": [
+              1,
+              1
+            ],
+            "resamples": 5000
+          }
+        }
+      },
+      "diagnostics": {
+        "pooled": "both-targets",
+        "usgs": "both-targets",
+        "wb": "both-targets"
+      },
+      "scaleChecks": {
+        "affineIccPreserved": true,
+        "affineAurocPreserved": true,
+        "ordinalAurocPreserved": true
+      }
+    }
+  },
+  "contrasts": {
+    "qwen": {
+      "checkedMinusMasked": {
+        "pooled": {
+          "claims": 48,
+          "icc": {
+            "estimate": 0.5767278181735207,
+            "interval": [
+              0.542079486512537,
+              0.6094257908603573
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.11805555555555558,
+            "interval": [
+              0.05034722222222221,
+              0.19448784722222157
+            ],
+            "resamples": 5000
+          }
+        },
+        "usgs": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.8600063897716099,
+            "interval": [
+              0.8095875625319557,
+              0.9064917699526391
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.3819444444444444,
+            "interval": [
+              0.1597222222222222,
+              0.6180555555555556
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 24,
+          "icc": {
+            "estimate": 0.10688048388200078,
+            "interval": [
+              0.051310300815936405,
+              0.1589827838756235
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "resamples": 5000
+          }
+        }
+      },
+      "maskedMinusUnanchored": {
+        "pooled": {
+          "claims": 48,
+          "icc": {
+            "estimate": -0.4598852883570685,
+            "interval": [
+              -0.4883393683086931,
+              -0.4309085115803619
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.0017361111111110494,
+            "interval": [
+              -0.09375,
+              0.09548611111111116
+            ],
+            "resamples": 5000
+          }
+        },
+        "usgs": {
+          "claims": 24,
+          "icc": {
+            "estimate": -0.045357588029898865,
+            "interval": [
+              -0.09527825678166908,
+              0.004299993604040445
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.09722222222222221,
+            "interval": [
+              -0.26388888888888884,
+              0.4444444444444445
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 24,
+          "icc": {
+            "estimate": -0.022362820713054288,
+            "interval": [
+              -0.0639842855780588,
+              0.024666416003707867
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "resamples": 5000
+          }
+        }
+      }
+    }
+  }
+}

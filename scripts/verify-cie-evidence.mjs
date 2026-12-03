@@ -25,6 +25,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
@@ -406,6 +407,35 @@ for (const { plan: id, case: item, condition: name, requestHash, body, raw, mass
 }
 assert.equal(qwenAnchorGaps.size, 0)
 assert.equal(reproducedAnchorScoreGaps, 3)
+
+const conditionalAnchorProof = await json('anchor-metrology/conditional-qwen-evidence.json')
+const conditionalAnchorAnalysis = 'anchor-metrology/conditional-qwen-analysis.json'
+assert.equal(conditionalAnchorProof.sourceCommit, '5e74481ad23cb2ceca69d9f2b9895bf2f540890a')
+assert.equal(conditionalAnchorProof.qwenServer, qwenAnchorProof.qwenServer)
+assert.equal(conditionalAnchorProof.analysisSha256, contentHash(await bytes(conditionalAnchorAnalysis)))
+assert.deepEqual(Object.keys(conditionalAnchorProof.runs), Object.keys(conditionalAnchorPlans))
+const conditionalAnchorRuns = {}
+for (const [id, plan] of Object.entries(conditionalAnchorPlans)) {
+  const filename = 'conditional-' + id + '-run.json.gz'
+  const report = await verifyProbeStudy('anchor-metrology', plan, filename)
+  const proof = conditionalAnchorProof.runs[id]
+  assert.equal(proof.configHash, report.configHash)
+  assert.equal(proof.planSha256, conditionalAnchorRegistration.plans[id].sha256)
+  assert.equal(proof.reportHash, hashJson(report))
+  assert.equal(proof.archiveSha256, contentHash(await bytes('anchor-metrology/' + filename)))
+  assert.equal(proof.inferenceCalls, report.usable)
+  assert.ok(report.trials.every(trial => trial.accounting === 'measured'))
+  const outsideStrictMass = report.trials.filter(({ rawChoiceLogprobs }) => {
+    const mass = rawChoiceLogprobs.reduce((sum, score) => sum + Math.exp(score), 0)
+    return Math.abs(mass - 1) > 0.001
+  }).length
+  assert.equal(proof.outsideStrictMass, outsideStrictMass)
+  conditionalAnchorRuns[id] = report
+}
+assert.equal(Object.values(conditionalAnchorRuns).reduce((sum, report) => sum + report.usable, 0), conditionalAnchorCalls)
+verifyMetrologySummary(regular(summarizeAnchorMetrology(conditionalAnchorPlans, conditionalAnchorRuns, conditionalAnchorRegistration)),
+  await json(conditionalAnchorAnalysis))
+
 const naturalQwenArchive = 'qwen-run.json.gz'
 const naturalQwen = await verifyProbeStudy('natural-metrology', naturalPlans.qwen, naturalQwenArchive)
 const naturalQwenEvidence = await json('natural-metrology/qwen-evidence.json')
@@ -439,7 +469,7 @@ for (const [id, proof] of Object.entries(naturalRouteProof.runs)) {
   naturalArchived[id] = report
 }
 const naturalCompletedCalls = Object.values(naturalArchived).reduce((sum, report) => sum + report.usable, 0)
-assert.equal(naturalCompletedCalls, 4992)
+assert.equal(naturalCompletedCalls, 8064)
 const naturalAnalysis = summarizeNaturalMetrology(naturalPlans, naturalArchived, naturalRegistration)
 verifyMetrologySummary(regular(naturalAnalysis), await json('natural-metrology/analysis.json'))
 assert.deepEqual(naturalAnalysis.routeGate, { qwen: false, smollm: false, olmo: false })

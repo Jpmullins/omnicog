@@ -253,7 +253,66 @@
       }
     },
     "olmo-samples": {
-      "status": "missing"
+      "status": "complete",
+      "pooled": {
+        "claims": 24,
+        "icc": {
+          "estimate": 0.08981960801996837,
+          "interval": [
+            0.033361774062849354,
+            0.14332672183662812
+          ],
+          "resamples": 5000
+        },
+        "auroc": {
+          "estimate": 0.6458333333333334,
+          "interval": [
+            0.5208333333333334,
+            0.7847222222222222
+          ],
+          "resamples": 5000
+        }
+      },
+      "domains": {
+        "usgs": {
+          "claims": 12,
+          "icc": {
+            "estimate": -0.013102184429525113,
+            "interval": [
+              -0.028754002071851182,
+              0.0018448370234947092
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.3888888888888889,
+            "interval": [
+              0,
+              0.7777777777777778
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 12,
+          "icc": {
+            "estimate": 0.10400962914109028,
+            "interval": [
+              0.008377520069856566,
+              0.1798828483313091
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.9444444444444444,
+            "interval": [
+              0.7777777777777778,
+              1
+            ],
+            "resamples": 5000
+          }
+        }
+      }
     },
     "untrained": {
       "status": "complete",
@@ -328,6 +387,18 @@
         "interval": [
           -0.0004916238078422015,
           0.0067235353150537115
+        ]
+      }
+    },
+    "olmo": {
+      "claims": 24,
+      "meanSquaredError": 0.008504277448320958,
+      "meanBinomialVariance": 0.00818167725821342,
+      "excessSquaredError": {
+        "estimate": 0.00032260019010753966,
+        "interval": [
+          -0.0019512411389824946,
+          0.002684674797899341
         ]
       }
     }

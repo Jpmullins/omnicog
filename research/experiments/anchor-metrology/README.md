@@ -29,3 +29,13 @@ All 720 Qwen calls in the original registration were metered. They returned 239 
 The separate [conditional Qwen registration](conditional-qwen-registration.json) reruns all three conditions on the same cases. Require both distinct admissible tokens and agreement with the selected response. Require the sum of their reported probabilities to lie within 0.01 of one. Keep the raw log scores and subtract the log of their summed mass from both to report the two-choice conditional probabilities. The resulting log odds equal the difference of the raw scores. A missing, duplicated, or materially unnormalized pair remains unusable. The 0.01 tolerance was set after diagnosing the original run, so this follow-up tests readout recovery on the same cases. Evaluate generalization on separate cases.
 
 Generate the conditional plans in a separate directory by passing `conditional-qwen-registration.json` as the last argument to `corpus.mjs prepare`. Use the same registration as the last argument to `analysis.mjs` when scoring those runs.
+
+The conditional rerun recovered all 720 metered pairs. Six had raw probability mass outside the original tolerance, distributed as one unanchored, four masked, and one checked. The first two conditions reached the discrimination target alone. Checked evidence reached both registered point targets in each source domain and pooled. [Rerun receipts and digests](conditional-qwen-evidence.json) · [Recomputed analysis](conditional-qwen-analysis.json)
+
+| Evidence shown | Usable pairs | Pooled ICC | Pooled AUROC |
+| :--- | ---: | ---: | ---: |
+| Unanchored | 240/240 | 0.719 | 0.880 |
+| Masked | 240/240 | 0.259 | 0.882 |
+| Checked | 240/240 | 0.836 | 1.000 |
+
+Adding the checked values to the masked record frame increased pooled ICC by 0.577 (95% case interval 0.542 to 0.609) and AUROC by 0.118 (0.050 to 0.194). Adding just the masked frame to the unanchored claim lowered ICC by 0.460 (−0.488 to −0.431), while the AUROC change was 0.002 (−0.094 to 0.095). The result measures how one model uses supplied evidence on these claims. Generalization of the conditional readout and the anchor effect requires separate cases and routes. [Unanchored receipts](conditional-qwen-unanchored-run.json.gz) · [Masked receipts](conditional-qwen-masked-run.json.gz) · [Checked receipts](conditional-qwen-checked-run.json.gz)

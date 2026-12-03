@@ -27,7 +27,7 @@
     ]
   },
   "qwenServer": "0.20.1+7124b12a.dev",
-  "analysisSha256": "8fc578cf14a6295a03bf1dc9858c31f52abc8fded48a7e2a6c1799aa1ea4d690",
+  "analysisSha256": "a408199a11114abca31ab9df5e75bc9ada782a0caee2a4d57f77eca7ab09f070",
   "runs": {
     "qwen-samples": {
       "configHash": "894d44b27056eee24c343bf6ab26ec13ad894e55e163f4df1888dd8d97c1dd7c",
@@ -56,6 +56,13 @@
       "reportHash": "a1e5031dbcd688de59fc4c785777929c9947aed101cd2b8739bafda3b83dff7f",
       "archiveSha256": "0adfb6bb181363b5d7512d27a47b05d66fb37484fec03e327289b9145e6ee7d1",
       "inferenceCalls": 480
+    },
+    "olmo-samples": {
+      "configHash": "bde81dc425adbe3da1b38e7f1304dcea7a759833a3c0f5c6efebe80ad66eb3cb",
+      "planSha256": "4f0b513270f170e5eace9bc301dbd8ea85ee184fe8c73ce859d766427b8a98b2",
+      "reportHash": "d8ac63b8e88c6f27667bf7c588a6b7f0de33035956a2a4290d80ee5867dc487f",
+      "archiveSha256": "00187271d1db3cd3d56fe3e844a3ad1d070f74b39ab3345c19b6c56011c9e64e",
+      "inferenceCalls": 3072
     }
   }
 }
