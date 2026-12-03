@@ -24,6 +24,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
@@ -47,6 +48,30 @@ const bytes = path => readFile(new URL(path, source))
 const json = async path => JSON.parse((await bytes(path)).toString('utf8'))
 const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toString('utf8'))
 const regular = value => JSON.parse(JSON.stringify(value))
+
+const windCorpus = await compressed('ibtracs-memory-history/corpus.json.gz')
+const windHistories = selectWindHistories(windCorpus)
+assert.equal(windCorpus.source.sha256, '5a99522789ec4c8581477cbe2bfdb4f231b27a0c9209c96c828cedee321b84fd')
+assert.equal(windHistories.tracks, 3021)
+assert.equal(windHistories.observations, 90730)
+assert.equal(windHistories.eligible, 80)
+assert.equal(windHistories.calibration.length, 12)
+assert.equal(windHistories.holdout.length, 24)
+const windEpisodes = [...windHistories.calibration, ...windHistories.holdout]
+assert.equal(new Set(windEpisodes.map(row => row.storm)).size, 36)
+for (const group of [windHistories.calibration, windHistories.holdout]) {
+  for (let index = 0; index < group.length; index += 2) {
+    const [first, second] = group.slice(index, index + 2)
+    assert.equal(first.basin, second.basin)
+    assert.notEqual(first.observations[0].windKnots >= 40, second.observations[0].windKnots >= 40)
+  }
+}
+for (const episode of windEpisodes) {
+  assert.equal(episode.observations.length, 17)
+  const times = episode.observations.map(row => Date.parse(row.observedUtc))
+  assert.ok(times.every((time, index) => index === 0 || time > times[index - 1]))
+  assert.ok(times.at(-1) - times[0] >= 14 * 86_400_000)
+}
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1325,6 +1350,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable,
+  ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
