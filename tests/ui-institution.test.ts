@@ -282,7 +282,7 @@ test('Stage 5 UI view-models and React SSR render all Collective Intelligence Ob
 
   // SuiteWorkbench SSR (verifies no CSS/Node bundler incompatibilities + Hot Backup button)
   const wbHtml = renderToStaticMarkup(createElement(SuiteWorkbench, {}))
-  assert.match(wbHtml, /<h2>Collective Intelligence Suite<\/h2>/)
+  assert.match(wbHtml, /<h2[^>]*>Collective Intelligence Suite<\/h2>/)
   assert.match(wbHtml, /Hot Backup/)
   assert.match(wbHtml, /Running in static browser preview/)
 })
@@ -365,11 +365,11 @@ test('Stage C Retina Vector Topology model replays Quarantine Curtain, Minority-
     assert.ok(singleSnap.docketNode)
     assert.ok(singleSnap.docketNode.y + singleSnap.docketNode.h < singleSnap.sealNode.y, 'Single-agent docketNode must not overlap sealNode')
 
-    // Tampered ledger with certificateCheck=undefined MUST render crimson warning (#fb7185) and NEVER green SIGNATURE + CHAIN OK!
+    // Tampered ledger with certificateCheck=undefined MUST render crimson warning and NEVER green SIGNATURE + CHAIN OK!
     const tamperedStageHtml = renderToStaticMarkup(createElement(InstitutionalTopologyStage, {
       detail: { ...detail, ledgerValid: false },
     }))
-    assert.match(tamperedStageHtml, /fill="#fb7185"[^>]*>CHAIN TAMPERED/)
+    assert.match(tamperedStageHtml, /cie-seal-status-pill crimson[^>]*>CHAIN TAMPERED/)
     assert.doesNotMatch(tamperedStageHtml, /SIGNATURE \+ CHAIN OK/)
 
     const stageHtml = renderToStaticMarkup(createElement(InstitutionalTopologyStage, { detail }))

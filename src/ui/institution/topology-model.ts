@@ -16,15 +16,16 @@ export type FamilyPalette = {
   inkLight: string
   glow: string
   bg: string
+  border: string
   badge: string
 }
 
 export const MODEL_FAMILY_PALETTE: Record<ModelFamily, FamilyPalette> = {
-  anthropic: { label: 'Anthropic', accent: '#f59e0b', inkLight: '#92400e', glow: 'rgba(245, 158, 11, 0.28)', bg: 'rgba(245, 158, 11, 0.14)', badge: 'ANT' },
-  openai: { label: 'OpenAI', accent: '#10b981', inkLight: '#065f46', glow: 'rgba(16, 185, 129, 0.28)', bg: 'rgba(16, 185, 129, 0.14)', badge: 'OAI' },
-  google: { label: 'Google', accent: '#38bdf8', inkLight: '#0369a1', glow: 'rgba(56, 189, 248, 0.28)', bg: 'rgba(56, 189, 248, 0.14)', badge: 'GGL' },
-  'open-weight': { label: 'Open-Weight', accent: '#a78bfa', inkLight: '#5b21b6', glow: 'rgba(167, 139, 250, 0.28)', bg: 'rgba(167, 139, 250, 0.14)', badge: 'OPN' },
-  custom: { label: 'Custom', accent: '#94a3b8', inkLight: '#334155', glow: 'rgba(148, 163, 184, 0.28)', bg: 'rgba(148, 163, 184, 0.14)', badge: 'CUS' },
+  anthropic: { label: 'Anthropic', accent: '#c4623d', inkLight: '#8c3b1e', glow: 'rgba(196, 98, 61, 0.16)', bg: '#fdf2ed', border: '#efc8b7', badge: 'ANT' },
+  openai: { label: 'OpenAI', accent: '#1d7a59', inkLight: '#13543d', glow: 'rgba(29, 122, 89, 0.16)', bg: '#ecf7f2', border: '#b7dfd0', badge: 'OAI' },
+  google: { label: 'Google', accent: '#2f60b5', inkLight: '#1e4285', glow: 'rgba(47, 96, 181, 0.16)', bg: '#eef3fc', border: '#c0d2f3', badge: 'GGL' },
+  'open-weight': { label: 'Open-Weight', accent: '#6d4ca8', inkLight: '#4e3180', glow: 'rgba(109, 76, 168, 0.16)', bg: '#f4f0fb', border: '#d5c6ee', badge: 'OPN' },
+  custom: { label: 'Custom', accent: '#5a6b62', inkLight: '#36443d', glow: 'rgba(90, 107, 98, 0.14)', bg: '#f0f3ef', border: '#d2dad3', badge: 'CUS' },
 }
 
 export type TopologyAgentNode = {

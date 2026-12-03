@@ -1,13 +1,14 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertOctagon,
+  ArrowRight,
   CheckCircle2,
-  FileCode2,
+  FileCheck2,
+  Gavel,
   Lock,
   LockOpen,
   Pause,
   Play,
-  Radio,
   ShieldAlert,
   ShieldCheck,
   SkipBack,
@@ -25,30 +26,38 @@ type Selection =
   | { kind: 'certificate' }
   | null
 
-function statusBadgeMeta(status: TopologyAgentNode['status']): { label: string; color: string; bg: string } {
+function statusBadgeMeta(status: TopologyAgentNode['status']): { label: string; tone: string } {
   switch (status) {
-    case 'running': return { label: 'LIVE', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' }
-    case 'submitted': return { label: 'SUBMITTED', color: '#34d399', bg: 'rgba(52, 211, 153, 0.16)' }
-    case 'refuted': return { label: 'REFUTED', color: '#fb7185', bg: 'rgba(251, 113, 133, 0.18)' }
-    case 'failed': return { label: 'FAULT', color: '#f97316', bg: 'rgba(249, 115, 22, 0.18)' }
-    case 'skipped': return { label: 'SKIPPED', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' }
-    default: return { label: 'STANDBY', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' }
+    case 'running': return { label: 'Live', tone: 'cobalt' }
+    case 'submitted': return { label: 'Submitted', tone: 'emerald' }
+    case 'refuted': return { label: 'Refuted', tone: 'crimson' }
+    case 'failed': return { label: 'Fault', tone: 'amber' }
+    case 'skipped': return { label: 'Skipped', tone: 'slate' }
+    default: return { label: 'Standby', tone: 'slate' }
+  }
+}
+
+function visibilityCaption(visibility: string, quarantineActive: boolean, status: string): string {
+  if (status === 'skipped') return 'Skipped via bounded reorg'
+  if (quarantineActive) return 'Blind quarantine · self_only'
+  switch (visibility) {
+    case 'self_only': return 'Blind · self_only'
+    case 'anonymized_claims_and_receipts': return 'Anonymized claims & receipts'
+    case 'checked_evidence_packets': return 'Zero-prose checked evidence'
+    case 'full_transcript': return 'Full transcript'
+    default: return visibility.replace(/_/g, ' ')
   }
 }
 
 export function InstitutionalTopologyStage({
   detail,
   certificateCheck,
+  certificateLoading = false,
 }: {
   detail: OrgRunDetail
   certificateCheck?: OrgCertificateVerification
+  certificateLoading?: boolean
 }) {
-  const uid = useId().replace(/:/g, '')
-  const gridId = `cie-dot-grid-${uid}`
-  const hatchId = `cie-quarantine-hatch-${uid}`
-  const lifelineGradId = `cie-lifeline-grad-${uid}`
-  const sealGradId = `cie-seal-grad-${uid}`
-
   const [replaySeq, setReplaySeq] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [selection, setSelection] = useState<Selection>(null)
@@ -64,7 +73,7 @@ export function InstitutionalTopologyStage({
     setSelection(null)
   }, [detail.state.runId])
 
-  // Pure playback interval (never calls setPlaying inside setReplaySeq updater; never restarts on live growth!)
+  // Pure playback interval (never calls setPlaying inside setReplaySeq updater)
   useEffect(() => {
     if (!playing) return
     const timer = setInterval(() => {
@@ -104,28 +113,42 @@ export function InstitutionalTopologyStage({
   const sigVerified = certificateCheck ? certificateCheck.signatureValid : null
   const integrityFailed = !chainOk || sigVerified === false
   const fullyVerified = chainOk && sigVerified === true
-  const certAlgLabel = snap.certificate?.signatureAlgorithm === 'hmac-sha256' ? 'HMAC' : 'Ed25519'
+  const certAlgLabel = snap.certificate?.signatureAlgorithm === 'hmac-sha256' ? 'HMAC-SHA256' : 'Ed25519'
+  const quarantineChamber = snap.chambers.find(c => c.quarantineActive)
+  const activeTick = snap.ticks.find(t => t.seq === snap.activeSeq)
+  const progressPct = snap.maxSeq > 0 ? Math.min(100, Math.max(0, (snap.activeSeq / snap.maxSeq) * 100)) : 0
 
   return (
-    <section className="cie-stage-shell" aria-label="Retina Vector Cognitive Observatory">
-      <div className="cie-stage-topbar">
-        <div className="cie-stage-title-group">
-          <span className="cie-stage-kicker">
-            <Radio size={13} /> COGNITIVE OBSERVATORY
-          </span>
-          <strong className="cie-stage-heading">
-            {detail.state.spec.name} · Institutional Execution Graph
-          </strong>
-          <span className="cie-stage-pill">
-            {detail.parentRunId ? `Fork @ #${detail.forkedFromSeq}` : detail.state.runId}
-          </span>
+    <section className="cie-blueprint" aria-label="Retina Vector Cognitive Observatory">
+      {/* Compact Blueprint Top Bar */}
+      <div className="cie-blueprint-bar">
+        <div className="cie-blueprint-status">
+          {quarantineChamber ? (
+            <>
+              <span className="cie-isolation-pill active">
+                <Lock size={12} /> Round-1 Quarantine Active · 0 Peer Leak
+              </span>
+            </>
+          ) : (
+            <span className="cie-isolation-pill settled">
+              <LockOpen size={12} />
+              {snap.projectedStatus === 'queued'
+                ? 'Awaiting Run Start'
+                : snap.projectedStatus === 'awaiting_docket'
+                  ? 'Paused at Executive Docket'
+                  : 'All Phase Barriers Settled'}
+            </span>
+          )}
+          {detail.parentRunId && (
+            <span className="cie-fork-chip">Forked @ #{detail.forkedFromSeq}</span>
+          )}
         </div>
 
-        <div className="cie-stage-legend" aria-label="Model lineage legend">
+        <div className="cie-legend-row" aria-label="Model lineage legend">
           {(['anthropic', 'openai', 'google', 'open-weight'] as const).map(fam => {
             const p = MODEL_FAMILY_PALETTE[fam]
             return (
-              <span key={fam} className="cie-legend-chip">
+              <span key={fam} className="cie-legend-item">
                 <i style={{ background: p.accent }} />
                 {p.label}
               </span>
@@ -134,446 +157,403 @@ export function InstitutionalTopologyStage({
         </div>
       </div>
 
-      <div className="cie-stage-body">
-        <div className="cie-stage-canvas-wrap">
-          <svg
-            className="cie-stage-svg"
-            viewBox={`0 0 ${snap.width} ${snap.height}`}
-            role="group"
-            aria-label={`Institutional topology graph with ${snap.chambers.length} phase chambers and ${snap.receipts.length} evidence receipts`}
-          >
-            <defs>
-              <pattern id={gridId} width="20" height="20" patternUnits="userSpaceOnUse">
-                <circle cx="2" cy="2" r="1" fill="rgba(148, 163, 184, 0.16)" />
-              </pattern>
-              <pattern id={hatchId} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
-                <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(16, 185, 129, 0.22)" strokeWidth="2.5" />
-              </pattern>
-              <linearGradient id={lifelineGradId} x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#fb7185" />
-                <stop offset="100%" stopColor="#f43f5e" />
-              </linearGradient>
-              <linearGradient id={sealGradId} x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="rgba(16, 185, 129, 0.22)" />
-                <stop offset="100%" stopColor="rgba(56, 189, 248, 0.08)" />
-              </linearGradient>
-            </defs>
-
-            {/* Technical dot-matrix backdrop */}
-            <rect x="0" y="0" width={snap.width} height={snap.height} fill="#090f15" />
-            <rect x="0" y="0" width={snap.width} height={snap.height} fill={`url(#${gridId})`} />
-
-            {/* Phase Chamber Swimlanes */}
-            {snap.chambers.map(ch => {
-              const borderStroke = ch.quarantineActive
-                ? '#10b981'
-                : ch.status === 'skipped'
-                  ? 'rgba(148, 163, 184, 0.28)'
-                  : ch.status === 'active'
-                    ? '#38bdf8'
-                    : ch.status === 'settled'
-                      ? 'rgba(52, 211, 153, 0.48)'
-                      : 'rgba(148, 163, 184, 0.18)'
+      {/* Main Blueprint Stage + Optional Slide-In Forensic Inspector */}
+      <div className={'cie-blueprint-workspace' + (selection ? ' has-inspector' : '')}>
+        <div className="cie-blueprint-canvas" role="group" aria-label={`Institutional topology graph with ${snap.chambers.length} phase chambers and ${snap.receipts.length} evidence receipts`}>
+          {/* Architectural Pipeline Row */}
+          <div className="cie-pipeline">
+            {snap.chambers.map((ch, idx) => {
+              const isSkipped = ch.status === 'skipped'
               return (
-                <g key={ch.phaseId} className="cie-svg-chamber">
-                  <rect
-                    x={ch.x}
-                    y={ch.y}
-                    width={ch.w}
-                    height={ch.h}
-                    rx="12"
-                    fill={ch.status === 'skipped' ? 'rgba(15, 23, 42, 0.45)' : 'rgba(15, 23, 34, 0.86)'}
-                    stroke={borderStroke}
-                    strokeWidth={ch.quarantineActive || ch.status === 'active' ? 1.6 : 1}
-                    strokeDasharray={ch.quarantineActive || ch.status === 'skipped' ? '6 4' : undefined}
-                  />
-                  {ch.quarantineActive && (
-                    <rect
-                      x={ch.x + 1}
-                      y={ch.y + 1}
-                      width={ch.w - 2}
-                      height={ch.h - 2}
-                      rx="11"
-                      fill={`url(#${hatchId})`}
-                      opacity="0.65"
-                    />
-                  )}
-                  <text x={ch.x + 14} y={ch.y + 22} fill="#e2e8f0" fontSize="12" fontWeight="700">
-                    {ch.phaseIndex + 1}. {ch.title.slice(0, 26)}
-                  </text>
-                  <text x={ch.x + 14} y={ch.y + 39} fill="#94a3b8" fontSize="10" fontFamily="var(--mono)">
-                    {ch.status === 'skipped'
-                      ? 'SKIPPED (REORG SAVED)'
-                      : ch.quarantineActive
-                        ? 'QUARANTINE · self_only'
-                        : ch.visibility.replace(/_/g, ' ')}
-                  </text>
-
-                  {/* Isolation curtains between Round-1 blind agents */}
-                  {ch.quarantineActive && ch.agents.length > 1 && ch.agents.slice(0, -1).map((ag, idx) => {
-                    const lineY = ag.y + ag.h + 9
-                    return (
-                      <g key={`curtain-${ag.id}-${idx}`}>
+                <div key={ch.phaseId} className="cie-pipeline-segment">
+                  {idx > 0 && (
+                    <div className="cie-phase-connector" aria-hidden="true">
+                      <svg className="cie-stage-svg cie-connector-svg" viewBox="0 0 28 24" width="28" height="24">
                         <line
-                          x1={ch.x + 14}
-                          y1={lineY}
-                          x2={ch.x + ch.w - 14}
-                          y2={lineY}
-                          stroke="#10b981"
-                          strokeWidth="1.2"
-                          strokeDasharray="4 4"
+                          x1="2"
+                          y1="12"
+                          x2="22"
+                          y2="12"
+                          stroke={isSkipped ? '#c98223' : '#b7c4ba'}
+                          strokeWidth="1.6"
+                          strokeDasharray={isSkipped ? '3 3' : undefined}
                         />
-                        <rect x={ch.x + ch.w / 2 - 42} y={lineY - 7} width="84" height="14" rx="7" fill="#06281e" stroke="#10b981" strokeWidth="0.8" />
-                        <text x={ch.x + ch.w / 2} y={lineY + 3} textAnchor="middle" fill="#6ee7b7" fontSize="8.5" fontFamily="var(--mono)" fontWeight="700">
-                          0 PEER LEAK
-                        </text>
-                      </g>
-                    )
-                  })}
-                </g>
-              )
-            })}
+                        <polyline
+                          points="17,7 23,12 17,17"
+                          fill="none"
+                          stroke={isSkipped ? '#c98223' : '#8ea094'}
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                  )}
 
-            {/* Provenance, Barrier, Lifeline & Seal Conduits */}
-            {snap.conduits.map(c => {
-              const stroke = c.kind === 'minority_lifeline'
-                ? `url(#${lifelineGradId})`
-                : c.kind === 'evidence_tamper'
-                  ? '#ef4444'
-                  : c.kind === 'evidence_fail'
-                    ? '#fb7185'
-                    : c.kind === 'evidence_pass'
-                      ? 'rgba(52, 211, 153, 0.6)'
-                      : c.kind === 'certificate_seal'
-                        ? (integrityFailed ? '#fb7185' : '#34d399')
-                        : c.kind === 'barrier_open'
-                          ? '#38bdf8'
-                          : 'rgba(148, 163, 184, 0.25)'
-              const width = c.kind === 'minority_lifeline' ? 2.6 : c.kind === 'evidence_tamper' ? 2.2 : 1.5
-              return (
-                <path
-                  key={c.id}
-                  d={c.d}
-                  fill="none"
-                  stroke={stroke}
-                  strokeWidth={width}
-                  strokeDasharray={c.kind === 'barrier_locked' ? '5 5' : c.animated ? '8 5' : undefined}
-                  className={c.animated ? 'cie-conduit-flow' : undefined}
-                />
-              )
-            })}
-
-            {/* Crisp Vector Agent Instrument Tiles */}
-            {snap.chambers.flatMap(ch => ch.agents).map(agent => {
-              const pal = MODEL_FAMILY_PALETTE[agent.family]
-              const st = statusBadgeMeta(agent.status)
-              const isSelected = selection?.kind === 'agent' && selection.id === agent.id
-              return (
-                <g
-                  key={agent.id}
-                  className="cie-svg-interactive"
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  aria-label={`Inspect agent ${agent.name} (${agent.status})`}
-                  onClick={() => setSelection({ kind: 'agent', id: agent.id })}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setSelection({ kind: 'agent', id: agent.id })
+                  <div
+                    className={
+                      'cie-phase-col' +
+                      (ch.quarantineActive ? ' is-quarantined' : '') +
+                      (isSkipped ? ' is-skipped' : '') +
+                      (ch.status === 'active' ? ' is-active' : '')
                     }
-                  }}
-                >
-                  <rect
-                    x={agent.x}
-                    y={agent.y}
-                    width={agent.w}
-                    height={agent.h}
-                    rx="10"
-                    fill="#111b26"
-                    stroke={isSelected ? '#f8fafc' : agent.status === 'refuted' ? '#fb7185' : pal.accent}
-                    strokeWidth={isSelected ? 2.2 : 1.2}
-                    opacity={agent.status === 'skipped' ? 0.45 : 1}
-                  />
-                  <rect x={agent.x} y={agent.y} width="5" height={agent.h} rx="2" fill={pal.accent} />
+                  >
+                    <div className="cie-phase-head">
+                      <div className="cie-phase-kicker-row">
+                        <span className="cie-phase-num">0{ch.phaseIndex + 1}</span>
+                        <span className={'cie-phase-state-dot ' + ch.status} />
+                      </div>
+                      <h3 className="cie-phase-title">{ch.title}</h3>
+                      <span className="cie-phase-vis">
+                        {visibilityCaption(ch.visibility, ch.quarantineActive, ch.status)}
+                      </span>
+                    </div>
 
-                  <rect x={agent.x + 13} y={agent.y + 11} width="36" height="17" rx="4" fill={pal.bg} stroke={pal.accent} strokeWidth="0.7" />
-                  <text x={agent.x + 31} y={agent.y + 23} textAnchor="middle" fill={pal.accent} fontSize="9" fontWeight="700" fontFamily="var(--mono)">
-                    {pal.badge}
-                  </text>
+                    {isSkipped && (
+                      <div className="cie-reorg-skip-pill">
+                        <Sparkles size={12} /> Reorg skip · unanimous clean
+                      </div>
+                    )}
 
-                  <rect x={agent.x + agent.w - 72} y={agent.y + 11} width="62" height="17" rx="8" fill={st.bg} />
-                  <text x={agent.x + agent.w - 41} y={agent.y + 23} textAnchor="middle" fill={st.color} fontSize="8.5" fontWeight="700" fontFamily="var(--mono)">
-                    {st.label}
-                  </text>
+                    <div className="cie-agent-stack">
+                      {ch.agents.map((ag, agIdx) => {
+                        const pal = MODEL_FAMILY_PALETTE[ag.family]
+                        const meta = statusBadgeMeta(ag.status)
+                        const isSelected = selection?.kind === 'agent' && selection.id === ag.id
+                        return (
+                          <div key={ag.id} className="cie-agent-slot">
+                            <button
+                              type="button"
+                              className={'cie-agent-card' + (isSelected ? ' is-selected' : '') + (ag.status === 'skipped' ? ' is-muted' : '')}
+                              aria-pressed={isSelected}
+                              onClick={() => setSelection(isSelected ? null : { kind: 'agent', id: ag.id })}
+                              style={{ borderLeftColor: pal.accent }}
+                            >
+                              <div className="cie-agent-top">
+                                <span
+                                  className="cie-family-code"
+                                  style={{ background: pal.bg, color: pal.inkLight, borderColor: pal.border }}
+                                >
+                                  {pal.badge}
+                                </span>
+                                <span className={'cie-status-tag ' + meta.tone}>{meta.label}</span>
+                              </div>
 
-                  <text x={agent.x + 14} y={agent.y + 44} fill="#f1f5f9" fontSize="11.5" fontWeight="700">
-                    {agent.name.slice(0, 24)}
-                  </text>
-                  <text x={agent.x + 14} y={agent.y + 59} fill="#94a3b8" fontSize="9.5" fontFamily="var(--mono)">
-                    {agent.kind.toUpperCase()} · {agent.model.slice(0, 18)}
-                  </text>
+                              <div className="cie-agent-identity">
+                                <strong className="cie-agent-name">{ag.name}</strong>
+                                <span className="cie-agent-model">{ag.kind} · {ag.model}</span>
+                              </div>
 
-                  <line x1={agent.x + 12} y1={agent.y + 68} x2={agent.x + agent.w - 10} y2={agent.y + 68} stroke="rgba(148, 163, 184, 0.16)" />
-                  <text x={agent.x + 14} y={agent.y + 82} fill="#cbd5e1" fontSize="9.5" fontFamily="var(--mono)">
-                    {agent.stance ? agent.stance.toUpperCase() : '—'} · ${agent.costUsd.toFixed(4)}
-                  </text>
-                  <text x={agent.x + agent.w - 12} y={agent.y + 82} textAnchor="end" fill="#94a3b8" fontSize="9" fontFamily="var(--mono)">
-                    {agent.receiptIds.length} rcpt · {agent.totalTokens.toLocaleString()}t
-                  </text>
-                </g>
+                              <div className="cie-agent-foot">
+                                <span className={'cie-stance-word ' + (ag.stance ?? 'none')}>
+                                  {ag.stance ? ag.stance.toUpperCase() : '—'}
+                                </span>
+                                <span className="cie-agent-metrics">
+                                  ${ag.costUsd.toFixed(4)} · {ag.receiptIds.length} rcpt · {ag.totalTokens}t
+                                </span>
+                              </div>
+                            </button>
+
+                            {ch.quarantineActive && agIdx < ch.agents.length - 1 && (
+                              <div className="cie-quarantine-divider" aria-label="Round 1 blind quarantine barrier">
+                                <span>Quarantine · 0 peer leak</span>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    <div className="cie-phase-foot">
+                      <span>{ch.agents.length} role{ch.agents.length === 1 ? '' : 's'}</span>
+                      <span>
+                        {ch.agents.filter(a => a.status === 'submitted' || a.status === 'refuted').length}/{ch.agents.length} submitted
+                      </span>
+                    </div>
+                  </div>
+                </div>
               )
             })}
 
-            {/* Executive Adjudication Docket Node */}
-            {snap.docketNode && (
-              <g className="cie-svg-docket">
-                <rect
-                  x={snap.docketNode.x}
-                  y={snap.docketNode.y}
-                  width={snap.docketNode.w}
-                  height={snap.docketNode.h}
-                  rx="10"
-                  fill="rgba(136, 19, 55, 0.34)"
-                  stroke="#fb7185"
+            {/* Final Arrow to Attestation Column */}
+            <div className="cie-phase-connector" aria-hidden="true">
+              <svg className="cie-connector-svg" viewBox="0 0 28 24" width="28" height="24">
+                <line
+                  x1="2"
+                  y1="12"
+                  x2="22"
+                  y2="12"
+                  stroke={snap.certificate ? '#1d7a59' : '#b7c4ba'}
                   strokeWidth="1.6"
+                  strokeDasharray={snap.certificate ? undefined : '3 3'}
                 />
-                <text x={snap.docketNode.x + 12} y={snap.docketNode.y + 21} fill="#fda4af" fontSize="10" fontWeight="700" fontFamily="var(--mono)">
-                  {snap.docketNode.openCount > 0 ? 'EXECUTIVE DOCKET OPEN' : 'MINORITY VETO LOGGED'}
-                </text>
-                <text x={snap.docketNode.x + 12} y={snap.docketNode.y + 39} fill="#ffe4e6" fontSize="10">
-                  {snap.docketNode.summary.slice(0, 26)}…
-                </text>
-                <text x={snap.docketNode.x + 12} y={snap.docketNode.y + 53} fill="#fda4af" fontSize="9" fontFamily="var(--mono)">
-                  {snap.lifelines.length} lifeline(s) · {snap.docketNode.openCount} awaiting
-                </text>
-              </g>
-            )}
+                <polyline
+                  points="17,7 23,12 17,17"
+                  fill="none"
+                  stroke={snap.certificate ? '#1d7a59' : '#8ea094'}
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
 
-            {/* Ed25519 Cryptographic Certificate Seal Node */}
-            <g
-              className="cie-svg-interactive"
-              role="button"
-              tabIndex={0}
-              aria-pressed={selection?.kind === 'certificate'}
-              aria-label="Inspect Organization Certificate Seal"
-              onClick={() => setSelection({ kind: 'certificate' })}
-              onKeyDown={e => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  setSelection({ kind: 'certificate' })
-                }
-              }}
-            >
-              <rect
-                x={snap.sealNode.x}
-                y={snap.sealNode.y}
-                width={snap.sealNode.w}
-                height={snap.sealNode.h}
-                rx="12"
-                fill={snap.certificate && !integrityFailed ? `url(#${sealGradId})` : 'rgba(15, 23, 34, 0.78)'}
-                stroke={
-                  integrityFailed
-                    ? '#fb7185'
-                    : !snap.certificate
-                      ? 'rgba(148, 163, 184, 0.25)'
-                      : snap.certificate.verdict === 'rejected'
-                        ? '#fb7185'
-                        : '#10b981'
-                }
-                strokeWidth={selection?.kind === 'certificate' ? 2.2 : 1.5}
-              />
-              <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 24} fill="#94a3b8" fontSize="9.5" fontWeight="700" fontFamily="var(--mono)">
-                {snap.certificate ? `${certAlgLabel.toUpperCase()} SEAL` : 'CERT SEAL'}
-              </text>
-              <text
-                x={snap.sealNode.x + 14}
-                y={snap.sealNode.y + 49}
-                fill={
-                  integrityFailed
-                    ? '#fda4af'
-                    : snap.certificate
-                      ? (snap.certificate.verdict === 'verified' ? '#6ee7b7' : '#fda4af')
-                      : '#cbd5e1'
-                }
-                fontSize="15"
-                fontWeight="800"
-                fontFamily="var(--mono)"
-              >
-                {snap.projectedStatus.replace(/_/g, ' ').toUpperCase()}
-              </text>
-              <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 72} fill="#cbd5e1" fontSize="10" fontFamily="var(--mono)">
-                {snap.certificate
-                  ? `n_eff = ${snap.certificate.effectiveIndependentVotes.toFixed(2)}`
-                  : `seq #${snap.activeSeq} / #${snap.maxSeq}`}
-              </text>
-              <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 92} fill="#94a3b8" fontSize="9" fontFamily="var(--mono)">
-                {snap.certificate
-                  ? `key ${snap.certificate.signingKeyId.slice(0, 18)}`
-                  : 'Awaiting settlement'}
-              </text>
-              <text
-                x={snap.sealNode.x + 14}
-                y={snap.sealNode.y + 112}
-                fill={integrityFailed ? '#fb7185' : fullyVerified ? '#34d399' : '#94a3b8'}
-                fontSize="9"
-                fontWeight="700"
-                fontFamily="var(--mono)"
-              >
-                {snap.certificate
-                  ? (integrityFailed ? 'INTEGRITY WARNING' : fullyVerified ? 'SIGNATURE + CHAIN OK' : 'SIGNED (UNVERIFIED)')
-                  : (chainOk ? 'CHAIN VALID' : 'CHAIN TAMPERED')}
-              </text>
-            </g>
+            {/* Outcome Column: Executive Docket (if any) + Cryptographic Seal */}
+            <div className="cie-outcome-col">
+              {snap.docketNode && (
+                <div className={'cie-docket-tile' + (snap.docketNode.openCount > 0 ? ' is-open' : ' is-resolved')}>
+                  <div className="cie-docket-top">
+                    <Gavel size={13} />
+                    <span>
+                      {snap.docketNode.openCount > 0 ? 'EXECUTIVE DOCKET OPEN' : 'DOCKET RESOLVED'}
+                    </span>
+                  </div>
+                  <strong className="cie-docket-value">
+                    {snap.docketNode.openCount > 0
+                      ? `${snap.docketNode.openCount} Pending Ruling`
+                      : snap.docketNode.summary || 'Resolved'}
+                  </strong>
+                  <span className="cie-docket-sub">
+                    {snap.docketNode.openCount > 0
+                      ? 'Human adjudication required to resume'
+                      : 'Precedent recorded on ledger'}
+                  </span>
+                </div>
+              )}
 
-            {/* Bottom Evidence Receipt Vault Rail */}
-            {snap.receipts.length > 0 && (
-              <text x="28" y={snap.receipts[0].y - 12} fill="#94a3b8" fontSize="10" fontWeight="700" fontFamily="var(--mono)">
-                VERIFIABLE EVIDENCE RECEIPT RAIL ({snap.receipts.length})
-              </text>
+              <button
+                type="button"
+                className={
+                  'cie-seal-tile' +
+                  (selection?.kind === 'certificate' ? ' is-selected' : '') +
+                  (integrityFailed ? ' is-tampered' : fullyVerified ? ' is-verified' : ' is-pending')
+                }
+                aria-pressed={selection?.kind === 'certificate'}
+                onClick={() => setSelection(selection?.kind === 'certificate' ? null : { kind: 'certificate' })}
+              >
+                <div className="cie-seal-top">
+                  {integrityFailed ? <ShieldAlert size={14} /> : <ShieldCheck size={14} />}
+                  <span>{certAlgLabel.toUpperCase()} SEAL</span>
+                </div>
+
+                <strong className="cie-seal-verdict">
+                  {snap.certificate
+                    ? snap.certificate.verdict.toUpperCase()
+                    : snap.projectedStatus.replace(/_/g, ' ').toUpperCase()}
+                </strong>
+
+                <div className="cie-seal-meta">
+                  {snap.certificate && (
+                    <span>n_eff = {snap.certificate.effectiveIndependentVotes.toFixed(2)}</span>
+                  )}
+                  <span className="cie-mono-tight">
+                    {snap.certificate
+                      ? snap.certificate.signingKeyId.slice(0, 22)
+                      : 'Awaiting settlement'}
+                  </span>
+                </div>
+
+                <div className={'cie-seal-status-pill' + (integrityFailed ? ' crimson' : fullyVerified ? ' emerald' : ' slate')}>
+                  {!chainOk
+                    ? 'CHAIN TAMPERED'
+                    : sigVerified === false
+                      ? 'INVALID SIGNATURE'
+                      : fullyVerified
+                        ? 'SIGNATURE + CHAIN OK'
+                        : certificateLoading
+                          ? 'VERIFYING…'
+                          : snap.certificate
+                            ? 'SIGNED'
+                            : 'PENDING SEAL'}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {/* Minority-Truth Lifeline Strip (only when dissent bypass fired) */}
+          {snap.lifelines.length > 0 && (
+            <div className="cie-lifeline-rail">
+              <AlertOctagon size={14} />
+              <div className="cie-lifeline-rail-body">
+                <strong>Minority-Truth Lifeline</strong>
+                <span>{snap.lifelines[0].summary}</span>
+              </div>
+              <ArrowRight size={13} className="cie-lifeline-arrow" />
+              <span className="cie-status-tag crimson">
+                {snap.lifelines[0].status.replace(/_/g, ' ')}
+              </span>
+            </div>
+          )}
+
+          {/* Verifiable Evidence Receipt Rail */}
+          <div className="cie-receipt-dock">
+            <div className="cie-receipt-dock-head">
+              <span className="cie-receipt-dock-title">
+                <FileCheck2 size={13} /> VERIFIABLE EVIDENCE RECEIPT RAIL ({snap.receipts.length})
+              </span>
+              <span className="cie-receipt-dock-hint">Click any node or receipt to open forensic details</span>
+            </div>
+
+            {snap.receipts.length === 0 ? (
+              <div className="cie-receipt-empty">
+                No sandboxed evidence receipts recorded at event #{snap.activeSeq}.
+              </div>
+            ) : (
+              <div className="cie-receipt-grid">
+                {snap.receipts.map(rn => {
+                  const isSelected = selection?.kind === 'receipt' && selection.id === rn.receipt.id
+                  const isTamper = Boolean(rn.receipt.oracleIntegrityFlag)
+                  const tone = isTamper || !rn.receipt.passed ? 'crimson' : 'emerald'
+                  return (
+                    <button
+                      key={rn.receipt.id}
+                      type="button"
+                      className={'cie-receipt-tile ' + tone + (isSelected ? ' is-selected' : '')}
+                      aria-pressed={isSelected}
+                      onClick={() => setSelection(isSelected ? null : { kind: 'receipt', id: rn.receipt.id })}
+                    >
+                      <div className="cie-receipt-top">
+                        <span className="cie-receipt-id" title={rn.receipt.id}>{rn.receipt.id}</span>
+                        <span className={'cie-status-tag ' + tone}>
+                          {isTamper ? 'TAMPER' : rn.receipt.passed ? 'PASS' : 'FAIL'}
+                        </span>
+                      </div>
+                      <div className="cie-receipt-sub">
+                        <span>{rn.receipt.kind}</span>
+                        <span>exit {rn.receipt.exitCode ?? '—'}</span>
+                        <span>sha {rn.receipt.rawOutputHash.slice(0, 10)}</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
             )}
-            {snap.receipts.map(rn => {
-              const r = rn.receipt
-              const isSelected = selection?.kind === 'receipt' && selection.id === r.id
-              const accent = r.oracleIntegrityFlag ? '#ef4444' : r.passed ? '#10b981' : '#fb7185'
-              return (
-                <g
-                  key={r.id}
-                  className="cie-svg-interactive"
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={isSelected}
-                  aria-label={`Inspect evidence receipt ${r.id}`}
-                  onClick={() => setSelection({ kind: 'receipt', id: r.id })}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault()
-                      setSelection({ kind: 'receipt', id: r.id })
-                    }
-                  }}
-                >
-                  <rect
-                    x={rn.x}
-                    y={rn.y}
-                    width={rn.w}
-                    height={rn.h}
-                    rx="8"
-                    fill="#111b26"
-                    stroke={isSelected ? '#f8fafc' : accent}
-                    strokeWidth={isSelected ? 2 : 1.2}
-                  />
-                  <rect x={rn.x} y={rn.y} width="4" height={rn.h} rx="2" fill={accent} />
-                  <text x={rn.x + 12} y={rn.y + 19} fill="#f1f5f9" fontSize="10.5" fontWeight="700" fontFamily="var(--mono)">
-                    {r.id.slice(0, 16)} · {r.kind}
-                  </text>
-                  <text x={rn.x + rn.w - 10} y={rn.y + 19} textAnchor="end" fill={accent} fontSize="9" fontWeight="700" fontFamily="var(--mono)">
-                    {r.oracleIntegrityFlag ? 'TAMPER' : r.passed ? 'PASS' : 'FAIL'}
-                  </text>
-                  <text x={rn.x + 12} y={rn.y + 36} fill="#94a3b8" fontSize="9" fontFamily="var(--mono)">
-                    pin={r.versionPin.slice(0, 14)} · exit={r.exitCode ?? 'n/a'}
-                  </text>
-                  <text x={rn.x + 12} y={rn.y + 50} fill="#94a3b8" fontSize="8.5" fontFamily="var(--mono)">
-                    sha={r.rawOutputHash.slice(0, 16)}…
-                  </text>
-                </g>
-              )
-            })}
-          </svg>
+          </div>
         </div>
 
-        {/* Inline Forensic Inspector Drawer */}
-        {(selectedAgent || selectedReceipt || selection?.kind === 'certificate') && (
-          <aside className="cie-inspector-drawer" aria-label="Forensic node inspector">
+        {/* Clean Light-Surface Forensic Inspector Drawer */}
+        {selection && (
+          <aside className="cie-inspector-panel" aria-label="Forensic Inspector">
             <div className="cie-inspector-head">
               <strong>
-                {selectedAgent
-                  ? `Agent · ${selectedAgent.name}`
-                  : selectedReceipt
-                    ? `Receipt · ${selectedReceipt.receipt.id}`
-                    : `${certAlgLabel} Certificate Seal`}
+                {selection.kind === 'agent' && 'Agent Forensic View'}
+                {selection.kind === 'receipt' && 'Evidence Receipt'}
+                {selection.kind === 'certificate' && 'Cryptographic Attestation'}
               </strong>
-              <button type="button" className="cie-icon-close" aria-label="Close inspector" onClick={() => setSelection(null)}>
+              <button
+                type="button"
+                className="cie-icon-close"
+                aria-label="Close inspector"
+                onClick={() => setSelection(null)}
+              >
                 <X size={14} />
               </button>
             </div>
 
-            {selectedAgent && (
-              <div className="cie-inspector-content">
-                <div className="cie-actions">
-                  <span className="cie-badge slate">{selectedAgent.family}</span>
-                  <span className="cie-badge emerald">{selectedAgent.kind}</span>
-                  <span className="cie-badge slate">{selectedAgent.status.toUpperCase()}</span>
+            {selection.kind === 'agent' && selectedAgent && (
+              <div className="cie-inspector-body">
+                <div className="cie-inspector-title-row">
+                  <strong>{selectedAgent.name}</strong>
+                  <span className={'cie-status-tag ' + statusBadgeMeta(selectedAgent.status).tone}>
+                    {statusBadgeMeta(selectedAgent.status).label}
+                  </span>
                 </div>
                 <small className="cie-mono muted">
-                  model={selectedAgent.model} · cost=${selectedAgent.costUsd.toFixed(5)} · {selectedAgent.totalTokens.toLocaleString()} tok · {selectedAgent.latencyMs}ms
+                  {selectedAgent.family} · {selectedAgent.model} · ${selectedAgent.costUsd.toFixed(4)} · {selectedAgent.totalTokens} tok
                 </small>
+
+                {selectedAgent.error && (
+                  <div className="cie-inspector-card crimson">
+                    <span className="cie-inspector-label"><AlertOctagon size={12} /> Runtime Fault</span>
+                    <p>{selectedAgent.error}</p>
+                  </div>
+                )}
+
                 {selectedAgent.claim ? (
                   <>
-                    <div className="cie-inspector-block">
-                      <span className="cie-metric-label">Raw Internal Premise ({selectedAgent.claim.stance})</span>
+                    <div className="cie-inspector-card">
+                      <span className="cie-inspector-label">Raw Internal Claim ({selectedAgent.claim.stance.toUpperCase()})</span>
                       <p>{selectedAgent.claim.neutralPremise}</p>
+                      <small className="cie-mono muted">
+                        id {selectedAgent.claim.claimId} · rawHash {selectedAgent.claim.rawTextHash.slice(0, 12)}
+                      </small>
                     </div>
-                    <div className="cie-inspector-block">
-                      <span className="cie-metric-label">
-                        {selectedAgent.disclosed ? <><LockOpen size={11} /> Scrubbed Peer View ({selectedAgent.disclosed.anonymizedSlotId})</> : <><Lock size={11} /> Hidden Behind Barrier</>}
-                      </span>
-                      <p>{selectedAgent.disclosed?.neutralPremise ?? 'Not disclosed to peers at this replay cursor.'}</p>
+                    <div className="cie-inspector-card">
+                      <span className="cie-inspector-label">Scrubbed Peer View (What Peers Saw)</span>
+                      <p>
+                        {selectedAgent.disclosed
+                          ? selectedAgent.disclosed.neutralPremise
+                          : 'Quarantined — withheld from peers in this phase.'}
+                      </p>
+                      {selectedAgent.disclosed && (
+                        <small className="cie-mono muted">
+                          slot {selectedAgent.disclosed.anonymizedSlotId} · {selectedAgent.disclosed.evidenceReceiptIds.length} receipt(s)
+                        </small>
+                      )}
                     </div>
                   </>
                 ) : (
-                  <p className="muted">{selectedAgent.error ? `Fault: ${selectedAgent.error}` : 'No claim submitted at this ledger sequence.'}</p>
+                  <p className="cie-inspector-empty">No claim submitted at sequence #{snap.activeSeq}.</p>
                 )}
               </div>
             )}
 
-            {selectedReceipt && (
-              <div className="cie-inspector-content">
-                <div className="cie-actions">
-                  <span className={'cie-badge ' + (selectedReceipt.receipt.oracleIntegrityFlag ? 'crimson' : selectedReceipt.receipt.passed ? 'emerald' : 'amber')}>
-                    {selectedReceipt.receipt.oracleIntegrityFlag ? 'ORACLE TAMPER' : selectedReceipt.receipt.passed ? 'PASS' : 'FAIL (COUNTEREXAMPLE)'}
+            {selection.kind === 'receipt' && selectedReceipt && (
+              <div className="cie-inspector-body">
+                <div className="cie-inspector-title-row">
+                  <strong className="cie-mono">{selectedReceipt.receipt.id}</strong>
+                  <span className={'cie-status-tag ' + (selectedReceipt.receipt.passed ? 'emerald' : 'crimson')}>
+                    {selectedReceipt.receipt.passed ? 'PASS' : 'FAIL'}
                   </span>
-                  <span className="cie-badge slate">sandbox={String(selectedReceipt.receipt.executedInSandbox)}</span>
                 </div>
-                <div className="cie-inspector-block">
-                  <span className="cie-metric-label"><FileCode2 size={11} /> Command / URI</span>
-                  <small className="cie-mono">{selectedReceipt.receipt.commandOrUri}</small>
+                <div className="cie-inspector-card">
+                  <span className="cie-inspector-label">Command / Source</span>
+                  <p className="cie-mono">{selectedReceipt.receipt.commandOrUri}</p>
+                  <small className="cie-mono muted">
+                    kind={selectedReceipt.receipt.kind} · exit={selectedReceipt.receipt.exitCode ?? 'n/a'} · sandbox={String(selectedReceipt.receipt.executedInSandbox)}
+                  </small>
                 </div>
-                <small className="cie-mono muted">
-                  artifact={selectedReceipt.receipt.artifactRef} · pin={selectedReceipt.receipt.versionPin} · exit={selectedReceipt.receipt.exitCode ?? 'n/a'}
-                </small>
-                <small className="cie-mono muted">rawOutputHash={selectedReceipt.receipt.rawOutputHash}</small>
-                {selectedReceipt.receipt.oracleIntegrityFlag && (
-                  <div className="cie-badge crimson"><ShieldAlert size={12} /> {selectedReceipt.receipt.oracleIntegrityFlag}</div>
-                )}
+                <div className="cie-inspector-card">
+                  <span className="cie-inspector-label">Artifact Pin & Output Hash</span>
+                  <small className="cie-mono">artifact: {selectedReceipt.receipt.artifactRef}</small>
+                  <small className="cie-mono">pin: {selectedReceipt.receipt.versionPin}</small>
+                  <small className="cie-mono">sha256: {selectedReceipt.receipt.rawOutputHash}</small>
+                </div>
               </div>
             )}
 
-            {selection?.kind === 'certificate' && (
-              <div className="cie-inspector-content">
+            {selection.kind === 'certificate' && (
+              <div className="cie-inspector-body">
                 {snap.certificate ? (
                   <>
-                    <div className="cie-actions">
-                      <span className={'cie-badge ' + (snap.certificate.verdict === 'verified' ? 'emerald' : 'crimson')}>
-                        {snap.certificate.verdict.toUpperCase()}
-                      </span>
-                      <span className={'cie-badge ' + (integrityFailed ? 'crimson' : fullyVerified ? 'emerald' : 'slate')}>
-                        {integrityFailed
-                          ? <><AlertOctagon size={12} /> Integrity Warning</>
-                          : fullyVerified
-                            ? <><CheckCircle2 size={12} /> {certAlgLabel} + Chain Verified</>
-                            : `${certAlgLabel} Signed (Unverified)`}
+                    <div className="cie-inspector-title-row">
+                      <strong>{snap.certificate.verdict.toUpperCase()}</strong>
+                      <span className={'cie-status-tag ' + (integrityFailed ? 'crimson' : fullyVerified ? 'emerald' : 'slate')}>
+                        {!chainOk
+                          ? 'Chain Tampered'
+                          : sigVerified === false
+                            ? 'Invalid Signature'
+                            : fullyVerified
+                              ? `${certAlgLabel} Verified`
+                              : 'Signed'}
                       </span>
                     </div>
-                    <p>{snap.certificate.summary}</p>
-                    <small className="cie-mono muted">
-                      alg={snap.certificate.signatureAlgorithm ?? 'ed25519'} · key={snap.certificate.signingKeyId}
-                    </small>
-                    <small className="cie-mono muted">
-                      sig={snap.certificate.signature.slice(0, 36)}…
-                    </small>
+                    <div className="cie-inspector-card">
+                      <span className="cie-inspector-label">Cryptographic Metadata</span>
+                      <small className="cie-mono">algorithm: {snap.certificate.signatureAlgorithm ?? 'hmac-sha256'}</small>
+                      <small className="cie-mono">keyId: {snap.certificate.signingKeyId}</small>
+                      <small className="cie-mono">sig: {snap.certificate.signature.slice(0, 32)}…</small>
+                      <small className="cie-mono">ledger: {detail.ledgerValid ? `valid (${detail.entries.length} entries)` : 'TAMPERED'}</small>
+                    </div>
+                    <div className="cie-inspector-card">
+                      <span className="cie-inspector-label">Verdict Summary</span>
+                      <p>{snap.certificate.summary}</p>
+                    </div>
                   </>
                 ) : (
-                  <p className="muted">Certificate has not been issued at sequence #{snap.activeSeq}.</p>
+                  <p className="cie-inspector-empty">
+                    <CheckCircle2 size={13} /> Certificate has not been sealed at sequence #{snap.activeSeq}.
+                  </p>
                 )}
               </div>
             )}
@@ -581,14 +561,14 @@ export function InstitutionalTopologyStage({
         )}
       </div>
 
-      {/* Built-in Vector Sequence Time-Travel Scrubber */}
+      {/* Sleek Time-Travel Scrubber Footer (No raw scrollbar pill wall!) */}
       {snap.maxSeq > 0 && (
-        <div className="cie-scrubber-bar" aria-label="Ledger sequence time-travel scrubber">
+        <div className="cie-scrubber-bar">
           <div className="cie-scrubber-controls">
             <button
               type="button"
               className="cie-scrubber-btn"
-              aria-label="Step back one event"
+              aria-label="Step back"
               disabled={snap.activeSeq <= 1}
               onClick={() => {
                 setPlaying(false)
@@ -603,8 +583,9 @@ export function InstitutionalTopologyStage({
               aria-label={playing ? 'Pause replay' : 'Play replay'}
               disabled={snap.maxSeq <= 1}
               onClick={() => {
-                if (snap.maxSeq <= 1) return
-                if (!playing && !snap.isReplaying) setReplaySeq(1)
+                if (!playing && (replaySeq === null || replaySeq >= snap.maxSeq)) {
+                  setReplaySeq(1)
+                }
                 setPlaying(p => !p)
               }}
             >
@@ -613,8 +594,8 @@ export function InstitutionalTopologyStage({
             <button
               type="button"
               className="cie-scrubber-btn"
-              aria-label="Step forward one event"
-              disabled={!snap.isReplaying}
+              aria-label="Step forward"
+              disabled={replaySeq === null || snap.activeSeq >= snap.maxSeq}
               onClick={() => {
                 setPlaying(false)
                 const next = snap.activeSeq + 1
@@ -623,7 +604,47 @@ export function InstitutionalTopologyStage({
             >
               <SkipForward size={13} />
             </button>
-            {snap.isReplaying && (
+          </div>
+
+          <div className="cie-track-wrap">
+            <div className="cie-track-rail" aria-hidden="true">
+              <div className="cie-track-fill" style={{ width: `${progressPct}%` }} />
+              {snap.ticks.map(t => {
+                const leftPct = snap.maxSeq > 1 ? ((t.seq - 1) / (snap.maxSeq - 1)) * 100 : 100
+                return (
+                  <span
+                    key={t.seq}
+                    className={'cie-track-notch tone-' + t.tone + (t.seq === snap.activeSeq ? ' is-current' : '')}
+                    style={{ left: `${leftPct}%` }}
+                  />
+                )
+              })}
+            </div>
+            <input
+              type="range"
+              className="cie-scrubber-range"
+              aria-label="Replay ledger sequence"
+              min={1}
+              max={snap.maxSeq}
+              value={snap.activeSeq}
+              onChange={e => {
+                setPlaying(false)
+                const val = Number(e.target.value)
+                setReplaySeq(val >= snap.maxSeq ? null : val)
+              }}
+            />
+          </div>
+
+          <div className="cie-scrubber-readout">
+            <span className="cie-mono-tight">
+              #{snap.activeSeq} / {snap.maxSeq}
+            </span>
+            {activeTick && (
+              <span className="cie-scrubber-event-label" title={activeTick.shortLabel}>
+                {activeTick.shortLabel}
+              </span>
+            )}
+            {snap.isReplaying ? (
               <button
                 type="button"
                 className="cie-scrubber-live-btn"
@@ -632,62 +653,22 @@ export function InstitutionalTopologyStage({
                   setReplaySeq(null)
                 }}
               >
-                <Sparkles size={12} /> Live Head
+                Live
               </button>
+            ) : (
+              <span className="cie-live-dot-label"><i /> Live</span>
             )}
           </div>
-
-          <input
-            type="range"
-            className="cie-scrubber-range"
-            aria-label="Replay ledger sequence"
-            min={1}
-            max={snap.maxSeq}
-            value={Math.max(1, snap.activeSeq)}
-            onChange={e => {
-              setPlaying(false)
-              const val = Number(e.target.value)
-              setReplaySeq(val >= snap.maxSeq ? null : val)
-            }}
-          />
-
-          <div className="cie-scrubber-meta">
-            <span className="cie-mono">
-              #{snap.activeSeq} / #{snap.maxSeq}
-            </span>
-            <span className="cie-scrubber-caption">
-              {snap.ticks.find(t => t.seq === snap.activeSeq)?.shortLabel ?? 'Head'}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Event tick markers */}
-      {snap.ticks.length > 0 && (
-        <div className="cie-tick-strip" role="group" aria-label="Ledger event markers">
-          {snap.ticks.map(t => (
-            <button
-              key={t.seq}
-              type="button"
-              aria-pressed={t.seq === snap.activeSeq}
-              className={`cie-tick-pill tone-${t.tone}` + (t.seq === snap.activeSeq ? ' active' : '')}
-              title={`seq #${t.seq}: ${t.shortLabel}`}
-              onClick={() => {
-                setPlaying(false)
-                setReplaySeq(t.seq >= snap.maxSeq ? null : t.seq)
-              }}
-            >
-              #{t.seq} {t.shortLabel}
-            </button>
-          ))}
         </div>
       )}
 
       {snap.reorgNotes.length > 0 && (
-        <div className="cie-stage-footer">
-          <ShieldCheck size={14} />{' '}
-          <strong>Bounded Reorganization:</strong>{' '}
-          {snap.reorgNotes.map(n => `${n.action.toUpperCase()} ${n.targetPhaseId} (${n.reason})`).join(' · ')}
+        <div className="cie-blueprint-note">
+          <Sparkles size={13} />
+          <span>
+            <strong>Bounded Reorganization:</strong>{' '}
+            {snap.reorgNotes.map(r => `${r.action} ${r.targetPhaseId} (${r.reason})`).join(' · ')}
+          </span>
         </div>
       )}
     </section>

@@ -25,6 +25,13 @@ import { EMPTY_ORG_SNAPSHOT } from './view-models.js'
 
 type SuiteSection = 'observatory' | 'charters' | 'crystals' | 'governance'
 
+function runDotTone(status: OrgRunSummary['status']): string {
+  if (status === 'verified') return 'emerald'
+  if (status === 'rejected' || status === 'aborted_toctou' || status === 'budget_exhausted') return 'crimson'
+  if (status === 'canceled') return 'slate'
+  return 'amber'
+}
+
 export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   const [section, setSection] = useState<SuiteSection>('charters')
   const [snapshot, setSnapshot] = useState<OrgSnapshot>(EMPTY_ORG_SNAPSHOT)
@@ -61,14 +68,13 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
     const seq = ++detailSeqRef.current
     const detail = await invokeOrg<OrgRunDetail>({ type: 'getRun', runId })
     if (!mountedRef.current || seq !== detailSeqRef.current) return
+    // Fetch certificate verification before committing runDetail so verified runs never flash UNVERIFIED
+    const cert = detail.state.certificate
+      ? await invokeOrg<OrgCertificateVerification>({ type: 'getCertificate', runId }).catch(() => undefined)
+      : undefined
+    if (!mountedRef.current || seq !== detailSeqRef.current) return
     setRunDetail(detail)
-    if (detail.state.certificate) {
-      const cert = await invokeOrg<OrgCertificateVerification>({ type: 'getCertificate', runId }).catch(() => undefined)
-      if (!mountedRef.current || seq !== detailSeqRef.current) return
-      setCertCheck(cert)
-    } else {
-      setCertCheck(undefined)
-    }
+    setCertCheck(cert)
   }, [desktop, invokeOrg])
 
   const refresh = useCallback(async (preferredRunId?: string) => {
@@ -259,53 +265,71 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
     }
   }
 
+  const selectRun = (id: string) => {
+    selectedRunIdRef.current = id
+    setSelectedRunId(id)
+    void loadRunDetails(id).catch(err => {
+      if (mountedRef.current) {
+        setError(err instanceof Error ? err.message : 'Failed to load run details.')
+      }
+    })
+  }
+
   return (
     <div className="cie-workbench">
-      <header className="cie-header">
-        <div>
-          <h2>Collective Intelligence Suite</h2>
-          <small className="muted">Artificial Institutions · Retina Vector Observatory · Ed25519 Ledger · Executive Governance</small>
+      {/* Sleek Single-Row Command Bar */}
+      <header className="cie-topbar">
+        <div className="cie-topbar-left">
+          <h2 className="cie-topbar-title">Collective Intelligence Suite</h2>
+          <nav className="cie-subnav cie-segmented" aria-label="Collective Intelligence sections">
+            <button
+              type="button"
+              className={'cie-tab' + (section === 'observatory' ? ' active' : '')}
+              aria-current={section === 'observatory' ? 'page' : undefined}
+              onClick={() => setSection('observatory')}
+            >
+              <Eye size={14} /> Observatory
+            </button>
+            <button
+              type="button"
+              className={'cie-tab' + (section === 'charters' ? ' active' : '')}
+              aria-current={section === 'charters' ? 'page' : undefined}
+              onClick={() => setSection('charters')}
+            >
+              <Building2 size={14} /> Charters
+              <span className="cie-seg-count">{snapshot.orgs.length}</span>
+            </button>
+            <button
+              type="button"
+              className={'cie-tab' + (section === 'crystals' ? ' active' : '')}
+              aria-current={section === 'crystals' ? 'page' : undefined}
+              onClick={() => setSection('crystals')}
+            >
+              <Database size={14} /> Crystal Vault
+              <span className="cie-seg-count">{snapshot.crystals.length}</span>
+            </button>
+            <button
+              type="button"
+              className={'cie-tab' + (section === 'governance' ? ' active' : '')}
+              aria-current={section === 'governance' ? 'page' : undefined}
+              onClick={() => setSection('governance')}
+            >
+              <Gavel size={14} /> Governance
+              {snapshot.openDockets.length > 0 && (
+                <span className="cie-seg-count amber">{snapshot.openDockets.length}</span>
+              )}
+            </button>
+          </nav>
         </div>
-        <nav className="cie-subnav" aria-label="Collective Intelligence sections">
-          <button
-            type="button"
-            className={'cie-tab' + (section === 'observatory' ? ' active' : '')}
-            aria-current={section === 'observatory' ? 'page' : undefined}
-            onClick={() => setSection('observatory')}
-          >
-            <Eye size={15} /> Observatory
-          </button>
-          <button
-            type="button"
-            className={'cie-tab' + (section === 'charters' ? ' active' : '')}
-            aria-current={section === 'charters' ? 'page' : undefined}
-            onClick={() => setSection('charters')}
-          >
-            <Building2 size={15} /> Charters ({snapshot.orgs.length})
-          </button>
-          <button
-            type="button"
-            className={'cie-tab' + (section === 'crystals' ? ' active' : '')}
-            aria-current={section === 'crystals' ? 'page' : undefined}
-            onClick={() => setSection('crystals')}
-          >
-            <Database size={15} /> Crystal Vault ({snapshot.crystals.length})
-          </button>
-          <button
-            type="button"
-            className={'cie-tab' + (section === 'governance' ? ' active' : '')}
-            aria-current={section === 'governance' ? 'page' : undefined}
-            onClick={() => setSection('governance')}
-          >
-            <Gavel size={15} /> Governance ({snapshot.openDockets.length})
-          </button>
-          <button type="button" className="cie-btn" disabled={busy || !desktop?.orgs} onClick={() => void handleBackupStore()}>
+
+        <div className="cie-topbar-right">
+          <button type="button" className="cie-btn-ghost" disabled={busy || !desktop?.orgs} onClick={() => void handleBackupStore()}>
             <HardDriveDownload size={14} /> Hot Backup
           </button>
-          <button type="button" className="cie-btn" disabled={busy || !desktop?.orgs} onClick={() => void refresh()}>
+          <button type="button" className="cie-btn-ghost" disabled={busy || !desktop?.orgs} onClick={() => void refresh()}>
             <RefreshCw size={14} /> Refresh
           </button>
-        </nav>
+        </div>
       </header>
 
       {!desktop?.orgs && (
@@ -314,53 +338,68 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
         </p>
       )}
       {notice && (
-        <div className="callout" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+        <div className="cie-notice-bar" role="status">
           <span>{notice}</span>
-          <button type="button" className="cie-btn" onClick={() => setNotice(undefined)}>Dismiss</button>
+          <button type="button" className="cie-btn-ghost" onClick={() => setNotice(undefined)}>Dismiss</button>
         </div>
       )}
       {error && <p className="callout warning" role="alert">{error}</p>}
 
-      {snapshot.runs.length > 0 && section === 'observatory' && (
-        <div className="cie-actions" style={{ padding: '8px 12px', background: 'var(--surface)', borderRadius: 10, border: '1px solid var(--border)' }}>
-          <strong style={{ fontSize: '0.84rem' }}>Run Selector:</strong>
-          <select
-            aria-label="Run selector"
-            value={selectedRunId ?? ''}
-            onChange={e => {
-              const id = e.target.value
-              selectedRunIdRef.current = id
-              setSelectedRunId(id)
-              void loadRunDetails(id).catch(err => {
-                if (mountedRef.current) {
-                  setError(err instanceof Error ? err.message : 'Failed to load run details.')
-                }
-              })
-            }}
-          >
-            {snapshot.runs.map(r => (
-              <option key={r.runId} value={r.runId}>
-                {r.orgName} · {r.runId} [{r.status}] · ${r.costUsd.toFixed(4)}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
-
       {section === 'observatory' && (
-        runDetail ? (
-          <InstitutionObservatory
-            key={runDetail.state.runId}
-            detail={runDetail}
-            certificateCheck={certCheck}
-            snapshot={snapshot}
-            onResolveDocket={handleResolveDocket}
-            onCancelRun={handleCancelRun}
-            onInjectChaos={handleInjectChaos}
-            onForkRun={handleForkRun}
-            onExportTrace={handleExportTrace}
-            busy={busy}
-          />
+        snapshot.runs.length > 0 ? (
+          <div className="cie-obs-layout">
+            <aside className="cie-run-rail" aria-label="Institutional runs">
+              <div className="cie-run-rail-head">
+                <span>Runs</span>
+                <span className="cie-mono-tight muted">{snapshot.runs.length}</span>
+              </div>
+              <div className="cie-run-rail-list">
+                {snapshot.runs.map(r => {
+                  const active = r.runId === selectedRunId
+                  return (
+                    <button
+                      key={r.runId}
+                      type="button"
+                      className={'cie-run-item' + (active ? ' active' : '')}
+                      aria-current={active ? 'true' : undefined}
+                      onClick={() => selectRun(r.runId)}
+                    >
+                      <div className="cie-run-item-top">
+                        <span className={'cie-status-dot ' + runDotTone(r.status)} />
+                        <strong className="cie-run-item-org">{r.orgName}</strong>
+                      </div>
+                      <p className="cie-run-item-obj">{r.objective}</p>
+                      <div className="cie-run-item-foot">
+                        <span>{r.status.replace(/_/g, ' ')}</span>
+                        <span>${r.costUsd.toFixed(4)}</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </aside>
+
+            <div className="cie-obs-main">
+              {runDetail ? (
+                <InstitutionObservatory
+                  key={runDetail.state.runId}
+                  detail={runDetail}
+                  certificateCheck={certCheck}
+                  snapshot={snapshot}
+                  onResolveDocket={handleResolveDocket}
+                  onCancelRun={handleCancelRun}
+                  onInjectChaos={handleInjectChaos}
+                  onForkRun={handleForkRun}
+                  onExportTrace={handleExportTrace}
+                  busy={busy}
+                />
+              ) : (
+                <section className="cie-card">
+                  <p className="muted">Loading run telemetry…</p>
+                </section>
+              )}
+            </div>
+          </div>
         ) : (
           <section className="cie-card">
             <p className="muted">No institutional run selected yet. Open <strong>Charters</strong> to launch your first Chartered Organization run.</p>
