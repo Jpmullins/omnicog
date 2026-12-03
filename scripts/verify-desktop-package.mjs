@@ -128,18 +128,41 @@ try {
   }, 75_000)
   socket = new WebSocket(target.webSocketDebuggerUrl)
   await once(socket, 'open', { signal: AbortSignal.timeout(10_000) })
+  const team = await waitFor('the sample team stations', () => evaluate(`(() => {
+    const labels = [...document.querySelectorAll('.agent-stage-label')]
+    const label = labels.find(item => item.dataset.agentId === 'coordinator' && !item.hidden)
+    if (!label) return null
+    label.click()
+    return { agents: labels.length, name: label.querySelector('strong').textContent }
+  })()`))
+  assert.ok(team.agents >= 4)
+  const workspace = await waitFor('an open agent workspace', () => evaluate(`(() => {
+    const sidebar = document.querySelector('.observation-sidebar')
+    if (!sidebar || sidebar.hidden || !sidebar.querySelector('[aria-label="Agent activity"]') ||
+      !document.querySelector('.agent-stage-label[aria-pressed="true"]')) return null
+    return { agent: sidebar.querySelector('.observed-selected strong').textContent,
+      messages: sidebar.querySelectorAll('.observed-post').length }
+  })()`))
+  assert.equal(workspace.agent, team.name)
+  assert.ok(workspace.messages > 0)
+  await evaluate(`(() => {
+    document.querySelector('[aria-label="Clear selected agent"]').click()
+    document.querySelector('[aria-label="Close board"]').click()
+  })()`)
   const desktop = await waitFor('the daemon, sample replay, and swarm map', () => evaluate(`(async () => {
-    const surface = document.querySelector('.swarm-map-surface canvas')
+    const surface = document.querySelector('.agent-stage-surface')
     if (!window.omnicog || !surface?.clientWidth || !surface.clientHeight ||
+      (surface.dataset.renderer === '3D' && !surface.querySelector('canvas')) ||
       !document.querySelector('input[aria-label="Swarm replay time"]')) return null
     const { runs } = await window.omnicog.snapshot()
     const run = runs.find(entry => entry.id === 'sample')
     return run && { title: run.definition.name, status: run.status,
-      renderer: surface.parentElement.dataset.renderer, nodeIntegration: typeof window.require !== 'undefined' }
+      renderer: surface.dataset.renderer, nodeIntegration: typeof window.require !== 'undefined' }
   })()`))
   assert.equal(desktop.status, 'complete')
   assert.equal(desktop.nodeIntegration, false)
-  assert.ok(['2D', '3D'].includes(desktop.renderer))
+  assert.ok(['List', '3D'].includes(desktop.renderer))
+  desktop.agentWorkspace = workspace
   if (!mac) desktop.sandbox = await linuxRendererSandbox(debugOrigin)
 
   const latest = await evaluate(`(() => {

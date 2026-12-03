@@ -158,7 +158,7 @@
 .run-workspace.is-immersive .run-alerts { position: absolute; top: 12px; left: 50%; width: min(620px, 90%); transform: translateX(-50%); z-index: 3; }
 .run-alerts:empty { display: none; }
 
-.observation-theater { --observation-board-width: min(350px, calc(100% - 28px)); container: observatory / inline-size; position: relative; display: block; height: 100%; }
+.observation-theater { --observation-board-width: min(365px, calc(100% - 28px)); container: observatory / inline-size; position: relative; display: block; height: 100%; }
 .observation-theater .observation-stage {
   grid-template-rows: minmax(0, 1fr) auto;
   height: 100%;
@@ -309,7 +309,7 @@
 
 @container observatory (max-width: 520px) {
   .observation-theater.is-board-open .observation-viewport { margin-right: 0; }
-  .observation-theater .observation-sidebar { inset-inline: 8px; width: auto; }
+  .observation-theater .observation-sidebar { inset: auto 8px 61px; width: auto; max-height: 61%; }
   .observation-theater.is-board-open .swarm-map-tools { visibility: hidden; }
 }
 .institution-view { display: grid; gap: 16px; max-width: 1160px; margin: 0 auto; width: 100%; min-width: 0; }

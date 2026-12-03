@@ -1,25 +1,19 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight, ChevronRight, CircleAlert, FileText, Filter, Globe, Hash, MessageSquare,
+  ArrowRightLeft, ArrowUpRight, ChevronRight, CircleAlert, FileText, Filter, Globe, Hash, MessageSquare,
   Radio, Search, Send, Users, X,
 } from 'lucide-react'
 import { mcpReceiptsAt, observedAgentsAt, researchAt } from '../shared/observation.js'
-import type { Observation, ObservedMessage, ObservedState, ObserverResult } from '../shared/observation.js'
+import type { Observation, ObservedMessage, ObserverResult } from '../shared/observation.js'
 import type { Command, Result, Run } from '../shared/protocol.js'
 import { replayActivity } from '../shared/replay-activity.js'
 import { ResearchSources } from './Research.js'
 import { ToolEvidence } from './ToolEvidence.js'
 import { ReplayMessageTime, ReplayTransport, useReplayJump } from './ReplayTransport.js'
 import type { ReplayPosition } from './ReplayTransport.js'
+import { AgentIcon, agentStateLabel as statusName, agentStateTone as stateClass } from './AgentIdentity.js'
 
 const MapView = lazy(() => import('./SwarmMap.js'))
-const statusName: Record<ObservedState, string> = {
-  running: 'Working', waiting: 'Standing by', queued: 'Queued', blocked: 'Needs attention', interrupted: 'Interrupted',
-  offline: 'Offline', unknown: 'Unknown', complete: 'Complete', retired: 'Retired',
-}
-const stateClass = (state: ObservedState) => state === 'running' ? 'working'
-  : ['blocked', 'interrupted', 'offline'].includes(state) ? 'attention'
-  : state === 'complete' ? 'done' : 'waiting'
 const elapsed = (value: number) => new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(value)
 const count = (value: number) => new Intl.NumberFormat().format(value)
 
@@ -27,7 +21,7 @@ export type ObservationPosition = ReplayPosition & {
   agent?: string; select: (agent?: string) => void;
 }
 export type ObservatoryState = ObservationPosition & {
-  board: boolean; closeBoard: () => void;
+  board: boolean; openBoard: () => void; closeBoard: () => void;
 }
 export type EarlierMessages = { load: () => void; pending: boolean }
 
@@ -61,7 +55,7 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   const [localLane, setLocalLane] = useState('')
   const selectedLane = laneFilter?.lane ?? localLane
   const setLane = laneFilter?.select ?? setLocalLane
-  const [tab, setTab] = useState<'board' | 'members' | 'browser'>('board')
+  const [tab, setTab] = useState<'board' | 'members' | 'agent' | 'browser'>(shared?.agent ? 'agent' : 'board')
   const [query, setQuery] = useState('')
   const [follow, setFollow] = useState(true)
   const [channel, setChannel] = useState<string>()
@@ -87,6 +81,18 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   const displayChannel = (onChannel ? data.currentChannel : channel ?? data.currentChannel) ?? data.messages.at(-1)?.channel ?? data.channels.find(room => room.name === 'general')?.id ?? data.channels[0]?.id
   const search = query.trim().toLowerCase()
   const selectedAgent = snapshot.find(agent => agent.id === selected)
+  const pane = tab === 'agent' && !selectedAgent ? 'members' : tab
+  const activityMessages = useMemo(() => events.filter(message => message.from === selected || message.to === selected), [events, selected])
+  const handoffs = useMemo(() => {
+    if (!selected) return []
+    const peers = new Map<string, number>()
+    for (const message of activityMessages.toReversed()) {
+      const peer: string | undefined = message.from === selected ? message.to : message.from
+      if (peer && peer !== selected && names.has(peer)) peers.set(peer, (peers.get(peer) ?? 0) + 1)
+    }
+    return [...peers].slice(0, 5)
+  }, [activityMessages, names, selected])
+  const selectedTask = cursor === null && selected ? run?.tasks[selected] : undefined
   const research = data.research && (cursor === null ? data.research : researchAt(data.research, current))
   const toolActivity = data.mcpReceipts && (cursor === null ? data.mcpReceipts : mcpReceiptsAt(data.mcpReceipts, current))
   const boardEvents = thread && loadedThread?.id === thread ? loadedThread.messages.filter(message => message.at <= current) : events
@@ -108,8 +114,12 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   }, [follow, related.at(-1)?.id, tab, thread, displayChannel, observatory?.board])
 
   useEffect(() => {
-    if (revision && board.current) board.current.scrollTop = board.current.scrollHeight
+    if (revision && board.current && tab === 'board') board.current.scrollTop = board.current.scrollHeight
   }, [revision])
+
+  useEffect(() => {
+    if (pane === 'agent' && board.current) board.current.scrollTop = 0
+  }, [pane, selected])
 
   function replayPost(at: number) {
     setQuery('')
@@ -126,21 +136,38 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
   function showThread(id?: string) {
     setLocalThread(id)
     setMessageLimit(100)
-    if (id) setOnlySelected(false)
+    if (id) { setOnlySelected(false); setTab('board') }
     onThread?.(id)
   }
 
   function selectAgent(id: string) {
-    setSelected(selected === id ? undefined : id)
+    if (lane && snapshot.some(agent => agent.id === id && agent.group !== lane)) setLane('')
+    setSelected(id)
+    setTab('agent')
+    setQuery('')
+    setMessageLimit(100)
+    observatory?.openBoard()
     setSendStatus('')
     setDraft('')
+  }
+
+  function inspectAgentBoard() {
+    const latest = activityMessages.at(-1)
+    if (latest) changeChannel(latest.channel)
+    else showThread()
+    setOnlySelected(true)
+    setQuery('')
+    setTab('board')
   }
 
   function renderPost(message: ObservedMessage) {
     return <ObservedPost key={message.id} message={message} cursor={cursor} onReplay={replayPost}
       active={message.from === selected} selectable={names.has(message.from)} recipient={message.to && (names.get(message.to) ?? message.to)}
       onAgent={() => selectAgent(message.from)} onThread={!thread && (message.thread || threadRoots.has(message.id) || data.source === 'legion')
-        ? () => showThread(message.thread ?? message.id) : undefined} />
+        ? () => {
+            if (message.channel !== displayChannel) changeChannel(message.channel)
+            showThread(message.thread ?? message.id)
+          } : undefined} />
   }
 
   async function send() {
@@ -190,16 +217,19 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
     </section>
     <aside className="observation-sidebar" aria-label="Swarm board and members" hidden={Boolean(observatory && !observatory.board)}>
       <div className="observation-sidebar-head">
-        <button onClick={() => { setTab('board'); setQuery('') }} aria-pressed={tab === 'board'}><MessageSquare size={16} /> Message board</button>
-        <button onClick={() => { setTab('members'); setQuery('') }} aria-pressed={tab === 'members'}><Users size={16} /> Members</button>
-        {(research || Boolean(data.mcpReceipts?.length)) && <button onClick={() => setTab('browser')} aria-pressed={tab === 'browser'}><FileText size={16} /> Evidence</button>}
+        {selectedAgent && <button type="button" onClick={() => setTab('agent')} aria-pressed={pane === 'agent'}><AgentIcon agent={selectedAgent} size={16} /> Agent</button>}
+        <button type="button" onClick={() => { setTab('board'); setQuery(''); setOnlySelected(false) }} aria-pressed={pane === 'board'}><MessageSquare size={16} /> Board</button>
+        <button type="button" onClick={() => { setTab('members'); setQuery('') }} aria-pressed={pane === 'members'}><Users size={16} /> Members</button>
+        {(research || Boolean(data.mcpReceipts?.length)) && <button type="button" onClick={() => setTab('browser')} aria-pressed={pane === 'browser'}><FileText size={16} /> Evidence</button>}
         {observatory && <button className="close-observation-board" aria-label="Close board" onClick={observatory.closeBoard}><X size={16} /></button>}
       </div>
-      {selectedAgent && <div className="observed-selected">
-        <span className={'member-light ' + stateClass(selectedAgent.state)} />
+      {selectedAgent && <div className={pane === 'agent' ? 'observed-selected observed-agent-heading' : 'observed-selected'}>
+        {pane === 'agent' ? <span className={'observed-agent-avatar ' + stateClass(selectedAgent.state)}><AgentIcon agent={selectedAgent} size={21} /></span>
+          : <span className={'member-light ' + stateClass(selectedAgent.state)} />}
         <div>
           <strong>{selectedAgent.name}</strong>
-          <small>{selectedAgent.group} · {statusName[selectedAgent.state]}{selectedAgent.model ? ' · ' + selectedAgent.model : ''}</small>
+          <small>{selectedAgent.group} · {statusName[selectedAgent.state]}</small>
+          {selectedAgent.model && <small>{selectedAgent.model}</small>}
           {selectedAgent.executor && <small>Worker {selectedAgent.executor}</small>}
           {selectedAgent.detail && <small>{selectedAgent.detail}</small>}
           {selectedAgent.heartbeat && <small>Last heartbeat {elapsed(selectedAgent.heartbeat)}</small>}
@@ -207,19 +237,19 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
         {openTranscript && selectedAgent.id !== 'you' && <button className="icon-button" aria-label={'Open ' + selectedAgent.name + ' transcript'} title="Open transcript" onClick={() => openTranscript(selectedAgent.id)}><ArrowUpRight size={16} /></button>}
         <button className="icon-button" aria-label="Clear selected agent" title="Clear selected agent" onClick={() => setSelected(undefined)}><X size={15} /></button>
       </div>}
-      {tab !== 'browser' && <div className="observation-board-controls">
+      {(pane === 'board' || pane === 'members') && <div className="observation-board-controls">
         <label className="searchbox"><Search size={15} /><input
-          aria-label={tab === 'board' ? 'Search observed messages' : 'Search observed members'}
-          placeholder={tab === 'board' ? 'Search messages…' : 'Find a member…'} value={query} onChange={event => setQuery(event.target.value)} /></label>
-        {tab === 'board' && <button className={'quiet ' + (follow ? 'selected' : '')} onClick={() => setFollow(!follow)} aria-pressed={follow}><Radio size={14} /> Follow</button>}
+          aria-label={pane === 'board' ? 'Search observed messages' : 'Search observed members'}
+          placeholder={pane === 'board' ? 'Search messages…' : 'Find a member…'} value={query} onChange={event => setQuery(event.target.value)} /></label>
+        {pane === 'board' && <button className={'quiet ' + (follow ? 'selected' : '')} onClick={() => setFollow(!follow)} aria-pressed={follow}><Radio size={14} /> Follow</button>}
       </div>}
-      {tab === 'board' && <div className="board-channel-row">
+      {pane === 'board' && <div className="board-channel-row">
         {data.channels.length > 0 && <label><Hash size={14} /><select aria-label="Message board channel" value={displayChannel} onChange={event => changeChannel(event.target.value)}>{data.channels.map(room => <option value={room.id} key={room.id}>{room.name}</option>)}</select></label>}
         {selectedAgent && <button className="plain-link" onClick={() => setOnlySelected(!onlySelected)} aria-pressed={onlySelected}>{onlySelected ? 'Show everyone' : 'Filter to this agent'}</button>}
         {thread && <button className="plain-link" onClick={() => showThread()}>Close thread <X size={13} /></button>}
       </div>}
-      {tab === 'board' && opener && <div className="observed-thread-opener" role="region" aria-label="Thread opener">{renderPost(opener)}</div>}
-      {tab === 'board' ? <div className="observed-board" ref={board} aria-label="Observed message feed">
+      {pane === 'board' && opener && <div className="observed-thread-opener" role="region" aria-label="Thread opener">{renderPost(opener)}</div>}
+      {pane === 'board' ? <div className="observed-board" ref={board} aria-label="Observed message feed">
         {boardError && <p className="callout warning" role="alert">{boardError}</p>}
         {!related.length && <p className="empty">{data.source === 'legion' && !data.channels.length
           ? 'Connect Msgboard to observe channels and messages.' : thread ? 'No replies match this view.' : 'No messages match this view.'}</p>}
@@ -230,7 +260,26 @@ export function Observe({ data, run, command, openTranscript, openPage, onChanne
             earlierMessages.load()
           }}>{earlierMessages.pending ? 'Loading earlier messages…' : 'Load earlier from Msgboard'}</button>}
         {related.slice(-messageLimit).map(renderPost)}
-      </div> : tab === 'browser' ? <div className="observed-board observed-browser" aria-label="Swarm evidence">
+      </div> : pane === 'agent' ? <div className="observed-board observed-agent-workspace" ref={board} aria-label="Selected agent workspace">
+        {selectedTask?.output && <details className="observed-agent-output">
+          <summary>Task output</summary>
+          <p>{selectedTask.output}</p>
+        </details>}
+        {selectedTask?.error && <p className="callout warning" role="status">{selectedTask.error}</p>}
+        {handoffs.length > 0 && <section className="observed-agent-handoffs" aria-label="Message partners">
+          <h3><ArrowRightLeft size={15} /> Message partners</h3>
+          {handoffs.map(([id, total]) => <button type="button" className="observed-agent-handoff" key={id} onClick={() => selectAgent(id)}>
+            <span>{names.get(id)}</span><small>{count(total)} {total === 1 ? 'message' : 'messages'}</small><ChevronRight size={14} />
+          </button>)}
+        </section>}
+        <section className="observed-agent-history" aria-label="Agent activity">
+          <header><h3><MessageSquare size={15} /> Activity</h3>
+            {activityMessages.length > 0 && <button type="button" className="plain-link" onClick={inspectAgentBoard}>View on board <ArrowUpRight size={14} /></button>}</header>
+          {!activityMessages.length && <p className="empty">No messages for this agent{cursor !== null ? ' by this replay point' : ' yet'}.</p>}
+          {activityMessages.length > messageLimit && <button type="button" className="plain-link" onClick={() => setMessageLimit(limit => limit + 100)}>Show earlier activity</button>}
+          {activityMessages.slice(-messageLimit).map(renderPost)}
+        </section>
+      </div> : pane === 'browser' ? <div className="observed-board observed-browser" aria-label="Swarm evidence">
         {research && <ResearchSources compact research={research} agents={snapshot} open={cursor === null ? openPage : undefined} focus={selectedAgent?.kind ? selectedAgent.id : undefined} />}
         {data.mcpReceipts?.length ? <ToolEvidence compact receipts={toolActivity} agents={snapshot} focus={selectedAgent?.kind ? selectedAgent.id : undefined} /> : null}
       </div> : <div className="observed-board" aria-label="Observed agents">

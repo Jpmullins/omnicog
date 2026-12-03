@@ -679,7 +679,8 @@ function App({ startup }: { startup: WorkbenchStartup }) {
               openTranscript={!recording && replayTime === null ? selectMember : undefined} openPage={recording ? undefined : openSource}
               onChannel={selectBoardChannel} onThread={setBoardThread} loadedThread={thread}
               laneFilter={{ lane, select: setLane }}
-              observatory={{ cursor: replayTime, seek: setReplayTime, agent: watchAgent, select: setWatchAgent, board: boardOpen, closeBoard: () => setBoardOpen(false) }} />
+              observatory={{ cursor: replayTime, seek: setReplayTime, agent: watchAgent, select: setWatchAgent, board: boardOpen,
+                openBoard: () => setBoardOpen(true), closeBoard: () => setBoardOpen(false) }} />
           </div>
           {tab === 'institution' && <Institution history={observation} displayed={displayed} position={{ cursor: replayTime, seek: setReplayTime }} />}
           {workspaceOpened && <div hidden={tab !== 'workspaces'}>

@@ -7,13 +7,10 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { Crosshair, Focus } from 'lucide-react'
 import type { ObservedAgent, ObservedMessage, ObservedState } from '../shared/observation.js'
+import { AgentStage } from './AgentStage.js'
 import { fitSwarmCamera, laneFootprintScale, layoutSwarmMap, sameRosterLayout } from './swarm-map-layout.js'
 import type { Lane } from './swarm-map-layout.js'
 
-export const stateLabel: Record<ObservedState, string> = {
-  running: 'Working', waiting: 'Standing by', queued: 'Queued', blocked: 'Needs attention', interrupted: 'Interrupted',
-  complete: 'Complete', retired: 'Retired', offline: 'Offline', unknown: 'Unknown',
-}
 const stateColors: Record<ObservedState, string> = {
   running: '#6debba', waiting: '#79b5eb', queued: '#9fa6ff', blocked: '#ffb774', interrupted: '#efb78d',
   complete: '#d5f1cf', retired: '#687a88', offline: '#e88285', unknown: '#818ca1',
@@ -57,6 +54,17 @@ function dotTexture(): CanvasTexture {
   return new CanvasTexture(canvas)
 }
 
+function memberTexture(): CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.beginPath()
+  ctx.arc(64, 64, 49, 0, Math.PI * 2)
+  ctx.fill()
+  return new CanvasTexture(canvas)
+}
+
 function webglView(element: HTMLElement, start: Input, onLost: () => void): View {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false })
@@ -78,7 +86,9 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
   controls.maxDistance = 700
   const color = new Color()
   const dot = dotTexture()
-  const pointMaterial = new PointsMaterial({ map: dot, size: 2.8, transparent: true, opacity: .97, vertexColors: true, depthWrite: false, blending: AdditiveBlending })
+  const member = memberTexture()
+  const pointMaterial = new PointsMaterial({ map: member, size: 3.8, transparent: true, opacity: .97,
+    alphaTest: .08, vertexColors: true, depthWrite: false })
   const points = new Points(new BufferGeometry(), pointMaterial)
   points.frustumCulled = false
   scene.add(points)
@@ -252,7 +262,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
       tails.geometry.setAttribute('color', new BufferAttribute(new Float32Array(tailColors), 3))
     }
     tails.visible = tailPositions.length > 0
-    pointMaterial.size = immersive ? (input.roster.length <= 16 ? 2.7 : input.roster.length <= 100 ? 1.95 : 1.2)
+    pointMaterial.size = immersive ? (input.roster.length <= 16 ? 3.6 : input.roster.length <= 100 ? 2.3 : 1.4)
       : input.roster.length <= 16 ? 4.3 : input.roster.length <= 100 ? 2.3 : 1.36
   }
 
@@ -449,6 +459,7 @@ function webglView(element: HTMLElement, start: Input, onLost: () => void): View
       selectionLabel.material.map?.dispose()
       selectionLabel.material.dispose()
       dot.dispose()
+      member.dispose()
       renderer.dispose()
       canvas.remove()
     },
@@ -538,7 +549,7 @@ function flatView(element: HTMLElement, start: Input): View {
       const point = map.points.get(agent.id)
       if (!point) continue
       const at = project(point)
-      const radius = data.visible.length > 60 ? 2.2 : 4.8
+      const radius = data.visible.length > 60 ? 2.6 : 6.4
       ctx!.fillStyle = stateColors[agent.state]
       ctx!.beginPath()
       ctx!.arc(at.x, at.y, radius, 0, Math.PI * 2)
@@ -575,7 +586,7 @@ function flatView(element: HTMLElement, start: Input): View {
   }
 }
 
-export default function SwarmMap(input: Input) {
+function SpatialSwarmMap(input: Input) {
   const surface = useRef<HTMLDivElement>(null)
   const view = useRef<View>(undefined)
   const latest = useRef(input)
@@ -638,4 +649,10 @@ export default function SwarmMap(input: Input) {
       <button className="icon-button" aria-label="Focus selected agent" title="Focus selected agent" disabled={!input.selected || mode !== '3D'} onClick={() => view.current?.focus()}><Crosshair size={15} /></button>
     </div>
   </div>
+}
+
+export default function SwarmMap(input: Input) {
+  return input.visible.length > 0 && input.visible.length <= 24
+    ? <AgentStage agents={input.visible} messages={input.messages} selected={input.selected} onSelect={input.onSelect} />
+    : <SpatialSwarmMap {...input} />
 }

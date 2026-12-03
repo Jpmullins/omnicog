@@ -98,7 +98,8 @@ export function useLiveSources(desktop: DesktopBridge | undefined, visible: bool
 
   return {
     result, observed, displayed, connected, working, error, pollError, dialog, custom, customOpened, location,
-    agent, setAgent, cursor, setCursor, lane, setLane, layout, setLayout, board, closeBoard: () => changeView({ board: false }), submit,
+    agent, setAgent, cursor, setCursor, lane, setLane, layout, setLayout, board,
+    openBoard: () => changeView({ board: true }), closeBoard: () => changeView({ board: false }), submit,
     showObservatory: () => changeView({ custom: false }),
     showCustom: () => changeView({ customOpened: true, custom: true }),
     showBoard: () => setLocation(current => current && { ...current, custom: false, board: current.custom || !current.board }),
@@ -112,7 +113,7 @@ export function LiveSources({ live, visible, desktop, providers, saved, command,
   command: (input: Command) => Promise<Result>; connect: () => void
 }) {
   const { result, observed, displayed, working, connected, dialog, error, pollError, cursor, setCursor, agent, setAgent,
-    custom, customOpened, location, lane, setLane, layout, setLayout, board, closeBoard, submit, openConnection, closeConnection } = live
+    custom, customOpened, location, lane, setLane, layout, setLayout, board, openBoard, closeBoard, submit, openConnection, closeConnection } = live
   const stale = !result.ended && (result.error || pollError)
   const thread = result.thread && cursor !== null
     ? { ...result.thread, messages: result.thread.messages.filter(message => message.at <= cursor) }
@@ -141,7 +142,7 @@ export function LiveSources({ live, visible, desktop, providers, saved, command,
       <div className="observatory-canvas" hidden={custom}>
         <Observe data={observed} active={visible && !custom} boardError={result.boardError || (!dialog ? error : undefined)} stale={Boolean(stale)}
           loadedThread={result.thread} earlierMessages={earlierMessages} onThread={chooseThread} onChannel={chooseChannel}
-          laneFilter={{ lane, select: setLane }} observatory={{ cursor, seek: setCursor, agent, select: setAgent, board, closeBoard }} />
+          laneFilter={{ lane, select: setLane }} observatory={{ cursor, seek: setCursor, agent, select: setAgent, board, openBoard, closeBoard }} />
       </div>
       {customOpened && <div hidden={!custom}>
         <Workspaces observation={displayed} providers={providers} saved={saved} command={command} connect={connect}
