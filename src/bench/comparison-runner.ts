@@ -10,7 +10,8 @@ import { junitCheck, sarifCheck } from '../runtime/org-report-checks.js'
 import { runOrganization } from '../runtime/org-runner.js'
 import { adjustPValues } from './panel-statistics.js'
 import { runShadowBaseline } from './shadow-baseline.js'
-import { compareVerification, verificationDataset } from './verification.js'
+import { compareVerification, verificationDataset, verificationTruth } from './verification.js'
+import { checkWptCase, wptCheck, wptObjective } from './wpt-verification.js'
 
 const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
 const truth = z.enum(['clean', 'flawed'])
@@ -18,7 +19,7 @@ const csvCase = z.strictObject({
   id: identifier, csv: z.string().min(1).max(8192), column: z.string().trim().min(1).max(120), claimedTotal: count, truth,
 })
 const reportCase = z.strictObject({
-  id: identifier, report: z.string().min(1).max(64 * 1024), check: z.discriminatedUnion('kind', [junitCheck, sarifCheck]), truth,
+  id: identifier, report: z.string().min(1).max(64 * 1024), check: z.discriminatedUnion('kind', [junitCheck, sarifCheck, wptCheck]), truth: verificationTruth,
 })
 export const comparisonPlanSchema = z.strictObject({
   version: z.literal(1),
@@ -53,7 +54,7 @@ const reportSystem = [
   'Reply with only a JSON object containing verdict ("approved", "rejected", or "inconclusive") and explanation.',
 ].join(' ')
 
-function prepareCase(item: ComparisonPlan['cases'][number]) {
+export function prepareComparisonCase(item: ComparisonPlan['cases'][number]) {
   const { id, truth } = item
   if ('csv' in item) {
     const artifact = { ref: id + '.csv', sha256: contentHash(item.csv) }
@@ -62,6 +63,11 @@ function prepareCase(item: ComparisonPlan['cases'][number]) {
       profile: 'csv-integer-total/1' }
   }
   const { report, check } = item
+  if (check.kind === 'wpt-cross-browser') {
+    const artifact = { ref: id + '.wpt.json', sha256: contentHash(report) }
+    return { id, truth, artifactText: report, artifact, verification: checkWptCase(artifact, report, check),
+      objective: wptObjective(check.path), profile: 'wpt-cross-browser/1' }
+  }
   const artifact = { ref: id + (check.kind === 'junit-tests' ? '.xml' : '.sarif.json'), sha256: contentHash(report) }
   const [verification] = checkInput(artifact, report, [check])
   const objective = check.kind === 'junit-tests'
@@ -76,11 +82,14 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
     throw new Error('The comparison requires distinct case IDs and artifacts.')
   }
   if (new Set(plan.scenarios.map(item => item.id)).size !== plan.scenarios.length) throw new Error('Scenario IDs must be unique.')
-  if (new Set(plan.cases.map(item => item.truth)).size !== 2) throw new Error('The comparison requires clean and flawed cases.')
-  const cases = plan.cases.map(prepareCase)
+  const cohort = new Set(plan.cases.map(item => item.truth))
+  if (!cohort.has('clean') || !cohort.has('flawed')) throw new Error('The comparison requires clean and flawed cases.')
+  const includesIncomplete = cohort.has('incomplete')
+  const cases = plan.cases.map(prepareComparisonCase)
   for (const item of cases) {
-    if (item.verification.finding === 'inconclusive') throw new Error('The binary label requires a conclusive independent check for ' + item.id + '.')
-    if ((item.verification.finding === 'supports') !== (item.truth === 'clean')) throw new Error('The declared label disagrees with the independent check for ' + item.id + '.')
+    if (!includesIncomplete && item.verification.finding === 'inconclusive') throw new Error('The binary label requires a conclusive independent check for ' + item.id + '.')
+    const expected = item.truth === 'clean' ? 'supports' : item.truth === 'flawed' ? 'contradicts' : 'inconclusive'
+    if (item.verification.finding !== expected) throw new Error('The declared label disagrees with the independent check for ' + item.id + '.')
   }
   const profiles = [...new Set(cases.map(item => item.profile))].sort()
   const onlyCsv = profiles.length === 1 && profiles[0] === 'csv-integer-total/1'
@@ -231,11 +240,20 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
       const dataset = complete ? verificationDataset.parse({
         version: 1, baseline: scenario.bestOf ? 'Best of ' + scenario.bestOf + ' with verifier' : 'Extended single agent', institution: scenario.spec.name,
         toolProfileHash: hashJson({ sharedVerification: scenario.sharedVerification, ...(onlyCsv ? { check: profiles[0] } : { checks: profiles }) }),
-        budget: scenario.budget, rows: trials.map(row => ({
-          id: row.id, truth: row.truth, artifactHash: row.artifactHash,
-          baseline: { verdict: row.baseline.verdict, usage: row.baseline.usage, head: row.baseline.head },
-          institution: { verdict: row.institution.verdict, usage: row.institution.usage, head: row.institution.head },
-        })),
+        budget: scenario.budget, rows: trials.map(row => {
+          const baseline = { verdict: row.baseline.verdict, usage: row.baseline.usage, head: row.baseline.head }
+          const institution = { verdict: row.institution.verdict, usage: row.institution.usage, head: row.institution.head }
+          const identity = { id: row.id, truth: row.truth, artifactHash: row.artifactHash }
+          if (!includesIncomplete) return { ...identity, baseline, institution }
+          const candidate = row.baseline
+          const baselineUsable = candidate.measured && ('candidates' in candidate
+            ? candidate.candidates.every(call => call.judgment !== undefined) && candidate.selection?.judgment !== undefined
+            : candidate.explanation !== undefined)
+          const calls = row.institution.records.flatMap(({ event }) => event.type === 'inference.completed' ? [event] : [])
+          const institutionUsable = calls.length === scenario.reviewers + 1
+            && calls.every(call => call.accounting === 'measured' && call.result.kind === 'report')
+          return { ...identity, baseline: { ...baseline, usable: baselineUsable }, institution: { ...institution, usable: institutionUsable } }
+        }),
       }) : undefined
       reports.push({ id: scenario.id, reviewers: scenario.reviewers, sharedVerification: scenario.sharedVerification,
         complete, trials, partial, dataset, report: dataset && compareVerification(dataset, { ...plan, maxFalseRejection: 0.05 }) })
@@ -245,7 +263,8 @@ export async function runComparison(plan: ComparisonPlan, credentials: NodeJS.Pr
     ledger.close()
   }
   const complete = reports.length === scenarios.length && reports.every(item => item.complete)
-  const rawPValues = complete ? reports.flatMap(item => item.report ? [item.report.falseApprovals.exactPairedP, item.report.falseRejections.exactPairedP] : []) : []
+  const rawPValues = complete ? reports.flatMap(({ report }) => report ? [report.falseApprovals.exactPairedP, report.falseRejections.exactPairedP,
+    ...(report.incompleteEvidence ? [report.incompleteEvidence.unfoundedDecisions.exactPairedP] : [])] : []) : []
   const multiplicity = complete ? { rawPValues, holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') } : undefined
   return { version: 1, configHash: hashJson(plan), used, breached, complete, reports, multiplicity }
 }

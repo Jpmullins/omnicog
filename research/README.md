@@ -21,6 +21,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Two-letter response pilot](./experiments/choice-metrology/README.md) records the fixed-letter shortcut under counterbalanced answer labels.
 - [Literal probabilities and negative controls](./experiments/literal-metrology/README.md) compares two trained routes, an untrained model, and a consistency wrapper on 48 new claims.
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
+- [Published browser-report verification](./experiments/wpt-compatibility/README.md) compares commitments on passing, failing, and genuinely incomplete Web Platform Tests reports.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
 - [Controlled reviewer report faults](./experiments/reviewer-faults/README.md) records the 20% report intervention and matched model trajectories.

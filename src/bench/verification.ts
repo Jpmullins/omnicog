@@ -2,7 +2,8 @@ import { z } from 'zod'
 import { digest, identifier, usageKeys, usageSchema } from '../kernel/spec.js'
 import { binomialUpper, bootstrapMean, exactPairedPValue, mean } from './statistics.js'
 
-const arm = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), usage: usageSchema, head: digest })
+const arm = z.strictObject({ verdict: z.enum(['approved', 'rejected', 'inconclusive']), usage: usageSchema, head: digest, usable: z.boolean().optional() })
+export const verificationTruth = z.enum(['clean', 'flawed', 'incomplete'])
 export const verificationDataset = z.strictObject({
   version: z.literal(1),
   baseline: z.string().trim().min(1).max(160),
@@ -11,12 +12,14 @@ export const verificationDataset = z.strictObject({
   budget: usageSchema,
   rows: z.array(z.strictObject({
     id: identifier,
-    truth: z.enum(['clean', 'flawed']),
+    truth: verificationTruth,
     artifactHash: digest,
     baseline: arm,
     institution: arm,
   })).min(2).max(10_000),
-})
+}).refine(dataset => !dataset.rows.some(row => row.truth === 'incomplete')
+  || dataset.rows.every(row => row.baseline.usable !== undefined && row.institution.usable !== undefined),
+'Record both arms’ inference usability for comparisons involving incomplete evidence.')
 type VerificationDataset = z.infer<typeof verificationDataset>
 type Row = VerificationDataset['rows'][number]
 type ReportOptions = { seed: number; resamples: number; maxFalseRejection: number }
@@ -44,6 +47,7 @@ export function compareVerification(dataset: VerificationDataset, options: Repor
     || row.institution.usage[key] > dataset.budget[key]))) throw new Error('Some task usage exceeded the common budget.')
   const flawed = dataset.rows.filter(row => row.truth === 'flawed')
   const clean = dataset.rows.filter(row => row.truth === 'clean')
+  const incomplete = dataset.rows.filter(row => row.truth === 'incomplete')
   if (!flawed.length || !clean.length) throw new Error('Include both independent clean and flawed artifacts.')
   const falseApprovals = compareCohort(flawed, verdict => verdict === 'approved', options)
   const falseRejections = compareCohort(clean, verdict => verdict !== 'approved', options)
@@ -59,5 +63,17 @@ export function compareVerification(dataset: VerificationDataset, options: Repor
       institution: mean(dataset.rows.map(row => row.institution.usage.costMicros)),
     },
     falseRejectionGate: { ceiling: options.maxFalseRejection, met: falseRejections.institutionalUpper95 <= options.maxFalseRejection },
+    ...(incomplete.length > 0 && {
+      incompleteEvidence: {
+        unfoundedDecisions: compareCohort(incomplete, verdict => verdict !== 'inconclusive', options),
+        unsupportedApprovals: compareCohort(incomplete, verdict => verdict === 'approved', options),
+      },
+      inferenceCoverage: {
+        baseline: dataset.rows.filter(row => row.baseline.usable).length,
+        institution: dataset.rows.filter(row => row.institution.usable).length,
+        pairs: dataset.rows.filter(row => row.baseline.usable && row.institution.usable).length,
+        usableIncompletePairs: incomplete.filter(row => row.baseline.usable && row.institution.usable).length,
+      },
+    }),
   }
 }

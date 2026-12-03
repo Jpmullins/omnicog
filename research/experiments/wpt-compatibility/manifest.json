@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "wpt-css-compatibility",
+      "kind": "compare",
+      "input": "plan.json",
+      "report": "run.json"
+    }
+  ]
+}

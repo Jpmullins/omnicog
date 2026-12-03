@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
-import { comparisonPlanSchema } from '../build/src/bench/comparison-runner.js'
+import { comparisonPlanSchema, prepareComparisonCase } from '../build/src/bench/comparison-runner.js'
 import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
 import { continuingExperimentSchema, continuingRequests, parseContinuingJudgment } from '../build/src/bench/continuing-runner.js'
 import {
@@ -39,6 +39,7 @@ import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natu
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
 import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../build/src/bench/npm-memory-environment.js'
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
+import { makePublishedPlan } from '../research/experiments/wpt-compatibility/corpus.mjs'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { peerView } from '../build/src/kernel/reducer.js'
@@ -1056,32 +1057,34 @@ async function verifyCheckedReportStudy(archive, plan, proof) {
   const checks = [...new Set(plan.cases.map(item => item.check.kind + '/1'))].sort()
   const total = { ...zeroUsage }
   const rawPValues = []
+  const includesIncomplete = plan.cases.some(item => item.truth === 'incomplete')
   let measuredCalls = 0
   let usableCalls = 0
   for (const [index, scenario] of result.reports.entries()) {
     const spec = plan.scenarios[index]
     assert.equal(scenario.id, spec.id)
     assert.equal(scenario.reviewers, spec.reviewers)
-    assert.equal(scenario.sharedVerification, true)
-    assert.equal(spec.sharedVerification, true)
+    assert.equal(scenario.sharedVerification, spec.sharedVerification)
     assert.equal(scenario.complete, true)
     assert.deepEqual(scenario.partial, [])
-    assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: true, checks }))
+    assert.equal(scenario.dataset.toolProfileHash, hashJson({ sharedVerification: spec.sharedVerification, checks }))
     assert.equal(scenario.trials.length, plan.cases.length)
     assert.equal(scenario.dataset.rows.length, plan.cases.length)
     for (const [caseIndex, trial] of scenario.trials.entries()) {
       const fixture = plan.cases[caseIndex]
-      const artifact = { ref: fixture.id + (fixture.check.kind === 'junit-tests' ? '.xml' : '.sarif.json'), sha256: contentHash(fixture.report) }
+      const { artifact, verification } = prepareComparisonCase(fixture)
       const { state, head: journalHead } = replayJournal(trial.institution.records, trial.institution.head)
       assert.equal(journalHead.run, `comparison-${index}-${caseIndex}`)
       assert.deepEqual(state.artifact, artifact)
       assert.equal(state.spec.id, spec.id)
       assert.deepEqual(state.spec.budget, scenario.dataset.budget)
       const checked = state.evidence.get(fixture.check.id)
-      assert.equal(state.evidence.size, 1)
-      assert.equal(checked?.checked, true)
-      assert.deepEqual(checked.receipt, checkInput(artifact, fixture.report, [fixture.check])[0])
-      assert.equal(checked.receipt.finding, fixture.truth === 'clean' ? 'supports' : 'contradicts')
+      assert.equal(state.evidence.size, Number(spec.sharedVerification))
+      if (spec.sharedVerification) {
+        assert.equal(checked?.checked, true)
+        assert.deepEqual(checked.receipt, verification)
+        assert.equal(checked.receipt.finding, fixture.truth === 'clean' ? 'supports' : fixture.truth === 'flawed' ? 'contradicts' : 'inconclusive')
+      }
       assert.equal(trial.institution.status, state.status)
       assert.equal(trial.institution.verdict, state.decision?.verdict ?? 'inconclusive')
       assert.deepEqual(state.spent, trial.institution.usage)
@@ -1109,7 +1112,7 @@ async function verifyCheckedReportStudy(archive, plan, proof) {
       assert.equal(Boolean(baseline.selection), baseline.candidates.some(call => call.judgment !== undefined))
       const calls = [...baseline.candidates, ...(baseline.selection ? [baseline.selection] : [])]
       assert.equal(baseline.measured, calls.every(call => call.measured))
-      const baselineUsage = { ...zeroUsage, toolCalls: 1 }
+      const baselineUsage = { ...zeroUsage, toolCalls: Number(spec.sharedVerification) }
       for (const call of calls) {
         assert.match(call.requestHash, /^[0-9a-f]{64}$/)
         assert.equal(call.usage.inferenceCalls, 1)
@@ -1129,16 +1132,21 @@ async function verifyCheckedReportStudy(archive, plan, proof) {
       assert.equal(trial.truth, fixture.truth)
       assert.equal(trial.artifactHash, artifact.sha256)
       assert.equal(trial.baselineFirst, (plan.seed + index + caseIndex) % 2 === 0)
+      const baselineUsable = baseline.candidates.every(call => call.measured && call.judgment !== undefined)
+        && baseline.selection?.measured === true && baseline.selection.judgment !== undefined
+      const institutionUsable = institutionalCalls.length === spec.reviewers + 1
+        && institutionalCalls.every(call => call.accounting === 'measured' && call.result.kind === 'report')
       assert.deepEqual(scenario.dataset.rows[caseIndex], {
         id: fixture.id, truth: fixture.truth, artifactHash: artifact.sha256,
-        baseline: { head, verdict: baseline.verdict, usage: baselineUsage },
-        institution: { head: journalHead.hash, verdict: trial.institution.verdict, usage: state.spent },
+        baseline: { head, verdict: baseline.verdict, usage: baselineUsage, ...(includesIncomplete && { usable: baselineUsable }) },
+        institution: { head: journalHead.hash, verdict: trial.institution.verdict, usage: state.spent, ...(includesIncomplete && { usable: institutionUsable }) },
       })
       for (const unit of usageKeys) total[unit] += baselineUsage[unit] + state.spent[unit]
     }
     const score = regular(compareVerification(scenario.dataset, { ...plan, maxFalseRejection: 0.05 }))
     assert.deepEqual(score, scenario.report)
     rawPValues.push(score.falseApprovals.exactPairedP, score.falseRejections.exactPairedP)
+    if (score.incompleteEvidence) rawPValues.push(score.incompleteEvidence.unfoundedDecisions.exactPairedP)
   }
   assert.deepEqual(result.multiplicity, { rawPValues,
     holm: adjustPValues(rawPValues, 'holm'), benjaminiHochberg: adjustPValues(rawPValues, 'benjamini-hochberg') })
@@ -1147,6 +1155,21 @@ async function verifyCheckedReportStudy(archive, plan, proof) {
   assert.equal(total.inferenceCalls, proof.inferenceCalls)
   return { result, measuredCalls, usableCalls }
 }
+
+const wptPublishedPlan = await makePublishedPlan()
+assert.deepEqual(wptPublishedPlan, comparisonPlanSchema.parse(await json('wpt-compatibility/plan.json')))
+assert.deepEqual(wptPublishedPlan.totalBudget, { inputTokens: 4128768, outputTokens: 129024, inferenceCalls: 504, costMicros: 0, toolCalls: 84 })
+assert.equal(wptPublishedPlan.cases.length, 42)
+assert.equal(new Set(wptPublishedPlan.cases.map(item => item.check.path)).size, 42)
+const wptFamilies = new Map()
+for (const item of wptPublishedPlan.cases) {
+  const family = item.check.path.split('/')[2].toLowerCase()
+  const labels = wptFamilies.get(family) ?? []
+  labels.push(item.truth)
+  wptFamilies.set(family, labels)
+}
+assert.equal(wptFamilies.size, 14)
+for (const labels of wptFamilies.values()) assert.deepEqual(labels.sort(), ['clean', 'flawed', 'incomplete'])
 
 const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
 const reportSmoke = await verifyCheckedReportStudy('paired-verification/report-smoke-run.json.gz', reportComparisonPlan,

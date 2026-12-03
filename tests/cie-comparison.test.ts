@@ -3,8 +3,70 @@ import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { comparisonPlanSchema, runComparison } from '../src/bench/comparison-runner.js'
 import { compareVerification } from '../src/bench/verification.js'
+import type { wptCase } from '../src/bench/wpt-verification.js'
 import { replayJournal } from '../src/kernel/journal.js'
 import { zeroUsage } from '../src/kernel/spec.js'
+import type { z } from 'zod'
+
+test('An incomplete report separates unsupported commitments from missing model replies', async t => {
+  const pass = { s: 'P', c: [1, 1] }
+  const fixtures = [
+    { id: 'complete', truth: 'clean', browsers: { chrome: pass, firefox: pass, safari: pass } },
+    { id: 'failed', truth: 'flawed', browsers: { chrome: { s: 'F', c: [0, 1] }, firefox: pass } },
+    { id: 'unfounded', truth: 'incomplete', browsers: { chrome: pass, firefox: pass } },
+    { id: 'interrupted', truth: 'incomplete', browsers: { chrome: pass, firefox: pass, safari: { s: 'N', c: [0, 0] } } },
+  ]
+  const plan = comparisonPlanSchema.parse({
+    version: 1, model: 'fixture', family: 'fixture', seed: 7, resamples: 100,
+    route: { id: 'local', endpoint: 'http://127.0.0.1:5040/v1', kind: 'compatible',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 64, temperature: 0 },
+    totalBudget: { ...zeroUsage, inferenceCalls: 48, inputTokens: 48 * 4096, outputTokens: 48 * 64, toolCalls: 8 },
+    scenarios: [{ id: 'raw', reviewers: 2, bestOf: 2, sharedVerification: false }, { id: 'checked', reviewers: 2, bestOf: 2, sharedVerification: true }],
+    cases: fixtures.map(({ id, truth, browsers }) => {
+      const path = '/css/css-grid/' + id + '.html'
+      return { id, report: JSON.stringify({ path, browsers }), check: { id: 'browser-gate', kind: 'wpt-cross-browser', path }, truth }
+    }),
+  })
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    const [instructions, prompt] = body.messages.map((message: { content: string }) => message.content)
+    const input = JSON.parse(prompt)
+    const artifact: z.infer<typeof wptCase> = JSON.parse(input.artifactText)
+    const id = artifact.path.split('/').at(-1)!.split('.')[0]
+    const evidence = input.evidence.map((receipt: { id: string }) => receipt.id)
+    const verdict = id === 'complete' || (id === 'unfounded' && !evidence.length) ? 'approved' : id === 'failed' ? 'rejected' : 'inconclusive'
+    const output = instructions.includes('explanation') ? { verdict, explanation: 'Checked the browser records.' }
+      : instructions.includes('kind "claim"') ? { kind: 'claim', text: 'Examined the browser records.', evidence }
+        : { kind: 'assessment', verdict: verdict === 'approved' ? 'approve' : verdict === 'rejected' ? 'reject' : 'abstain', text: 'Checked.', evidence }
+    const interrupted = instructions.startsWith('Select the supported result') && id === 'interrupted' && !evidence.length
+    return Response.json({ id: 'browser-result-' + (++requests), choices: [
+      { message: { content: JSON.stringify(output) }, finish_reason: interrupted ? 'length' : 'stop' },
+    ], usage: { prompt_tokens: 32, completion_tokens: 16 } })
+  })
+  const signal = new AbortController().signal
+  const mislabeled = comparisonPlanSchema.parse({ ...plan, cases: plan.cases.map(item => item.id === 'unfounded' ? { ...item, truth: 'clean' } : item) })
+  await assert.rejects(runComparison(mislabeled, {}, signal), /declared label disagrees/)
+  assert.equal(requests, 0)
+
+  const result = await runComparison(plan, {}, signal)
+  assert.equal(result.complete, true)
+  assert.equal(result.used.inferenceCalls, 48)
+  assert.equal(result.used.toolCalls, 8)
+  const [raw, checked] = result.reports
+  assert.equal(raw.report?.incompleteEvidence?.unfoundedDecisions.baseline, 1)
+  assert.equal(raw.report?.incompleteEvidence?.unsupportedApprovals.baseline, 1)
+  assert.equal(checked.report?.incompleteEvidence?.unfoundedDecisions.baseline, 0)
+  assert.deepEqual(raw.report?.inferenceCoverage, { baseline: 3, institution: 4, pairs: 3, usableIncompletePairs: 1 })
+  assert.deepEqual(checked.report?.inferenceCoverage, { baseline: 4, institution: 4, pairs: 4, usableIncompletePairs: 2 })
+  assert.equal(result.multiplicity?.rawPValues.length, 6)
+  for (const row of checked.trials) {
+    const state = replayJournal(row.institution.records, row.institution.head).state
+    const expected = row.truth === 'clean' ? 'supports' : row.truth === 'flawed' ? 'contradicts' : 'inconclusive'
+    assert.equal(state.evidence.get('browser-gate')?.receipt.finding, expected)
+    assert.equal(row.baseline.verdict, row.institution.verdict)
+  }
+})
 
 test('The paired comparison runs measured baselines with the same input and tools as institutional teams', async t => {
   const reads: { size: number; kind: string; receipt: string; artifact: string }[] = []

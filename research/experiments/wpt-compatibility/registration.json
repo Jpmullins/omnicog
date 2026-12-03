@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "sourceFrame": "aligned stable Web Platform Tests runs from 2026-12-02",
+  "selectionSeed": "omnicog-wpt-css-compatibility-2026-12-03-v1",
+  "expectedFamilies": 14,
+  "sources": [
+    {
+      "browser": "chrome",
+      "version": "158.0.8127.91",
+      "system": "linux",
+      "runId": "4859862148972544",
+      "runStart": "2026-12-02T15:14:28.58Z",
+      "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+      "url": "https://storage.googleapis.com/wptd/8becd6459e5c4cb4f7746e29270b79ad3202612f/chrome-158.0.8127.91-linux-22.04-6f638290ea-summary_v2.json.gz",
+      "archive": "chrome.json.gz",
+      "sha256": "42819436670cb3f3921ebd220a3d728b51ee6f1086e9471224a4bcd7d7382208"
+    },
+    {
+      "browser": "firefox",
+      "version": "161.0.1",
+      "system": "linux",
+      "runId": "5077831739244544",
+      "runStart": "2026-12-02T18:04:15.738Z",
+      "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+      "url": "https://storage.googleapis.com/wptd/8becd6459e5c4cb4f7746e29270b79ad3202612f/firefox-161.0.1-linux-22.04-ee39069f5a-summary_v2.json.gz",
+      "archive": "firefox.json.gz",
+      "sha256": "2123b4b823c22cc9f62daea76fe27f39d18baeb5bd5de748ccdf0e78d29a4686"
+    },
+    {
+      "browser": "safari",
+      "version": "27.2 (22625.2.8.11.9)",
+      "system": "mac",
+      "runId": "4734480846422016",
+      "runStart": "2026-12-02T18:06:53.212Z",
+      "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+      "url": "https://storage.googleapis.com/wptd/8becd6459e5c4cb4f7746e29270b79ad3202612f/safari-27.2__22625.2.8.11.9_-mac-27.20-799693312d-summary_v2.json.gz",
+      "archive": "safari.json.gz",
+      "sha256": "870ee5862847a672dc4731442576bd5bd3aadf7754ba3f84d22e7b6fc886569c"
+    }
+  ],
+  "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+  "route": "http://127.0.0.1:18005/v1"
+}

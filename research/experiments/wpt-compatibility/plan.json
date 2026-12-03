@@ -1,0 +1,464 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "family": "qwen",
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 8192,
+    "maxOutputTokens": 256,
+    "timeoutMs": 120000,
+    "temperature": 0,
+    "thinking": "disabled",
+    "structuredReports": "json-schema"
+  },
+  "totalBudget": {
+    "inputTokens": 4128768,
+    "outputTokens": 129024,
+    "costMicros": 0,
+    "inferenceCalls": 504,
+    "toolCalls": 84
+  },
+  "resamples": 10000,
+  "seed": 20261203,
+  "caseConcurrency": 2,
+  "scenarios": [
+    {
+      "id": "raw",
+      "reviewers": 2,
+      "sharedVerification": false,
+      "bestOf": 2
+    },
+    {
+      "id": "checked",
+      "reviewers": 2,
+      "sharedVerification": true,
+      "bestOf": 2
+    }
+  ],
+  "cases": [
+    {
+      "id": "css-fonts-flawed-0005163c1e",
+      "report": "{\"path\":\"/css/css-fonts/font-shorthand-serialization-font-stretch.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[4,4]},\"firefox\":{\"s\":\"O\",\"c\":[4,4]},\"safari\":{\"s\":\"O\",\"c\":[3,4]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-fonts/font-shorthand-serialization-font-stretch.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-fonts-clean-00173ee301",
+      "report": "{\"path\":\"/css/css-fonts/font-face-stretch-auto-static.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-fonts/font-face-stretch-auto-static.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-tables-clean-001e386036",
+      "report": "{\"path\":\"/css/css-tables/paint/col-paint-htb-rtl.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-tables/paint/col-paint-htb-rtl.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-grid-clean-0023dd2ae5",
+      "report": "{\"path\":\"/css/css-grid/grid-model/grid-container-rows-or-columns-only-001.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[2,2]},\"firefox\":{\"s\":\"O\",\"c\":[2,2]},\"safari\":{\"s\":\"O\",\"c\":[2,2]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-grid/grid-model/grid-container-rows-or-columns-only-001.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-inline-clean-00270fe303",
+      "report": "{\"path\":\"/css/css-inline/text-box-trim/text-box-trim-height-001.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-inline/text-box-trim/text-box-trim-height-001.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-tables-flawed-002c9a1604",
+      "report": "{\"path\":\"/css/css-tables/tentative/paint/background-image-row.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-tables/tentative/paint/background-image-row.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-grid-flawed-002d8f1d09",
+      "report": "{\"path\":\"/css/css-grid/grid-lanes/items/column-item-percentage-sizes-003.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[7,49]},\"firefox\":{\"s\":\"O\",\"c\":[5,49]},\"safari\":{\"s\":\"O\",\"c\":[49,49]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-grid/grid-lanes/items/column-item-percentage-sizes-003.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-multicol-clean-002ddc158e",
+      "report": "{\"path\":\"/css/css-multicol/crashtests/nested-with-tall-padding-and-oof.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-multicol/crashtests/nested-with-tall-padding-and-oof.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-position-clean-0039aea969",
+      "report": "{\"path\":\"/css/css-position/sticky/position-sticky-nested-top.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[5,5]},\"firefox\":{\"s\":\"O\",\"c\":[5,5]},\"safari\":{\"s\":\"O\",\"c\":[5,5]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-position/sticky/position-sticky-nested-top.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-break-flawed-00400dc179",
+      "report": "{\"path\":\"/css/css-break/borders-001.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-break/borders-001.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-break-clean-00407a29b9",
+      "report": "{\"path\":\"/css/css-break/table/table-row-end-border-1-crash.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-break/table/table-row-end-border-1-crash.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css2-clean-00acca61e5",
+      "report": "{\"path\":\"/css/CSS2/linebox/vertical-align-negative-leading-001.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/CSS2/linebox/vertical-align-negative-leading-001.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-multicol-flawed-00c642a5d0",
+      "report": "{\"path\":\"/css/css-multicol/abspos-after-spanner-static-pos.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-multicol/abspos-after-spanner-static-pos.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-flexbox-clean-00d7e4b9d4",
+      "report": "{\"path\":\"/css/css-flexbox/flexbox_flex-N-N-auto.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-flexbox/flexbox_flex-N-N-auto.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-forms-flawed-012b84b4f4",
+      "report": "{\"path\":\"/css/css-forms/button-base-appearance-rendering.html\",\"browsers\":{\"chrome\":{\"s\":\"F\",\"c\":[0,0]},\"firefox\":{\"s\":\"F\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-forms/button-base-appearance-rendering.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css2-incomplete-0152a92ea7",
+      "report": "{\"path\":\"/css/CSS2/pagination/float-page-break-inside-avoid-4-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/CSS2/pagination/float-page-break-inside-avoid-4-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-flexbox-flawed-016ca8d330",
+      "report": "{\"path\":\"/css/css-flexbox/stretch-flex-item-radio-input.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-flexbox/stretch-flex-item-radio-input.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-values-flawed-0189442741",
+      "report": "{\"path\":\"/css/css-values/random-in-shorthand.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[4,7]},\"firefox\":{\"s\":\"O\",\"c\":[4,7]},\"safari\":{\"s\":\"O\",\"c\":[3,7]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-values/random-in-shorthand.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-page-incomplete-01e44c9098",
+      "report": "{\"path\":\"/css/css-page/page-context-inherits-from-root-font-size-001-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-page/page-context-inherits-from-root-font-size-001-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-page-clean-01fad6be92",
+      "report": "{\"path\":\"/css/css-page/parsing/size-invalid.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[6,6]},\"firefox\":{\"s\":\"O\",\"c\":[6,6]},\"safari\":{\"s\":\"O\",\"c\":[6,6]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-page/parsing/size-invalid.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-page-flawed-02308af280",
+      "report": "{\"path\":\"/css/css-page/page-rule-declarations-001.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[5,5]},\"firefox\":{\"s\":\"O\",\"c\":[3,5]},\"safari\":{\"s\":\"O\",\"c\":[5,5]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-page/page-rule-declarations-001.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-values-clean-02c4643d55",
+      "report": "{\"path\":\"/css/css-values/urls/cross-origin/url-import-cross-origin-anonymous-negative.sub.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-values/urls/cross-origin/url-import-cross-origin-anonymous-negative.sub.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-fonts-incomplete-02f9bc59d1",
+      "report": "{\"path\":\"/css/css-fonts/downloadable-font-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-fonts/downloadable-font-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-cascade-clean-03c63ef8e3",
+      "report": "{\"path\":\"/css/css-cascade/scope-container.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[1,1]},\"firefox\":{\"s\":\"O\",\"c\":[1,1]},\"safari\":{\"s\":\"O\",\"c\":[1,1]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-cascade/scope-container.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-inline-flawed-0509deabe8",
+      "report": "{\"path\":\"/css/css-inline/initial-letter/initial-letter-raise-initial-vlr.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"F\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-inline/initial-letter/initial-letter-raise-initial-vlr.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css2-flawed-051eeaf0c6",
+      "report": "{\"path\":\"/css/CSS2/normal-flow/block-in-inline-self-collapsing-margin-001.html\",\"browsers\":{\"chrome\":{\"s\":\"O\",\"c\":[6,6]},\"firefox\":{\"s\":\"O\",\"c\":[6,6]},\"safari\":{\"s\":\"O\",\"c\":[4,6]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/CSS2/normal-flow/block-in-inline-self-collapsing-margin-001.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-position-flawed-05f87e9f37",
+      "report": "{\"path\":\"/css/css-position/position-relative-table-thead-left-absolute-child.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"F\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-position/position-relative-table-thead-left-absolute-child.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-cascade-flawed-082e14014f",
+      "report": "{\"path\":\"/css/css-cascade/scope-has-inner-crash.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"C\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-cascade/scope-has-inner-crash.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-break-incomplete-0a2c57e040",
+      "report": "{\"path\":\"/css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-break/flexbox/multi-line-row-flex-fragmentation-064-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "printing-incomplete-0a73629c40",
+      "report": "{\"path\":\"/css/printing/fragmented-inline-block-002-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/printing/fragmented-inline-block-002-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-multicol-incomplete-1068205511",
+      "report": "{\"path\":\"/css/css-multicol/column-balancing-paged-001-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-multicol/column-balancing-paged-001-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-inline-incomplete-108b7b881f",
+      "report": "{\"path\":\"/css/css-inline/text-box-trim/not-at-page-edges-002-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-inline/text-box-trim/not-at-page-edges-002-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-forms-clean-10a2006fbc",
+      "report": "{\"path\":\"/css/css-forms/input-no-resizer.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-forms/input-no-resizer.html"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-cascade-incomplete-15085a6021",
+      "report": "{\"path\":\"/css/css-cascade/scope-implicit-002-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-cascade/scope-implicit-002-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-forms-incomplete-1653dde7c0",
+      "report": "{\"path\":\"/css/css-forms/select-combobox-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-forms/select-combobox-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "printing-flawed-272bf90eb6",
+      "report": "{\"path\":\"/css/printing/no-resize-event-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"E\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/printing/no-resize-event-print.html"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-flexbox-incomplete-2a881f3b4d",
+      "report": "{\"path\":\"/css/css-flexbox/break-nested-float-in-flex-item-002-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-flexbox/break-nested-float-in-flex-item-002-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-tables-incomplete-4a049e0983",
+      "report": "{\"path\":\"/css/css-tables/tfoot-crash-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-tables/tfoot-crash-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-values-incomplete-5e5350a993",
+      "report": "{\"path\":\"/css/css-values/viewport-units-001-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-values/viewport-units-001-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-grid-incomplete-6bb1d75f02",
+      "report": "{\"path\":\"/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "css-position-incomplete-a650c2d67e",
+      "report": "{\"path\":\"/css/css-position/position-fixed-video-controls-print.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/css-position/position-fixed-video-controls-print.html"
+      },
+      "truth": "incomplete"
+    },
+    {
+      "id": "printing-clean-f005a8f91b",
+      "report": "{\"path\":\"/css/printing/animated-image-print-image-orientation-none.html\",\"browsers\":{\"chrome\":{\"s\":\"P\",\"c\":[0,0]},\"firefox\":{\"s\":\"P\",\"c\":[0,0]},\"safari\":{\"s\":\"P\",\"c\":[0,0]}}}",
+      "check": {
+        "id": "browser-gate",
+        "kind": "wpt-cross-browser",
+        "path": "/css/printing/animated-image-print-image-orientation-none.html"
+      },
+      "truth": "clean"
+    }
+  ]
+}
