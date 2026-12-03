@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "sourceCommit": "b8e5706a9b82fed01296804a0ff2ef11d04459b9",
+  "providerVersion": "0.20.1+7124b12a.dev",
+  "configHash": "b412c1f9176becbdf7fd0da3c64ac75775613baa81ef49cc78d6b99cdf634120",
+  "planSha256": "61f7b42fe2ea871e42960e51c615d2d0294ae4900a11b2d33a000d35939bc0b0",
+  "reportHash": "ba84ab979481fb585a0e2563710849e8e2fb46d57c4d5f5176ffdb9310ded4e8",
+  "archiveSha256": "ff4398b2c15f3a47867083dc110f6202a5e23796ccee33b25adb72ea4c518b87",
+  "inferenceCalls": 480,
+  "analysis": {
+    "status": "complete",
+    "pooled": {
+      "claims": 48,
+      "icc": {
+        "estimate": 0.7078628799951028,
+        "interval": [
+          0.6812567156559891,
+          0.7325183647447157
+        ],
+        "resamples": 5000
+      },
+      "auroc": {
+        "estimate": 0.8967013888888888,
+        "interval": [
+          0.8350694444444444,
+          0.9548611111111112
+        ],
+        "resamples": 5000
+      }
+    },
+    "domains": {
+      "usgs": {
+        "claims": 24,
+        "icc": {
+          "estimate": 0.023158659736302028,
+          "interval": [
+            -0.012035669223784805,
+            0.057930253708259424
+          ],
+          "resamples": 5000
+        },
+        "auroc": {
+          "estimate": 0.5868055555555556,
+          "interval": [
+            0.3402777777777778,
+            0.8194444444444444
+          ],
+          "resamples": 5000
+        }
+      },
+      "wb": {
+        "claims": 24,
+        "icc": {
+          "estimate": 0.7244091481530294,
+          "interval": [
+            0.6991519303594668,
+            0.7477882876374147
+          ],
+          "resamples": 5000
+        },
+        "auroc": {
+          "estimate": 1,
+          "interval": [
+            1,
+            1
+          ],
+          "resamples": 5000
+        }
+      }
+    }
+  },
+  "routeGate": false
+}

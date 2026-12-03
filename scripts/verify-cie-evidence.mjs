@@ -24,6 +24,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
+import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
 import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../build/src/bench/npm-memory-environment.js'
@@ -108,7 +109,8 @@ function verifyDerivedScore(recomputed, archived, key) {
 
 async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
   const probe = await (resultsFile.endsWith('.gz') ? compressed : json)(folder + '/' + resultsFile)
-  const plan = probeExperimentSchema.parse(await json(folder + '/' + planFile))
+  const input = typeof planFile === 'string' ? await json(folder + '/' + planFile) : planFile
+  const plan = probeExperimentSchema.parse(input)
   assert.equal(hashJson(plan), probe.configHash)
   assert.equal(probe.exceeded, false)
   assert.equal(probe.observed, probe.expected)
@@ -197,6 +199,21 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
   }
   return probe
 }
+const naturalQwenArchive = 'qwen-run.json.gz'
+const naturalQwen = await verifyProbeStudy('natural-metrology', naturalPlans.qwen, naturalQwenArchive)
+const naturalQwenEvidence = await json('natural-metrology/qwen-evidence.json')
+assert.equal(naturalQwenEvidence.sourceCommit, 'b8e5706a9b82fed01296804a0ff2ef11d04459b9')
+assert.equal(naturalQwenEvidence.configHash, naturalQwen.configHash)
+assert.equal(naturalQwenEvidence.planSha256, naturalRegistration.plans.qwen.sha256)
+assert.equal(naturalQwenEvidence.reportHash, hashJson(naturalQwen))
+assert.equal(naturalQwenEvidence.archiveSha256, contentHash(await bytes('natural-metrology/' + naturalQwenArchive)))
+assert.equal(naturalQwenEvidence.inferenceCalls, 480)
+assert.equal(naturalQwen.usable, naturalQwenEvidence.inferenceCalls)
+assert.ok(naturalQwen.trials.every(trial => trial.accounting === 'measured'))
+const naturalQwenAnalysis = summarizeNaturalMetrology(naturalPlans, { qwen: naturalQwen }, naturalRegistration)
+assert.deepEqual(naturalQwenAnalysis.routes.qwen, naturalQwenEvidence.analysis)
+assert.equal(naturalQwenAnalysis.routeGate.qwen, false)
+assert.equal(naturalQwenAnalysis.routeGate.qwen, naturalQwenEvidence.routeGate)
 const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json')
 const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json')
 const crossFamilyProbe = await verifyProbeStudy('cross-family-metrology', 'plan.json', 'probe-run.json', { allowUnusable: true })
@@ -1307,7 +1324,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
   }
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
-  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls,
+  naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

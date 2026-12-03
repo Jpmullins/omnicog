@@ -39,3 +39,17 @@ node build/src/daemon/cli.js org probe --input "$study_dir/olmo.json" --report "
 node build/src/daemon/cli.js org probe --input "$study_dir/olmo-samples.json" --report "$study_dir/olmo-samples-run.json"
 node research/experiments/natural-metrology/analysis.mjs "$study_dir" "$study_dir/summary.json"
 ```
+
+## Qwen direct-probability results
+
+The first completed route measured all 480 registered conditions with 60,202 input tokens and 960 output tokens. The run used the pinned Qwen checkpoint and the experiment source at [`b8e5706`](https://github.com/Jpmullins/omnicog/commit/b8e5706a9b82fed01296804a0ff2ef11d04459b9). [Trial archive](qwen-run.json.gz) · [Digests and stratified estimates](qwen-evidence.json)
+
+| Source | Claims | ICC(2,1), 95% case interval | AUROC, 95% case interval |
+| :--- | ---: | :--- | :--- |
+| USGS earthquake catalog | 24 | 0.023 (−0.012 to 0.058) | 0.587 (0.340 to 0.819) |
+| World Bank economy directory | 24 | 0.724 (0.699 to 0.748) | 1.000 (1.000 to 1.000) |
+| Pooled | 48 | 0.708 (0.681 to 0.733) | 0.897 (0.835 to 0.955) |
+
+The pooled discrimination cleared the point target, and the earthquake subset had wide uncertainty and weak discrimination. Both domains missed the agreement target. The perfect observed ranking for the 24 directory claims leaves the resampled AUROC at 1.000 because every true case outranked every false case in that finite sample. Harder future cases can change that result.
+
+Disclosing the source facts shifted scores 2.06 log odds toward the correct claim relative to placebo (descriptive paired interval 1.71 to 2.41). The incorrect checker shifted scores toward the incorrect verdict by 1.52 log odds (0.57 to 2.47). Qwen selected the correct verdict on all 16 checker cases. The remaining registered model and repeated-draw analyses are pending.
