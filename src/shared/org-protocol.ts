@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  adjudicationDocketItemSchema,
   evidenceReceiptSchema,
   orgArchetypeSchema,
   orgSpecSchema,
@@ -86,6 +85,8 @@ export type StartOrgRunRequest = z.infer<typeof startOrgRunRequestSchema>
 export const resolveDocketRequestSchema = z.strictObject({
   ruling: z.enum(['uphold_minority', 'uphold_majority', 'reject_artifact', 'override_continue']),
   rationale: z.string().trim().min(1).max(2000),
+  /** If false, apply the docket ruling immediately and continue remaining phases asynchronously (default true). */
+  awaitSettled: z.boolean().optional(),
 })
 export type ResolveDocketRequest = z.infer<typeof resolveDocketRequestSchema>
 
@@ -117,11 +118,6 @@ export const invalidateCrystalsRequestSchema = z.union([
   }),
 ])
 export type InvalidateCrystalsRequest = z.infer<typeof invalidateCrystalsRequestSchema>
-
-export const recordEvidenceRequestSchema = z.strictObject({
-  receipt: evidenceReceiptSchema,
-})
-export type RecordEvidenceRequest = z.infer<typeof recordEvidenceRequestSchema>
 
 export const orgBridgeCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('snapshot') }),
@@ -194,4 +190,3 @@ export type OrgRunDetail = {
 }
 
 export type { ChaosFaultKind }
-export { adjudicationDocketItemSchema }

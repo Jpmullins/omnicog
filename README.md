@@ -292,7 +292,7 @@ node build/src/daemon/cli.js org verify-ledger path/to/run.jsonl
 npm run bench -- all --seed 2026 --trials 24 --format markdown
 ```
 
-Offline verification (`npm run check && npm test && npm run build`) exercises the full kernel, runtime, benchmark CLI, daemon control plane, MCP gating, and React SSR UI instruments (118 passing tests) under deterministic `synthetic_harness` and `simulated_demo` modes. Live multi-family paid API evaluations (`live_provider` mode) require configured provider credentials in **Connections**.
+Offline verification (`npm run check && npm test && npm run build`) exercises the full kernel, runtime, benchmark CLI, daemon control plane, MCP gating, and React SSR UI instruments (119 passing tests) under deterministic `synthetic_harness` and `simulated_demo` modes. Live multi-family paid API evaluations (`live_provider` mode) require configured provider credentials in **Connections**.
 
 ## Release status
 

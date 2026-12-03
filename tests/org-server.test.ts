@@ -4,9 +4,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { swarmMcpServer } from '../src/daemon/mcp.js'
+import { OrgService } from '../src/daemon/org-service.js'
 import { serve } from '../src/daemon/server.js'
 import { call } from '../src/daemon/transport.js'
 import type { KnowledgeCrystal, OrgState } from '../src/kernel/types.js'
@@ -327,6 +329,130 @@ test('Daemon /orgs enforces live provider availability pre-flight and executes l
   } finally {
     await shutdownDaemon(running)
     await new Promise<void>(resolve => { mockLlm.close(() => resolve()); mockLlm.closeAllConnections() })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('OrgService cleanly persists close() cancellations, reconciles crashed runs synchronously on startup, supports non-blocking resolveDocket, and hydrates post-restart chaos injection', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cie-lifecycle-'))
+  let releaseSlow: (() => void) | undefined
+  const slowLlm = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c as Buffer)
+    await new Promise<void>(resolve => {
+      releaseSlow = resolve
+      req.once('close', resolve)
+    })
+    if (res.writableEnded) return
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({
+      id: 'slow-1',
+      model: 'mock-model',
+      choices: [{ message: { content: JSON.stringify({ stance: 'support', scopeRef: 'repo://x', neutralPremise: 'OK', evidenceReceiptIds: [] }) } }],
+      usage: { prompt_tokens: 100, completion_tokens: 40 },
+    }))
+  })
+  await new Promise<void>((resolve, reject) => {
+    slowLlm.once('error', reject)
+    slowLlm.listen(0, '127.0.0.1', resolve)
+  })
+  const addr = slowLlm.address()
+  if (!addr || typeof addr === 'string') throw new Error('Expected TCP port')
+  const baseUrl = `http://127.0.0.1:${addr.port}/v1`
+
+  const providers = [
+    { id: 'anthropic-primary', name: 'a', kind: 'compatible' as const, baseUrl, model: 'claude-sonnet-4-5' },
+    { id: 'openai-primary', name: 'o', kind: 'compatible' as const, baseUrl, model: 'gpt-5' },
+    { id: 'google-primary', name: 'g', kind: 'compatible' as const, baseUrl, model: 'gemini-2.5-pro' },
+    { id: 'local-vllm', name: 'v', kind: 'compatible' as const, baseUrl, model: 'llama-3.3-70b-instruct' },
+  ]
+  const resolver = {
+    listProviders: () => providers,
+    getProviderKey: () => '',
+    isProviderAvailable: () => true,
+  }
+
+  let service = new OrgService(dir, resolver)
+  try {
+    // 1. Launch live run against slow server (do not await settled), then gracefully close()
+    const inFlight = await service.startRun('org.living-research-institute', {
+      objective: 'Test graceful shutdown persistence',
+      artifactRef: 'repo://shutdown-test',
+      versionPins: { 'repo://shutdown-test': 'v1' },
+      simulateDemo: false,
+      awaitSettled: false,
+    })
+    assert.equal(inFlight.status, 'running')
+
+    // Also start a demo run that pauses awaiting_docket so we can verify post-restart injectChaos + non-blocking resolveDocket
+    const paused = await service.startRun('org.living-research-institute', {
+      objective: 'Test post-restart chaos and async docket resolution',
+      artifactRef: 'repo://docket-test',
+      versionPins: { 'repo://docket-test': 'v1' },
+      simulateDemo: true,
+      demoScenario: 'minority_veto',
+      awaitSettled: true,
+    })
+    assert.equal(paused.status, 'awaiting_docket')
+
+    await service.close()
+    releaseSlow?.()
+
+    // Verify SQLite org_runs directly: NO split-brain — canceled run must already have status='canceled' + certificate!
+    const dbCheck = new DatabaseSync(join(dir, 'orgs.sqlite'))
+    try {
+      const row = dbCheck.prepare('SELECT status, state_json FROM org_runs WHERE run_id = ?').get(inFlight.runId) as { status: string; state_json: string }
+      assert.equal(row.status, 'canceled')
+      const state = JSON.parse(row.state_json) as OrgState
+      assert.equal(state.status, 'canceled')
+      assert.equal(state.certificate?.verdict, 'canceled')
+      assert.equal(state.certificate?.effectiveIndependentVotes, 0)
+
+      // 2. Simulate an unclean SIGKILL crash by forcing a row back to 'running' with its pre-cancel state
+      const crashedState: OrgState = { ...state, status: 'running', certificate: undefined }
+      dbCheck.prepare('DELETE FROM org_events WHERE run_id = ? AND seq > 1').run(inFlight.runId)
+      dbCheck.prepare(`UPDATE org_runs SET status = 'running', state_json = ? WHERE run_id = ?`).run(JSON.stringify(crashedState), inFlight.runId)
+    } finally {
+      dbCheck.close()
+    }
+
+    // Reopen OrgService: startup reconciliation MUST complete SYNCHRONOUSLY before constructor returns!
+    service = new OrgService(dir, resolver)
+    const reconciled = service.getRunDetail(inFlight.runId)
+    assert.ok(reconciled)
+    assert.equal(reconciled.state.status, 'canceled')
+    assert.equal(reconciled.ledgerValid, true)
+
+    // 3. Post-restart injectChaos on persisted awaiting_docket run MUST hydrate and succeed!
+    const injected = service.injectChaos(paused.runId, {
+      roleId: 'synthesizer-delta',
+      faultKind: 'timeout',
+      detail: 'Post-restart chaos drill',
+    })
+    assert.equal(injected.ok, true)
+
+    // 4. Non-blocking resolveDocket (awaitSettled: false) returns immediately and completes cleanly in background
+    const pausedDetail = service.getRunDetail(paused.runId)!
+    const openDocket = pausedDetail.state.dockets.find(d => d.status === 'open')!
+    const immediate = await service.resolveDocket(paused.runId, openDocket.id, {
+      ruling: 'uphold_minority',
+      rationale: 'Async ruling test',
+      awaitSettled: false,
+    })
+    assert.equal(immediate.dockets.find(d => d.id === openDocket.id)?.status, 'resolved')
+
+    // Wait briefly for background settle
+    for (let i = 0; i < 20; i++) {
+      const cur = service.getRunDetail(paused.runId)
+      if (cur?.state.status === 'rejected') break
+      await new Promise(r => setTimeout(r, 20))
+    }
+    const settled = service.getRunDetail(paused.runId)!
+    assert.equal(settled.state.status, 'rejected')
+    assert.equal(settled.ledgerValid, true)
+  } finally {
+    await service.close()
+    await new Promise<void>(resolve => { slowLlm.close(() => resolve()); slowLlm.closeAllConnections() })
     rmSync(dir, { recursive: true, force: true })
   }
 })

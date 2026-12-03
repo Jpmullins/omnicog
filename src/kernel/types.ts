@@ -384,7 +384,6 @@ export type OrgRunStatus =
 export type OrgEvent =
   | { type: 'run_started'; at: number; objective: string; artifactRef: string; versionPins: Record<string, string> }
   | { type: 'phase_started'; at: number; phaseId: string; round: number; participants: string[]; visibility: VisibilityMask }
-  | { type: 'budget_reserved'; at: number; reservation: BudgetReservation }
   | { type: 'evidence_recorded'; at: number; receipt: EvidenceReceipt }
   | { type: 'claim_submitted'; at: number; claim: InternalClaimRecord; inference: InferenceReceipt; reservationId?: string }
   | { type: 'role_failed'; at: number; phaseId: string; roleId: string; error: string; reservationId?: string; costUsd?: number; tokens?: number }

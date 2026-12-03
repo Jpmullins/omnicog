@@ -273,7 +273,7 @@ function finalizeRun(
       }
     : undefined
 
-  const n = Math.max(1, state.internalClaims.length)
+  const n = state.internalClaims.length
   const priorMeanRho = families.length >= 3 ? 0.18 : families.length === 2 ? 0.35 : 0.72
   const effectiveIndependentVotes = computeEffectiveSampleDiagnostic(n, priorMeanRho)
 

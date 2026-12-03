@@ -10,6 +10,7 @@ import {
   evaluateArtifactMutations,
   eventsToObservation,
   HashChainedLedger,
+  reduceOrg,
   sha256Hex,
   tombstoneCrystal,
   verifyCertificateSignature,
@@ -247,6 +248,7 @@ export class OrgService {
   private readonly activeRuns = new Map<string, ActiveRunHandle>()
   private readonly busyRuns = new Set<string>()
   private closing = false
+  private dbClosed = false
   onChange?: () => void
 
   constructor(
@@ -335,8 +337,9 @@ export class OrgService {
   }
 
   /**
-   * Transitions any runs left in `running`/`queued` after an unclean crash (SIGKILL/OOM)
-   * cleanly to `canceled` in the hash-chained ledger while leaving `awaiting_docket` runs intact.
+   * Synchronously transitions any runs left in `running`/`queued` after an unclean crash
+   * (SIGKILL/OOM) cleanly to `canceled` in the hash-chained ledger while leaving
+   * `awaiting_docket` runs intact.
    */
   private reconcileInterruptedRunsOnStartup(): void {
     const rows = this.db
@@ -351,10 +354,11 @@ export class OrgService {
       }[]
 
     for (const row of rows) {
+      let ledger: HashChainedLedger | undefined
       try {
         const persisted = JSON.parse(row.state_json) as OrgState
         const entries = this.getRunEvents(row.run_id)
-        const ledger = this.makeLedger(row.run_id)
+        ledger = this.makeLedger(row.run_id)
         const replayed = OrgRunner.replayPrefixToState({
           newRunId: row.run_id,
           sourceRunId: row.run_id,
@@ -368,32 +372,30 @@ export class OrgService {
           fallbackVersionPins: persisted.versionPins,
           fallbackStartedAt: persisted.startedAt,
         })
-        const runner = new OrgRunner(
-          {
-            runId: row.run_id,
-            spec: persisted.spec,
-            orgSpecHash: persisted.orgSpecHash,
-            objective: persisted.objective,
-            artifactRef: persisted.artifactRef,
-            versionPins: persisted.versionPins,
-            signingSecret: this.signingSecret,
-            gateway: createDemoGateway('clean_verify'),
-            ledger,
-          },
-          { state: replayed.state, pendingCommands: [] },
-        )
-        void runner.cancel('Daemon restarted unexpectedly while run was in flight.').then(finalState => {
-          if (!this.closing) {
-            this.persistRunState(finalState, {
-              executionMode: row.execution_mode,
-              demoScenario: row.demo_scenario ?? undefined,
-              parentRunId: row.parent_run_id ?? undefined,
-              forkedFromSeq: row.forked_from_seq ?? undefined,
-            })
+        let finalState = replayed.state
+        if (finalState.status === 'running' || finalState.status === 'queued') {
+          const cancelEvent = {
+            type: 'run_canceled' as const,
+            at: Date.now(),
+            reason: 'Daemon restarted unexpectedly while run was in flight.',
           }
+          const step = reduceOrg(finalState, cancelEvent, this.signingSecret)
+          ledger.append(row.run_id, cancelEvent)
+          for (const auditEvent of step.auditEvents) {
+            ledger.append(row.run_id, auditEvent)
+          }
+          finalState = step.state
+        }
+        this.persistRunState(finalState, {
+          executionMode: row.execution_mode,
+          demoScenario: row.demo_scenario ?? undefined,
+          parentRunId: row.parent_run_id ?? undefined,
+          forkedFromSeq: row.forked_from_seq ?? undefined,
         })
       } catch {
         // Never prevent daemon startup if an old corrupted row cannot be replayed
+      } finally {
+        ledger?.close()
       }
     }
   }
@@ -557,7 +559,7 @@ export class OrgService {
   }
 
   private upsertCrystals(crystals: readonly KnowledgeCrystal[]): void {
-    if (crystals.length === 0 || this.closing) return
+    if (crystals.length === 0 || this.dbClosed) return
     const stmt = this.db.prepare(`
       INSERT INTO org_crystals (id, org_id, status, crystal_json, updated_at)
       VALUES (?, ?, ?, ?, ?)
@@ -613,7 +615,7 @@ export class OrgService {
   }
 
   private upsertPrecedents(precedents: readonly HumanPrecedent[]): void {
-    if (precedents.length === 0 || this.closing) return
+    if (precedents.length === 0 || this.dbClosed) return
     const stmt = this.db.prepare(`
       INSERT OR IGNORE INTO org_precedents (id, org_id, docket_id, precedent_json, created_at)
       VALUES (?, ?, ?, ?, ?)
@@ -624,7 +626,7 @@ export class OrgService {
   }
 
   private persistRunState(state: OrgState, meta: RunMeta): void {
-    if (this.closing) return
+    if (this.dbClosed) return
     this.db
       .prepare(`
         INSERT INTO org_runs (run_id, org_id, status, execution_mode, demo_scenario, parent_run_id, forked_from_seq, state_json, started_at, updated_at)
@@ -942,15 +944,30 @@ export class OrgService {
         throw new Error(`Docket "${docketId}" is already resolved.`)
       }
 
-      const nextState = await this.trackHandleWork(
+      const { state: immediateState, work } = handle.runner.startDocketResolution(docketId, req.ruling, req.rationale)
+      this.persistRunState(immediateState, handle.meta)
+      const tracked = this.trackHandleWork(
         handle,
-        handle.runner.resolveDocket(docketId, req.ruling, req.rationale),
+        work.then(finalState => {
+          this.persistRunState(finalState, handle.meta)
+          return finalState
+        }).finally(() => {
+          this.persistRunState(handle.runner.getState(), handle.meta)
+          if (handle.runner.isTerminal()) {
+            handle.runner.ledger.close()
+            this.activeRuns.delete(runId)
+          }
+          this.emitChange()
+        }),
       )
-      this.persistRunState(nextState, handle.meta)
-      if (handle.runner.isTerminal()) {
-        handle.runner.ledger.close()
-        this.activeRuns.delete(runId)
+
+      if (req.awaitSettled === false) {
+        tracked.catch(() => undefined)
+        this.emitChange()
+        return immediateState
       }
+
+      const nextState = await tracked
       this.emitChange()
       return nextState
     } finally {
@@ -983,11 +1000,15 @@ export class OrgService {
 
   injectChaos(runId: string, req: InjectChaosRequest): { ok: true; rule: ChaosFaultRule } {
     this.assertNotClosing()
-    const handle = this.activeRuns.get(runId)
+    let handle = this.activeRuns.get(runId)
     if (!handle) {
       const row = this.readPersistedRunRow(runId)
       if (!row) throw new OrgNotFoundError(`Unknown organization run "${runId}".`)
-      throw new Error(`Cannot inject chaos into inactive run "${runId}" (status: ${row.status}).`)
+      const persistedState = JSON.parse(row.state_json) as OrgState
+      if (persistedState.status !== 'awaiting_docket') {
+        throw new Error(`Cannot inject chaos into inactive run "${runId}" (status: ${row.status}).`)
+      }
+      handle = this.hydratePausedRun(runId, row)
     }
     const rule: ChaosFaultRule = {
       id: req.id ?? 'chaos-' + randomUUID().slice(0, 8),
@@ -1142,6 +1163,7 @@ export class OrgService {
           await handle.runner.cancel('Daemon shutting down')
         }
         await Promise.allSettled([...handle.inFlight])
+        this.persistRunState(handle.runner.getState(), handle.meta)
       } catch {
         // Ignore shutdown errors
       } finally {
@@ -1150,6 +1172,7 @@ export class OrgService {
     })
     await Promise.allSettled(shutdowns)
     this.activeRuns.clear()
+    this.dbClosed = true
     this.db.close()
   }
 }

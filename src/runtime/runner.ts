@@ -217,13 +217,14 @@ export class OrgRunner {
   }
 
   /**
-   * Resolves an open human Adjudication Docket and resumes execution until completion or next docket.
+   * Synchronously records a human Adjudication Docket ruling and launches any resulting
+   * continuation work, returning both the immediate post-ruling state and the settled promise.
    */
-  async resolveDocket(
+  startDocketResolution(
     docketId: string,
     ruling: NonNullable<AdjudicationDocketItem['ruling']>,
     rationale: string,
-  ): Promise<OrgState> {
+  ): { state: OrgState; work: Promise<OrgState> } {
     const commands = this.applyEvent({
       type: 'docket_resolved',
       at: Date.now(),
@@ -231,17 +232,32 @@ export class OrgRunner {
       ruling,
       rationale,
     })
-    if (commands.length > 0) {
-      await this.trackWork(this.executeCommands(commands))
-    }
-    // If siblings were still in flight when an oracle docket was resolved, await their completion too
-    if (this.activeWork.size > 0) {
-      await Promise.allSettled([...this.activeWork])
-    }
-    if (this.shadowPromise && this.isTerminal()) {
-      await this.shadowPromise
-    }
-    return this.state
+    const immediateState = this.state
+    const work = (async (): Promise<OrgState> => {
+      if (commands.length > 0) {
+        await this.trackWork(this.executeCommands(commands))
+      }
+      // If siblings were still in flight when an oracle docket was resolved, await their completion too
+      if (this.activeWork.size > 0) {
+        await Promise.allSettled([...this.activeWork])
+      }
+      if (this.shadowPromise && this.isTerminal()) {
+        await this.shadowPromise
+      }
+      return this.state
+    })()
+    return { state: immediateState, work }
+  }
+
+  /**
+   * Resolves an open human Adjudication Docket and resumes execution until completion or next docket.
+   */
+  async resolveDocket(
+    docketId: string,
+    ruling: NonNullable<AdjudicationDocketItem['ruling']>,
+    rationale: string,
+  ): Promise<OrgState> {
+    return this.startDocketResolution(docketId, ruling, rationale).work
   }
 
   /**

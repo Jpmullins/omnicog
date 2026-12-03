@@ -36,6 +36,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   const [error, setError] = useState<string>()
 
   const selectedRunIdRef = useRef<string | undefined>(undefined)
+  const snapshotRef = useRef<OrgSnapshot>(EMPTY_ORG_SNAPSHOT)
   const snapshotSeqRef = useRef(0)
   const detailSeqRef = useRef(0)
   const mountedRef = useRef(true)
@@ -79,6 +80,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
     try {
       const snap = await invokeOrg<OrgSnapshot>({ type: 'snapshot' })
       if (!mountedRef.current || seq !== snapshotSeqRef.current) return
+      snapshotRef.current = snap
       setSnapshot(snap)
       setSelectedOrgId(cur => (cur && snap.orgs.some(o => o.id === cur)) ? cur : snap.orgs[0]?.id)
       const currentRun = selectedRunIdRef.current
@@ -89,6 +91,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
         setSelectedRunId(activeId)
         await loadRunDetails(activeId)
       } else {
+        detailSeqRef.current += 1
         selectedRunIdRef.current = undefined
         setSelectedRunId(undefined)
         setRunDetail(undefined)
@@ -178,9 +181,14 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   }
 
   const handleResolveDocket = async (runId: string, docketId: string, req: ResolveDocketRequest): Promise<void> => {
+    const runMeta = snapshotRef.current.runs.find(r => r.runId === runId)
+    const payload: ResolveDocketRequest = {
+      ...req,
+      awaitSettled: req.awaitSettled ?? (runMeta ? runMeta.executionMode === 'simulated_demo' : false),
+    }
     await withBusy(
       async () => {
-        await invokeOrg({ type: 'resolveDocket', runId, docketId, payload: req })
+        await invokeOrg({ type: 'resolveDocket', runId, docketId, payload })
       },
       () => runId,
     )
