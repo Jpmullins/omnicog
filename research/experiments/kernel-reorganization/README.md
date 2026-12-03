@@ -14,6 +14,19 @@ This study exercises the production kernel's adaptive charter transition in a co
 
 Production approval still depends on the quality of the registered calibration and route. Live transfer, performance across model families, and deployment resource costs require separate evidence.
 
+## Results
+
+The one-reading controller selected the preferred action in 69/128 (53.9%) first loops and 67/128 (52.3%) second loops. The conditional compiler used one example from each of 192 calibration episodes. In the 101 clean cases, it observed 54 false rejections and an adjusted upper bound of 0.635. In the 91 flawed cases, it observed 44 false approvals and an adjusted upper bound of 0.591. Both were below the registered pilot ceiling of 0.70.
+
+Across 896 held-out cycles, the adaptive kernel changed the charter 382 times. It encountered the same 115 disturbances as both controls and made the same decisions as fixed three in every cycle. It used 2,174 readings against fixed three's 2,688, saving 514 readings (19.1%). Each arm issued 3,584 scripted submissions. The comparison measures reading allocation under the registered policy. Provider calls, token prices, and live-model performance need their own measurements.
+
+| Held-out contrast | Change in episode loss (adjusted interval) | Change in episode readings (adjusted interval) |
+| :--- | ---: | ---: |
+| Adaptive minus fixed two | +1.98 [−2.99, 7.28] | +5.97 [5.28, 6.64] |
+| Adaptive minus fixed three | 0.00 [0.00, 0.00] | −8.03 [−8.72, −7.36] |
+
+The fixed-two policy used fewer readings, and its loss contrast includes zero. The zero-width contrast against fixed three reflects the registered action equivalence. The evidence verifier regenerates each journal head, independently replays every action trajectory, and checks the full sample journal for an adaptive switch. [Preregistered commit](https://github.com/Jpmullins/omnicog/commit/5bb9f28f3853f5dd951c35ed24f62e6be828d906) · [Archived run](run.json.gz) · [Manifest and report digests](summary.json)
+
 ## Reproduce
 
 ```sh

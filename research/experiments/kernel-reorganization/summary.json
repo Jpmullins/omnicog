@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "969bf090855026f19f915e260c6480e741ecc647a4be0fc873c385f4225ba1bb",
+  "complete": true,
+  "reports": [
+    {
+      "id": "kernel-reorganization",
+      "kind": "reorganization-study",
+      "inputHash": "8ecd85289b009b479029e3f7a95fdac1fc1f5909e87cb99e1720776a36a28cea",
+      "report": "run.json.gz",
+      "complete": true,
+      "reportHash": "d983a868d98fbf4bf5d4883b42a955689ab9e2cecd9dda5d057e4753e5161b96"
+    }
+  ]
+}

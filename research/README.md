@@ -24,6 +24,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Controlled reviewer report faults](./experiments/reviewer-faults/README.md) records the 20% report intervention and matched model trajectories.
 - [Best-of-two shadow benchmark](./experiments/viability-shadow/README.md) defines the stronger baseline and amended input allowances.
 - [Adaptive compiler transfer study](./experiments/adaptive-compiler/README.md) compares a frozen contextual selector with three fixed resource allocations on a separate continuing workload.
+- [Continuing kernel reorganization study](./experiments/kernel-reorganization/README.md) measures a qualified mid-run charter change against two fixed reading allocations through the production reducer and journal.
 - [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.

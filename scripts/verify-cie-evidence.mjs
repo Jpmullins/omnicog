@@ -8,6 +8,7 @@ import { continuingExperimentSchema } from '../build/src/bench/continuing-runner
 import {
   compareWithInformedControl, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
+import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms, memoryWorld } from '../build/src/bench/memory-environment.js'
 import { memoryExperimentSchema, memoryStudySummary } from '../build/src/bench/memory-runner.js'
 import { assessMetrology } from '../build/src/bench/metrology.js'
@@ -287,9 +288,37 @@ for (const episode of compilerReport.episodes) {
     assert.equal(arm.totalReadings, arm.trace.reduce((total, step) => total + step.readings, 0))
   }
 }
+const reorganizationStudy = await compressed('kernel-reorganization/run.json.gz')
+const reorganizationPlan = kernelReorganizationStudySchema.parse(await json('kernel-reorganization/plan.json'))
+const reorganizationSummary = await json('kernel-reorganization/summary.json')
+assert.equal(hashJson(await json('kernel-reorganization/manifest.json')), reorganizationSummary.manifestHash)
+assert.equal(hashJson(reorganizationPlan), reorganizationSummary.reports[0].inputHash)
+assert.equal(hashJson(reorganizationStudy), reorganizationSummary.reports[0].reportHash)
+assert.deepEqual(regular(runKernelReorganizationStudy(reorganizationPlan)), reorganizationStudy)
+assert.equal(reorganizationStudy.eligible, true)
+const reorganizationSample = replayJournal(reorganizationStudy.sampleJournal)
+assert.equal(reorganizationSample.state.reorganizationHistory[0].rule, 'consult-handoff')
+assert.ok(reorganizationStudy.episodes.some(episode => episode.adaptive.cycles.some(cycle => cycle.head === reorganizationSample.head.hash)))
+for (const episode of reorganizationStudy.episodes) {
+  const world = { kind: reorganizationPlan.environment, seed: episode.seed,
+    shockProbability: reorganizationPlan.shockProbability, feedbackDelay: reorganizationPlan.feedbackDelay }
+  for (const arm of ['two', 'three', 'adaptive']) {
+    let state = initialControlState()
+    for (const cycle of episode[arm].cycles) {
+      state = stepEnvironment(world, state, cycle.action)
+      assert.deepEqual(cycle.transition, state.history.at(-1))
+      assert.equal(cycle.calls, 4)
+      assert.equal(cycle.reorganized, arm === 'adaptive' && cycle.split)
+      assert.equal(cycle.readings, arm === 'three' || cycle.reorganized ? 3 : 2)
+    }
+    assert.equal(summarizeTrajectory(state.history).cumulativeLoss, episode[arm].cumulativeLoss)
+  }
+  assert.deepEqual(episode.adaptive.cycles.map(cycle => cycle.transition), episode.three.cycles.map(cycle => cycle.transition))
+}
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
-  memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls, compilerEpisodes: compilerReport.episodes.length }))
+  memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
+  reorganizationEpisodes: reorganizationStudy.episodes.length }))
