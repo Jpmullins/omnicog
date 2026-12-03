@@ -4,7 +4,20 @@
 
 ---
 
-## 1. Verified Mapping of `src/` to $S = (A, G, P, E, B, M)$
+## Implementation evidence on `codex/cie-suite`
+
+The audit below describes the original desktop execution engine. An independent institutional runner now implements the experiment path and feeds journal evidence into the desktop Observatory. The [published stage reviews](../implementation-and-verification.md) document the underlying checks.
+
+| §19 items | Institutional testbed coverage | Remaining work |
+| :--- | :--- | :--- |
+| 1–4 | OpenAI, Anthropic, Gemini, compatible models, and metered A2A. Prompt and config digests, explicit decoding, and allowance settings. | Independently evaluate vendor and version parity. Broad logprob telemetry and exact model re-execution need route-specific work. |
+| 5–7 | Per-phase visibility, separate authority, deterministic adjudication, and synthetic continuing environments with actual model inference. | Arbitrary reactive graphs, independent corpora, and workload-specific graded environments. |
+| 8–10 | A replayable hash-linked journal, pinned evidence, authenticated export, and external head verification. | External attestations and coverage of additional sandbox and provider event paths. |
+| 11–12 | Controlled false or superseded draft reports, Jeffreys-smoothed measurement, absolute-agreement ICC, and paired task- or episode-level statistics. | Full reviewer fault sweep, attribution interventions, cross-family factor calibration, and power validation. |
+| 13–15 | Metered distributed A2A, durable pause and resume, billed token and cost measurements, and deterministic CSV and continuing graders. | Active FLOPs, broader verifier adapters, remote load and recovery evidence across host failures. |
+| 16–18 | Versioned pinned plans, paired trials, separate calibration and holdout, and reproducible uncertainty estimates from the archived model receipts. | Larger rollouts, independent model families, simultaneous uncertainty for multi-objective effects, and the full preregistered gate studies. |
+
+## 1. Original mapping of `src/` to $S = (A, G, P, E, B, M)$
 
 | Component | Verified Actual Capabilities in `src/` | Verified Gaps & Hidden Constraints in `src/` |
 | :--- | :--- | :--- |

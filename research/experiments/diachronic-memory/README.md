@@ -26,6 +26,8 @@ node build/src/daemon/cli.js org compare-memory \
 
 The extended single agent deferred on both early decisions in all four calibration episodes. Preferred-action accuracy was 0% in both loops and mean regret was two units in each. All 440 calls were metered. The study used 88,035 input and 16,793 output tokens. All 144 final institutional decisions were valid.
 
+Let $p$ be the probability that the live measurement exceeds the current threshold. The expected regret of release, hold, and defer is $8(1-p)$, $6p$, and $2$, respectively. Deferral minimizes expected regret for $p \in [1/3, 3/4]$, including the balanced prior $p=1/2$ before the first evidence arrives. The early gate measures failure to identify the best committed decision. A calibrated agent can qualify by deferring under genuine uncertainty.
+
 | Twelve-cycle holdout | Verified memory | Ordinary retrieval | Memory disabled |
 | :--- | ---: | ---: | ---: |
 | Mean cumulative regret per episode | 8 | 20 | 25 |
