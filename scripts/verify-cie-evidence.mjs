@@ -31,6 +31,7 @@ import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrolo
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
 import { amendedSmolPlans, choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, replayFreshChoicePair, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
+import { analyzeMirroredResources } from '../research/experiments/mirrored-viability/analysis.mjs'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -1439,6 +1440,8 @@ for (const report of mirror.reports) {
   assert.ok(report.summary.bayes.meanLoss < report.summary.shadow.meanLoss)
 }
 assert.equal(mirrorMeasured, mirror.used.inferenceCalls)
+const mirroredResources = analyzeMirroredResources(await json(mirrorFolder + '/plan.json'), mirror)
+assert.deepEqual(mirroredResources, await json(mirrorFolder + '/resources.json'))
 
 const handoffPlan = handoffStudySchema.parse(await json('open-ended-handoff/plan.json'))
 const handoffCorpus = generateHandoffCorpus(handoffPlan.corpus)

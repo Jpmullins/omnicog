@@ -32,3 +32,18 @@ The registered study completed all 3,408 measured model calls across two environ
 The table reports mean cumulative loss per ten-cycle episode. The preregistered organization-minus-best-of-two difference was −0.31 in service capacity (97.5% paired interval −1.25 to 0.00) and −0.53 in evidence continuity (−3.01 to 1.94). Neither interval met the registered criterion for an organizational advantage. The extended single controller also had slightly lower mean loss than the organization in both environments. One best-of-two selection in evidence continuity fell outside the submitted actions, and the registered hedge fallback handled it.
 
 The Bayesian control had the lowest mean loss with zero model calls. Its losses were lower than the organization's by 5.98 in service capacity (descriptive 95% paired interval −1.66 to 14.85) and by 17.68 in evidence continuity (8.82 to 26.69). The control used the simulator's known response and transition model. In service capacity, its mean loss in the first two cycles was identical to all three model policies at 5.80. Its mean loss over the later eight cycles was 13.75, compared with 19.33 for the single model and 19.73 for the organization. This comparison establishes a control for these two simulated processes and this pinned model route.
+
+### Measured inference use
+
+The model policies shared the same reserved token ceiling. The completed holdout calls gave these means per ten-cycle episode. The Bayesian control made zero model calls. [Receipt-derived analysis](resources.json)
+
+| Environment | Policy | Model calls | Input tokens | Output tokens |
+| :--- | :--- | ---: | ---: | ---: |
+| Service capacity | Extended single | 10 | 5,231 | 509 |
+| Service capacity | Organization | 30 | 16,646 | 1,705 |
+| Service capacity | Best-of-two | 30 | 16,733 | 1,673 |
+| Evidence continuity | Extended single | 10 | 5,428 | 592 |
+| Evidence continuity | Organization | 30 | 17,306 | 1,812 |
+| Evidence continuity | Best-of-two | 30 | 17,406 | 1,779 |
+
+The organization used 3.2 times the total tokens of the extended single in each environment. It also had a higher mean loss in both. The organization used fewer input tokens and more output tokens than best-of-two in both environments, so their cost ranking depends on the separately priced input and output. The registered local route assigned both prices zero. The resource follow-up is descriptive. It averages the two worlds within each held-out seed and resamples the 12 independent seed pairs per environment for 95% intervals. [Analysis code](analysis.mjs) · [Paired estimates](resources.json)
