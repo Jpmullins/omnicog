@@ -47,6 +47,14 @@ Antigravity's five implementation commits continue the original research foundat
 | Learned compiler and Experiment 5 | The implemented compiler screens charter candidates against registered evidence and budgets. The calibrated panel and safe report checks cover parts of the proposed specialist workflow. | Measure out-of-domain adaptive selection and train and evaluate the proposed 7B–32B specialists on independent corpora. |
 | Company and longer-horizon work | The product and commercial documents are reconciled with the observed implementation and evidence. | Buyer validation, signed deployments, formal compliance attestations, and the longer-horizon collaboration and viability studies require their own evidence. |
 
+## Packaged verification and dependency review
+
+The integrated package matrix passed on Linux amd64 and arm64 and macOS x64 and arm64 at [`b4441ab`](https://github.com/Jpmullins/omnicog/commit/b4441ab95849b01e65448a0648fa18c0a95b1ab5). The package tests exercised the desktop replay and both MCP entry points. macOS packages used ad hoc signatures for verification. [Linux package run](https://github.com/Jpmullins/omnicog/actions/runs/47017028744) · [macOS package run](https://github.com/Jpmullins/omnicog/actions/runs/47017028627)
+
+A clean source checkout of [`9ac3002`](https://github.com/Jpmullins/omnicog/commit/9ac30026854e0f5e4085e88f709eb45846322e29) passed 146 tests and replayed all archived study evidence. Its extracted ARM64 Debian package verified the live counterfactual fork, exported four spans from the A2A journal, and exposed the unified benchmark command. The local QA package SHA-256 was `40ed94c196c32725668fe04bf0e215bbd2ba635da374c4b0dfe811755414f70d`. [Linux release-candidate package run](https://github.com/Jpmullins/omnicog/actions/runs/47018155100) · [macOS release-candidate package run](https://github.com/Jpmullins/omnicog/actions/runs/47018154994)
+
+The production dependency scan reports one upstream Zod advisory through four package entries in the renderer dependency tree. Workspace imports have a byte limit and bounded component schemas. An extracted-package check confirmed that the existing collection-bounds backport is active in both nested renderer installations. The formal dependency advisory remains open in the version scan, and current A2UI packages still require Zod 3. [Upstream advisory](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)
+
 ## Review log
 
 | Stage | Published review | Evidence |
@@ -83,3 +91,4 @@ Antigravity's five implementation commits continue the original research foundat
 | Context probe entry points | [`b4441ab`](https://github.com/Jpmullins/omnicog/commit/b4441ab95849b01e65448a0648fa18c0a95b1ab5) | Reran the fetched probe integration and checked a source archive from a clean Node install. All 145 tests and the archive verifier passed. |
 | Live paired-context preregistration | [`7cc4873`](https://github.com/Jpmullins/omnicog/commit/7cc487374b67d3dfccedd97f55e96c29f868fac8) | Fetched the four-panel plan and reran the context probe test before inference. |
 | Canceled docket replay | [`ca963eb`](https://github.com/Jpmullins/omnicog/commit/ca963eb96b4cac1b46b5fc62e7cd4e858b8daf0a) | Fetched the stage and reran all three institutional replay tests, including cursor-safe display before and after cancellation. The full suite passed 146 tests and the desktop build completed locally. |
+| Shadow and context results | [`9ac3002`](https://github.com/Jpmullins/omnicog/commit/9ac30026854e0f5e4085e88f709eb45846322e29) | Fetched the repository and independently replayed the 688-call shadow archive and all 220 paired-context draws. The clean integrated checkout passed 146 tests; the original Antigravity checkout passed 113. |
