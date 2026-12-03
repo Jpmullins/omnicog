@@ -25,7 +25,7 @@ const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'me
   'reorganization-study', 'live-reorganization-study', 'specialist-corpus', 'specialist-reference', 'specialist-evaluation', 'handoff-study'])
 type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
-const checkpointStages = new Set<StageKind>(['compare', 'compare-memory', 'memory-sentinel', 'live-reorganization-study'])
+const checkpointStages = new Set<StageKind>(['compare', 'compare-memory', 'memory-sentinel', 'live-reorganization-study', 'handoff-study'])
 export const suiteManifest = z.strictObject({
   version: z.literal(1),
   stages: z.array(z.strictObject({
@@ -104,7 +104,7 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     }
     case 'handoff-study': {
       const plan = handoffStudySchema.parse(input)
-      return () => runHandoffStudy(plan, credentials, signal)
+      return () => runHandoffStudy(plan, credentials, signal, checkpointPath)
     }
   }
 }

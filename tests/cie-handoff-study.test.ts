@@ -8,7 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { checkedHandoff, generateHandoffCorpus, scoreHandoff } from '../src/bench/handoff-corpus.js'
-import { handoffRequest, handoffStudySchema, interpretHandoff, runHandoffStudy } from '../src/bench/handoff-study.js'
+import { generateStudyHandoffs, handoffRequest, handoffStudySchema, interpretHandoff, runHandoffStudy } from '../src/bench/handoff-study.js'
 import { hashJson } from '../src/kernel/canonical.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 
@@ -131,4 +131,63 @@ test('The benchmark CLI compares raw and checked handoffs with fully generated p
   assert.equal(result.holdout.decisions.learned.correct, corpus.holdout.length)
   assert.equal(result.holdout.invalidPackets, 0)
   assert.equal(result.holdout.metadataLeaks, 0)
+})
+
+test('Published handoffs admit only exact source-backed claims and replay without additional inference', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'omnicog-published-handoff-'))
+  t.after(() => rm(directory, { recursive: true, force: true }))
+  const pass = { s: 'O', c: [2, 2] }
+  const failure = { s: 'F', c: [0, 0] }
+  const make = (family: string, id: string, browsers: object) => ({ id, coverage: 'partial',
+    target: { path: `/css/${family}/${id}.html`, browsers },
+    neighbors: [{ path: `/css/${family}/${id}-extra-pass.html`, browsers: { chrome: pass, firefox: pass, safari: pass } },
+      { path: `/css/${family}/${id}-extra-fail.html`, browsers: { chrome: failure, firefox: pass, safari: pass } }],
+  })
+  const plan = handoffStudySchema.parse({ version: 1, model: { id: 'fixture', revision: 'fixture-01' }, concurrency: 2,
+    route: { kind: 'compatible', id: 'fixture', endpoint: 'http://127.0.0.1:5040/v1', maxInputTokens: 8192,
+      maxOutputTokens: 512, inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, structuredReports: 'json-schema' },
+    budget: { ...zeroUsage, inferenceCalls: 20, inputTokens: 20 * 8192, outputTokens: 20 * 512 },
+    analysisSeed: 7, confidenceResamples: 100,
+    corpus: { version: 2, revision: 'a'.repeat(40), runs: { chrome: '1000000000', firefox: '2000000000', safari: '3000000000' },
+      calibration: [make('css-fonts', 'development', { chrome: pass, firefox: pass, safari: pass })],
+      holdout: [make('css-grid', 'approved', { chrome: pass, firefox: pass, safari: pass }),
+        make('css-grid', 'rejected', { chrome: failure, firefox: pass, safari: pass }),
+        make('css-grid', 'unknown', { chrome: pass, firefox: pass })] },
+  })
+  const corpus = generateStudyHandoffs(plan.corpus)
+  const dossiers = [...corpus.calibration, ...corpus.holdout]
+  let requests = 0
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body))
+    const input = JSON.parse(body.messages.at(-1).content)
+    const dossier = dossiers.find(item => item.scope === input.scope)!
+    assert.ok(dossier)
+    assert.equal(input.truth, undefined)
+    assert.equal(input.checks, undefined)
+    let content
+    if (body.structured_outputs.json) {
+      assert.deepEqual(input.records, dossier.documents)
+      const neighbor = dossier.documents.find(doc => JSON.parse(doc.excerpt).scope !== dossier.scope && JSON.parse(doc.excerpt).browser === 'safari')!
+      content = JSON.stringify({ claims: [...dossier.truth, { criterion: 'safari', scope: dossier.scope, limit: 0, observed: 0, references: [neighbor.id] }] })
+    } else if (input.records) content = dossier.expected
+    else content = scoreHandoff(dossier, input.packet).decision
+    return Response.json({ id: 'handoff-' + (++requests), choices: [{ finish_reason: 'stop', message: { content } }],
+      usage: { prompt_tokens: 80, completion_tokens: 12 } })
+  })
+  const path = join(directory, 'checkpoint.sqlite')
+  const result = await runHandoffStudy(plan, {}, t.signal, path)
+  assert.equal(result.complete, true)
+  assert.equal(result.spent.inferenceCalls, 20)
+  assert.equal(requests, 20)
+  assert.equal(result.byCoverage.partial.verified?.correct, 3)
+  assert.equal(result.byCoverage.partial.verified?.falseApprovals, 0)
+  assert.equal(result.byCoverage.partial.verified?.added, 3)
+  assert.equal(result.byCoverage.partial.verified?.refused, 3)
+  const missing = result.trials.find(item => item.id === 'unknown')!
+  assert.equal(missing.decisions.learned.choice, 'approve')
+  assert.equal(missing.decisions.verified?.choice, 'abstain')
+  assert.ok(missing.augmentation?.packet.claims.every(claim => claim.criterion !== 'safari'))
+  const replayed = await runHandoffStudy(plan, {}, t.signal, path)
+  assert.equal(JSON.stringify(replayed), JSON.stringify(result))
+  assert.equal(requests, 20)
 })

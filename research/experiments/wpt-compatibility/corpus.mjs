@@ -29,7 +29,7 @@ export function selectPublishedCases(reports, registration) {
   return balanced.flatMap(group => outcomes.map(outcome => group[outcome])).sort(order)
 }
 
-export async function readPublishedCases(folder = new URL('./', import.meta.url)) {
+export async function readPublishedReports(folder) {
   const registration = JSON.parse(await readFile(new URL('registration.json', folder), 'utf8'))
   assert.equal(registration.version, 1)
   assert.deepEqual(registration.sources.map(source => source.browser), [...wptBrowsers])
@@ -40,6 +40,11 @@ export async function readPublishedCases(folder = new URL('./', import.meta.url)
     assert.equal(contentHash(archive), source.sha256, 'A published WPT archive differs from its registered digest.')
     return [source.browser, JSON.parse(gunzipSync(archive))]
   })))
+  return { registration, reports }
+}
+
+export async function readPublishedCases(folder = new URL('./', import.meta.url)) {
+  const { registration, reports } = await readPublishedReports(folder)
   return { registration, cases: selectPublishedCases(reports, registration) }
 }
 

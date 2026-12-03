@@ -12,16 +12,19 @@ export const wptResult = z.strictObject({ s: z.enum(['O', 'P', 'F', 'S', 'E', 'N
 export const wptCase = z.strictObject({ path: wptPath, browsers: z.partialRecord(z.enum(wptBrowsers), wptResult) })
 export const wptCheck = z.strictObject({ id: identifier, kind: z.literal('wpt-cross-browser'), path: wptPath })
 
+export function wptNonpassing(result: z.infer<typeof wptResult> | undefined) {
+  if (!result) return undefined
+  if (result.s === 'O' || result.s === 'P') return result.c[1] - result.c[0]
+  if (result.s === 'F' || result.s === 'E' || result.s === 'C' || result.s === 'T') return 1
+}
+
 export function wptVerdict(input: z.infer<typeof wptCase>) {
   let passed = 0
   let nonpassing = 0
   for (const browser of wptBrowsers) {
-    const result = input.browsers[browser]
-    if (!result) continue
-    if (result.s === 'O' || result.s === 'P') {
-      if (result.c[0] === result.c[1]) passed++
-      else nonpassing++
-    } else if (result.s === 'F' || result.s === 'E' || result.s === 'C' || result.s === 'T') nonpassing++
+    const count = wptNonpassing(input.browsers[browser])
+    if (count === 0) passed++
+    else if (count !== undefined) nonpassing++
   }
   return { passed, nonpassing, unavailable: wptBrowsers.length - passed - nonpassing,
     finding: nonpassing ? 'contradicts' as const : passed === wptBrowsers.length ? 'supports' as const : 'inconclusive' as const }

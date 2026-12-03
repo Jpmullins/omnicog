@@ -39,13 +39,13 @@ const settings = {
     { id: 'illustrations', label: 'cleared illustrations', minimum: true },
   ] },
 } as const
-type Criterion = (typeof settings)[Family]['criteria'][number]
+type Criterion = { id: string; label: string; minimum: boolean }
 type Document = { id: string; sender: string; excerpt: string }
 
 const draw = (family: Family, seed: number, channel: string, span: number) =>
   Number.parseInt(hashJson({ family, seed, channel }).slice(0, 8), 16) % span
 
-function dossier(family: Family, seed: number, expected: Disposition) {
+function dossier(family: Family, seed: number, expected: Disposition): HandoffDossier {
   const { noun, criteria } = settings[family]
   const id = `${family}-${seed}`
   const scope = `scope-${draw(family, seed, 'scope', 9000) + 1000}`
@@ -92,7 +92,19 @@ function dossier(family: Family, seed: number, expected: Disposition) {
   return { id, family, scope, criteria, objective, documents, checks, truth, expected, coverage }
 }
 
-export type HandoffDossier = ReturnType<typeof dossier>
+export type HandoffDossier = {
+  id: string
+  family: string
+  scope: string
+  objective: string
+  criteria: readonly Criterion[]
+  documents: Document[]
+  checks: Claim[]
+  truth: Claim[]
+  expected: Disposition
+  coverage: 'complete' | 'partial'
+  procedure?: string
+}
 
 export function generateHandoffCorpus(plan: CorpusPlan) {
   const cohorts = [plan.calibration, ...plan.holdout]
@@ -137,6 +149,17 @@ export function checkedHandoff(dossier: HandoffDossier): HandoffPacket {
   const view = peerView(state, 'review')
   const visible = new Set(view.packets?.map(packet => packet.receiptId))
   return handoffPacketSchema.parse({ claims: view.evidence.filter(receipt => visible.has(receipt.id)).map(receipt => JSON.parse(receipt.summary)) })
+}
+
+export function verifiedHandoff(dossier: HandoffDossier, candidates: HandoffPacket) {
+  const valid = new Map(dossier.truth.map(claim => [claim.criterion, hashJson(canonical(claim))]))
+  const checks = new Map(dossier.checks.map(claim => [claim.criterion, claim]))
+  let refused = 0
+  for (const proposal of candidates.claims) {
+    if (valid.get(proposal.criterion) !== hashJson(canonical(proposal))) refused++
+    else if (!checks.has(proposal.criterion)) checks.set(proposal.criterion, proposal)
+  }
+  return { packet: checkedHandoff({ ...dossier, checks: [...checks.values()] }), added: checks.size - dossier.checks.length, refused }
 }
 
 export function scoreHandoff(dossier: HandoffDossier, packet: HandoffPacket) {
