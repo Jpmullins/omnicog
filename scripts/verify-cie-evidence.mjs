@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { createPublicKey } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { comparisonPlanSchema } from '../build/src/bench/comparison-runner.js'
 import { compilerStudySchema, runCompilerStudy } from '../build/src/bench/compiler-study.js'
@@ -23,10 +25,12 @@ import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { peerView } from '../build/src/kernel/reducer.js'
 import { usageKeys, zeroUsage } from '../build/src/kernel/spec.js'
+import { restoreInstitution } from '../build/src/runtime/org-backup.js'
 import { verifyOrganizationCertificate } from '../build/src/runtime/org-certificate.js'
 import { checkInput } from '../build/src/runtime/org-checks.js'
 import { controlGrantsSchema, controlRoutesSchema } from '../build/src/runtime/org-control.js'
 import { verifyOrganizationFork } from '../build/src/runtime/org-fork.js'
+import { OrgLedger } from '../build/src/runtime/org-ledger.js'
 import { connectMeteredRoute, modelRouter } from '../build/src/runtime/org-models.js'
 import { measureOrganizationRecovery } from '../build/src/runtime/org-recovery.js'
 
@@ -270,6 +274,73 @@ for (const run of directed.runs) {
 }
 assert.equal(directedConfigs[1].routes[0].structuredReports, 'json-schema')
 assert.deepEqual(regular({ ...directedConfigs[1], routes: [{ ...directedConfigs[1].routes[0], structuredReports: undefined }] }), directedConfigs[0])
+
+const backupFolder = 'online-backup-recovery/'
+const recoveryDrill = await json(backupFolder + 'summary.json')
+const capturedArchive = (await bytes(backupFolder + 'snapshot.jsonl')).toString('utf8')
+const recoveredArchive = (await bytes(backupFolder + 'recovered.jsonl')).toString('utf8')
+assert.ok(recoveredArchive.startsWith(capturedArchive))
+const capturedRun = replayJournal(readJournalLines(capturedArchive), recoveryDrill.captured.head)
+const interrupted = capturedRun.state.reservations.get(recoveryDrill.interruptedReservation)
+assert.equal(interrupted.settled, false)
+assert.deepEqual(interrupted.limit, recoveryDrill.reservedUsageCharged)
+assert.equal(recoveryDrill.restoredJobStatus, 'paused')
+const recoveryWorkspace = await mkdtemp(join(tmpdir(), 'omnicog-evidence-backup-'))
+try {
+  const backup = join(recoveryWorkspace, 'backup')
+  await mkdir(backup)
+  await writeFile(join(backup, 'backup.json'), await bytes(backupFolder + 'backup.json'))
+  for (const name of ['ledger.sqlite', 'memory.sqlite']) {
+    await writeFile(join(backup, name), gunzipSync(await bytes(backupFolder + name + '.gz')))
+  }
+  const restored = await restoreInstitution(backup, join(recoveryWorkspace, 'restored'), recoveryDrill.manifestSha256)
+  assert.equal(restored.manifest.ledger.runs, 1)
+  assert.equal(restored.manifest.ledger.events, capturedRun.head.sequence)
+  assert.equal(restored.manifest.ledger.jobs, 1)
+  assert.equal(restored.manifest.memory.claims, 0)
+  const ledger = new OrgLedger(restored.ledger)
+  try { assert.equal(ledger.export(capturedRun.head.run, capturedRun.head.hash), capturedArchive) }
+  finally { ledger.close() }
+} finally {
+  await rm(recoveryWorkspace, { recursive: true, force: true })
+}
+const recoveryConfig = await json(backupFolder + 'config.json')
+const recoveryRoutes = controlRoutesSchema.parse(await json(backupFolder + 'routes.json'))
+const recoveryRouter = modelRouter(recoveryRoutes, recoveryConfig.spec.roles, {})
+const recoveryRequests = new Map()
+let replayedRecoveryCalls = 0
+let recoveryCharge
+const recoveredRun = replayJournal(readJournalLines(recoveredArchive), recoveryDrill.resumed.head, (prior, frame) => {
+  const { event } = frame.head
+  if (event.type === 'run.opened') {
+    assert.equal(event.configurationHash, hashJson({ config: { ...recoveryConfig, evidence: [] }, routeHash: hashJson(recoveryRoutes) }))
+  }
+  if (event.type === 'input.checked') {
+    assert.deepEqual([event.receipt], checkInput(recoveryConfig.artifact, recoveryConfig.artifactText, recoveryConfig.checks))
+  }
+  if (event.type === 'budget.reserved') {
+    const role = prior.state.spec.roles.find(role => role.id === event.role)
+    const plan = recoveryRouter(role, { ...peerView(prior.state, role.id), artifactText: recoveryConfig.artifactText })
+    assert.deepEqual(event.limit, plan.limit)
+    recoveryRequests.set(event.id, plan.requestHash)
+  }
+  if (event.type === 'budget.settled' && event.accounting === 'conservative') {
+    assert.equal(recoveryCharge, undefined)
+    recoveryCharge = event
+  }
+  if (event.type === 'inference.completed') {
+    assert.equal(event.receipt.requestHash, recoveryRequests.get(event.id))
+    assert.equal(event.accounting, 'measured')
+    assert.equal(event.result.kind, 'report')
+    assert.match(event.receipt.responseHash, /^[a-f0-9]{64}$/)
+    replayedRecoveryCalls++
+  }
+})
+assert.equal(recoveryCharge.id, recoveryDrill.interruptedReservation)
+assert.deepEqual(recoveryCharge.usage, recoveryDrill.reservedUsageCharged)
+assert.equal(replayedRecoveryCalls, 3)
+assert.deepEqual(recoveredRun.state.spent, recoveryDrill.resumed.spent)
+assert.deepEqual(recoveredRun.state.decision, recoveryDrill.resumed.decision)
 
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
@@ -700,6 +771,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
   directedReviewCalls: directedCalls,
+  liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,

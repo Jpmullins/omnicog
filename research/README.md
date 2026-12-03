@@ -32,6 +32,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [100-cycle memory rotation](./experiments/diachronic-memory-rotation/README.md) evaluates those memory conditions across two model rotations and independent holdout episodes.
 - [CSV reproduction execution check](./experiments/csv-reproduction/README.md) records the approved and rejected model-backed execution paths.
 - [Live directed review](./experiments/directed-review/README.md) verifies receiver-specific views and compares two report formats on the same charter.
+- [Online backup recovery](./experiments/online-backup-recovery/README.md) restores the exact checkpoint of an in-flight run and verifies its resumed decision.
 - [Metered A2A reproduction](./experiments/a2a-reproduction/README.md) records separate worker identities, provider accounting, and a quorum that remained inconclusive.
 - [Executable counterfactual fork](./experiments/counterfactual-fork/README.md) reruns only the review after an independently verified historical checkpoint.
 - [Control service operations](./operations.md) covers local deployment, run lifecycle, paired routes, and backup and restore.
