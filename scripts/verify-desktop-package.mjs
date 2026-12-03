@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { promisify } from 'node:util'
+import { gunzipSync } from 'node:zlib'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
@@ -15,6 +17,7 @@ assert.ok(entry && evidence, 'Pass the packaged executable and an evidence direc
 const executable = await realpath(entry)
 const resources = mac ? join(dirname(executable), '../Resources') : join(dirname(executable), 'resources')
 const mcpEntry = join(resources, 'app.asar/build/src/daemon/cli.js')
+const exec = promisify(execFile)
 await mkdir(evidence, { recursive: true })
 // Keep the Unix socket path short even when the runner's default temp path is long.
 const root = await mkdtemp('/tmp/omnicog-ci-')
@@ -227,6 +230,28 @@ try {
   await waitFor('the pre-decision institution replay position', () =>
     evaluate(`document.querySelector('.institution-view')?.textContent.includes('Awaiting a recorded decision')`))
   assert.equal(await evaluate(`document.querySelector('.institution-citations') === null`), true)
+
+  const onlineBackup = new URL('../research/experiments/online-backup-recovery/', import.meta.url)
+  const backupSource = join(root, 'source-backup')
+  await mkdir(backupSource)
+  for (const database of ['ledger.sqlite', 'memory.sqlite']) {
+    await writeFile(join(backupSource, database), gunzipSync(await readFile(new URL(database + '.gz', onlineBackup))))
+  }
+  await writeFile(join(backupSource, 'backup.json'), await readFile(new URL('backup.json', onlineBackup)))
+  const recovery = JSON.parse(await readFile(new URL('summary.json', onlineBackup), 'utf8'))
+  const packagedOrg = async (...args) => JSON.parse((await exec(executable, [mcpEntry, 'org', ...args], {
+    timeout: 20_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+  })).stdout)
+  const restored = await packagedOrg('restore', '--backup', backupSource, '--destination', join(root, 'restored'),
+    '--manifest-sha256', recovery.manifestSha256)
+  const copied = await packagedOrg('backup', '--ledger', restored.ledger, '--memory', restored.memory,
+    '--destination', join(root, 'restored-backup'))
+  assert.equal(restored.manifestSha256, recovery.manifestSha256)
+  assert.equal(copied.manifest.ledger.journalHeads, restored.manifest.ledger.journalHeads)
+  assert.equal(copied.manifest.ledger.events, recovery.captured.sequence)
+  assert.equal(copied.manifest.memory.auditHeads, restored.manifest.memory.auditHeads)
+  institution.backup = { manifestVerified: true, restoredEvents: copied.manifest.ledger.events, savedJournalHeads: copied.manifest.ledger.journalHeads }
+
   const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
     institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text), institutionalRun: runId } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')
