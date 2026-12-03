@@ -58,8 +58,8 @@ export const reorganizationPlanSchema = z.strictObject({
 export type ReorganizationPlan = z.infer<typeof reorganizationPlanSchema>
 
 const citedEvidence = z.array(identifier).max(64).refine(ids => new Set(ids).size === ids.length, 'Each citation must be unique.')
-const claimSchema = z.strictObject({ kind: z.literal('claim'), text: summary, evidence: citedEvidence })
-const assessmentSchema = z.strictObject({
+export const claimSchema = z.strictObject({ kind: z.literal('claim'), text: summary, evidence: citedEvidence })
+export const assessmentSchema = z.strictObject({
   kind: z.literal('assessment'),
   verdict: z.enum(['approve', 'reject', 'abstain']),
   text: summary,

@@ -176,7 +176,8 @@ export async function generate(provider: Provider, key: string | undefined, prom
   return answer
 }
 
-type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number; choices?: readonly string[]; choiceLogprobs?: true }
+type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number;
+  choices?: readonly string[]; choiceLogprobs?: true; jsonSchema?: object }
 export type MeteredCompletion = {
   text: string
   complete: boolean
@@ -231,7 +232,8 @@ export async function generateMetered(provider: Provider, key: string | undefine
   signal: AbortSignal, timeoutMs?: number): Promise<MeteredCompletion> {
   if (provider.kind === 'openai-plan') throw new Error('Metered organization runs require an API or local model route.')
   validateKey(provider, key)
-  if (input.choices && provider.kind !== 'compatible') throw new Error('Constrained text choices require a compatible endpoint.')
+  if ((input.choices || input.jsonSchema) && provider.kind !== 'compatible') throw new Error('Constrained output requires a compatible endpoint.')
+  if (input.choices && input.jsonSchema) throw new Error('Choose one constrained response format.')
   if (input.choiceLogprobs && (!input.choices || input.temperature !== 0)) throw new Error('Choice scores require constrained greedy decoding.')
   if (provider.kind !== 'compatible' && !key) throw new Error('Configure an API credential for this model route.')
   const baseUrl = providerUrl(provider)
@@ -271,11 +273,12 @@ export async function generateMetered(provider: Provider, key: string | undefine
         reasoningTokens: usage.thoughtsTokenCount, cachedTokens: usage.cachedContentTokenCount } : undefined,
     }
   }
+  const structured = input.choices ? { choice: input.choices } : input.jsonSchema ? { json: input.jsonSchema } : undefined
   const result = chatMetered.parse(await send('/chat/completions', {
     model: provider.model, messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.prompt }],
     ...(provider.kind === 'openai' ? { max_completion_tokens: input.maxOutputTokens } : { max_tokens: input.maxOutputTokens }),
     ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-    ...(input.choices && { structured_outputs: { choice: input.choices } }),
+    ...(structured && { structured_outputs: structured }),
     ...(input.choiceLogprobs && { logprobs: true, top_logprobs: input.choices!.length }),
     ...temperature,
   }))

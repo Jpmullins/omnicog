@@ -181,7 +181,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
     maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens }), plan.model, credentials)
   const limit = { ...zeroUsage }
-  const constraint = plan.choiceDecoding ? letters : undefined
+  const constraint = plan.choiceDecoding ? { choices: letters } : undefined
   add(limit, extended(assessment, '{}', constraint).limit, plan.calibrationSeeds.length * 2)
   for (const stage of stages) {
     add(limit, stage.connect(assessment, '{}', constraint).limit,
@@ -197,7 +197,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   type ActionMap = ReturnType<typeof memoryChoices>
   async function infer(stage: Stage, route: Stage['connect'], role: Parameters<typeof memoryRequest>[1], content: object, actionMap: ActionMap) {
     const { system, prompt, choices } = memoryRequest(plan, role, content, actionMap)
-    const call = route(system, prompt, choices)
+    const call = route(system, prompt, choices ? { choices } : undefined)
     let usage = { ...zeroUsage }
     let responseHash: string | undefined
     let providerRequestId: string | undefined

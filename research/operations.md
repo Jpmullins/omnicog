@@ -37,6 +37,8 @@ For named credentials, start the service with `--operators grants.json`. Supply 
 
 The supported permissions are `read` for run status, journals, and memory, `submit` for launch, `operate` for pause, resume, cancellation, and steering, `rule` for adjudication, and `certify` for decision certificates. The desktop connection uses `read` to list runs. For steering and rulings with a named credential, the server verifies that `operator` matches the authenticated ID and scopes replay keys to that ID and organization. Restart with updated grants or tokens to revoke or rotate them.
 
+Compatible model routes can set `structuredReports` to `json-schema` when the endpoint supports JSON-schema decoding. The route requests a flat claim or assessment using the participant's role and includes the schema in the request digest. The kernel still checks the reply and its citations against the pinned run. Enable this setting for `org run` and `org serve` through their usual route configurations. [vLLM structured output](https://docs.vllm.ai/en/latest/features/structured_outputs/)
+
 | Method and path | Purpose |
 | :--- | :--- |
 | `GET /v1/health` | Check readiness, queue capacity, and aggregate job counts. |

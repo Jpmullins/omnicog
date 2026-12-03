@@ -59,7 +59,8 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
     const condition = conditions.get(key)
     assert.ok(condition)
     const request = probeRequest(plan, condition, trial.draw)
-    const call = connect(request.system, request.prompt, request.choices, request.choiceLogprobs)
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs } : undefined
+    const call = connect(request.system, request.prompt, format)
     assert.equal(trial.requestHash, call.requestHash)
     if (request.choices && trial.assent !== undefined) {
       const letter = trial.assent ? request.trueLetter : request.choices.find(choice => choice !== request.trueLetter)
@@ -289,7 +290,7 @@ async function verifyMemoryStudy(folder) {
     assert.equal(receipt.usage.inferenceCalls, 1)
     assert.deepEqual(receipt.assignment, stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined)
     const { system, prompt, choices } = memoryRequest(plan, role, input, mapping)
-    const call = (role === 'single' ? solo : stage.connect)(system, prompt, choices)
+    const call = (role === 'single' ? solo : stage.connect)(system, prompt, choices ? { choices } : undefined)
     assert.equal(receipt.requestHash, call.requestHash)
     if (plan.choiceDecoding) {
       assert.ok(receipt.judgment)

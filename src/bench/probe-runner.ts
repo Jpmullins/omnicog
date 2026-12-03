@@ -123,7 +123,8 @@ export async function runProbeExperiment(experiment: ProbeExperiment, credential
   const labelCycles = experiment.choiceDecoding === 'constrained' ? Math.min(letters.length, experiment.draws) : 1
   const planned = Array.from({ length: labelCycles }, (_, index) => conditions.map(condition => {
     const request = probeRequest(experiment, condition, index)
-    return { ...condition, call: connect(request.system, request.prompt, request.choices, request.choiceLogprobs), trueLetter: request.trueLetter }
+    const format = request.choices ? { choices: request.choices, choiceLogprobs: request.choiceLogprobs } : undefined
+    return { ...condition, call: connect(request.system, request.prompt, format), trueLetter: request.trueLetter }
   }))
   const reservations = { ...zeroUsage }
   for (const { call } of planned[0]) for (const key of usageKeys) reservations[key] += call.limit[key] * experiment.draws

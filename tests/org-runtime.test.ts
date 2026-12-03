@@ -39,7 +39,8 @@ const spec = defineOrg({
 test('The CLI records metered inference and independently verified CSV evidence in portable replay', { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'omnicog-cie-cli-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; prompt: string; system: string; token?: string; guidance?: string }[] = []
+  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; prompt: string; system: string;
+    token?: string; guidance?: string; schema?: { required: string[]; additionalProperties: boolean } }[] = []
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk)
@@ -48,7 +49,7 @@ test('The CLI records metered inference and independently verified CSV evidence 
     const prompt = JSON.parse(body.messages[1].content)
     requests.push({ model: body.model, claims: prompt.claims, roles: body.messages.map((message: { role: string }) => message.role),
       prompt: body.messages[1].content, system: body.messages[0].content, outputCap: body.max_tokens,
-      token: request.headers.authorization, guidance: prompt.operatorGuidance })
+      token: request.headers.authorization, guidance: prompt.operatorGuidance, schema: body.structured_outputs?.json })
     const content = draft ? { kind: 'claim', text: 'The two rows add to 42.', evidence: ['recomputed'] }
       : { kind: 'assessment', verdict: 'approve', text: 'Checked the independent computation.', evidence: ['recomputed'] }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -87,6 +88,7 @@ test('The CLI records metered inference and independently verified CSV evidence 
   assert.deepEqual(requests[0].claims, [])
   assert.equal(requests[1].claims.length, 1)
   assert.deepEqual(requests[1].claims, requests[2].claims)
+  assert.ok(requests.every(request => request.schema === undefined))
   assert.ok(requests.every(request => request.roles.join() === 'system,user' && request.outputCap === 256 && request.token === 'Bearer local-fixture-only'))
   const raw = await readFile(archive, 'utf8')
   assert.doesNotMatch(raw, /local-fixture-only|OMNICOG_CIE_FIXTURE/)
@@ -107,16 +109,21 @@ test('The CLI records metered inference and independently verified CSV evidence 
   const unchecked = { id: 'unverified', kind: 'document', artifactHash: artifact.sha256, sourceHash: artifact.sha256,
     finding: 'supports', summary: 'Trust the analyst.' }
   const draftSources = { 'review-a': ['author'], 'review-b': [] }
-  await writeFile(config, JSON.stringify({ ...settings, evidence: [unchecked], spec: {
+  await writeFile(config, JSON.stringify({ ...settings, routes: settings.routes.map(route => ({ ...route, structuredReports: 'json-schema' })),
+    evidence: [unchecked], spec: {
     ...spec, phases: [spec.phases[0], { ...spec.phases[1], visibility: 'evidence-packets', draftSources }],
   } }))
   const packetRun = JSON.parse((await launch([...run.slice(0, -1), 'packets', '--archive', packetArchive, '--recording', packetRecording])).stdout)
   assert.equal(packetRun.decision.verdict, 'approved')
   assert.match(requests[3].prompt, /Trust the analyst/)
   assert.equal(JSON.parse(requests[3].prompt).packets, undefined)
-  for (const { model, prompt, system } of requests.slice(4, 6)) {
+  assert.deepEqual(requests[3].schema?.required, ['kind', 'text', 'evidence'])
+  assert.equal(requests[3].schema?.additionalProperties, false)
+  for (const { model, prompt, system, schema } of requests.slice(4, 6)) {
     assert.doesNotMatch(prompt, /Trust the analyst|The two rows add to 42\./)
     assert.match(system, /Packets identify checks cited in the draft phase/)
+    assert.deepEqual(schema?.required, ['kind', 'verdict', 'text', 'evidence'])
+    assert.equal(schema?.additionalProperties, false)
     assert.deepEqual(JSON.parse(prompt).packets, model === 'fixture-review-a'
       ? [{ artifactHash: artifact.sha256, finding: 'supports', receiptId: 'recomputed' }] : [])
   }
