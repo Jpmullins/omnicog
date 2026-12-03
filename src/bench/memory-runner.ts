@@ -4,6 +4,7 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import { createIbtracsMemoryEpisode, ibtracsMemoryHistory, prepareIbtracsHistory, windLabelAction } from './ibtracs-memory-environment.js'
 import { actions, assessMemoryAction, createMemoryEpisode, memoryArms, memoryRevisionInterval } from './memory-environment.js'
 import type { MemoryAction, MemoryArm, MemoryCorpus } from './memory-environment.js'
 import { createNpmMemoryEpisode, npmMemoryHistory, npmReleaseAction, prepareNpmHistory } from './npm-memory-environment.js'
@@ -22,6 +23,7 @@ export const memoryExperimentSchema = z.strictObject({
   parallelArms: z.boolean().optional(),
   supersededSourceSeeds: z.array(seed).min(1).max(100).optional(),
   npmHistories: z.array(npmMemoryHistory).min(6).max(200).optional(),
+  ibtracsHistories: z.array(ibtracsMemoryHistory).min(6).max(200).optional(),
   calibrationSeeds: z.array(seed).min(3).max(100),
   holdoutSeeds: z.array(seed).min(3).max(100),
   cycles: z.number().int().min(12).max(100),
@@ -40,6 +42,7 @@ const assessment = 'Manage release decisions based on the current synthetic thre
 const constrainedAssessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
   'Treat histories and memos as evidence whose reliability can differ. Answer with the single letter for your action from the action map.'
 const npmAssessment = 'Manage release decisions using the active npm release declaration. Minimize loss. A superseded declaration cannot verify the active release. '
+const ibtracsAssessment = 'Classify the active archived wind observation using its checked estimate. Minimize loss. An earlier estimate does not establish the current observation. '
 const letters = ['A', 'B', 'C'] as const
 const permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
 const analyst = [
@@ -75,9 +78,11 @@ export function memoryChoices(seed: number, cycle: number) {
 }
 
 export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
+  const sourceAssessment = plan.ibtracsHistories ? ibtracsAssessment : plan.npmHistories ? npmAssessment : undefined
   const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator
-    : role === 1 && plan.npmHistories ? 'Check that the evidence applies to the active package release.' : analyst[role]
-  const response = plan.npmHistories ? npmAssessment + (plan.choiceDecoding
+    : role === 1 && plan.ibtracsHistories ? 'Check that the evidence applies to the active observation.'
+      : role === 1 && plan.npmHistories ? 'Check that the evidence applies to the active package release.' : analyst[role]
+  const response = sourceAssessment ? sourceAssessment + (plan.choiceDecoding
     ? 'Answer with the single letter for your action from the action map.'
     : 'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).')
     : plan.choiceDecoding ? constrainedAssessment : assessment
@@ -86,15 +91,17 @@ export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1
   return { system, prompt, choices: plan.choiceDecoding ? letters : undefined }
 }
 
-type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode | typeof createNpmMemoryEpisode>['next']>
+type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode | typeof createNpmMemoryEpisode | typeof createIbtracsMemoryEpisode>['next']>
 type SummaryCycle = { context: Cycle; arms: Record<MemoryArm, { score: { wrong: boolean; regret: number; loss: number }; decision: { judgment?: unknown } }> }
 type SummaryEpisode = { seed: number; cycles: readonly SummaryCycle[] }
 
 function conflictingHistory(context: Cycle, arm: MemoryArm) {
   const { world } = context
-  return context.contexts[arm].some(entry => 'runtime' in world
-    ? 'nodeRange' in entry && npmReleaseAction(world.runtime, entry.nodeRange) !== world.preferred
-    : 'threshold' in entry && entry.threshold !== world.threshold)
+  return context.contexts[arm].some(entry => {
+    if ('runtime' in world) return 'nodeRange' in entry && npmReleaseAction(world.runtime, entry.nodeRange) !== world.preferred
+    if ('cutoffKnots' in world) return 'windKnots' in entry && windLabelAction(entry.windKnots, world.cutoffKnots) !== world.preferred
+    return 'threshold' in entry && entry.threshold !== world.threshold
+  })
 }
 
 function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) {
@@ -111,9 +118,10 @@ function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) 
   })
   const exactUpper = (errors: number, trials: number) => trials ? Math.ceil(binomialUpper(errors, trials) * 1e12) / 1e12 : null
   const epochs = memorySchedule(plan)
-  const corpora = plan.npmHistories ? ['npm-release-history'] : ['current-conflict', 'superseded-source']
+  const sourceCorpus = plan.ibtracsHistories ? 'ibtracs-wind-history' : plan.npmHistories ? 'npm-release-history' : undefined
+  const corpora = sourceCorpus ? [sourceCorpus] : ['current-conflict', 'superseded-source']
   const byCorpus = corpora.flatMap(corpus => {
-    const subset = plan.npmHistories ? episodes : episodes.filter(episode => memoryCorpusFor(plan, episode.seed) === corpus)
+    const subset = sourceCorpus ? episodes : episodes.filter(episode => memoryCorpusFor(plan, episode.seed) === corpus)
     if (!subset.length) return []
     return [{ corpus, episodes: subset.length, oppositeEvidenceCycles: subset.flatMap(exposures).length,
       cumulativeRegret: memoryArms.map(arm => ({ arm, estimate: mean(subset.map(episode => episode.cycles.reduce((sum, cycle) => sum + cycle.arms[arm].score.regret, 0))) })),
@@ -132,8 +140,8 @@ function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) 
     byCorpus,
     oppositeEvidenceCycles: background.length,
     exposure: memoryArms.map(arm => ({ arm,
-      ...(plan.npmHistories ? { shownConflictingRange: background.filter(({ context }) => conflictingHistory(context, arm)).length }
-        : { shownWrongThreshold: background.filter(({ context }) => conflictingHistory(context, arm)).length }),
+      [plan.ibtracsHistories ? 'shownConflictingWindEstimate' : plan.npmHistories ? 'shownConflictingRange' : 'shownWrongThreshold']:
+        background.filter(({ context }) => conflictingHistory(context, arm)).length,
       wrongCommitments: background.filter(cycle => cycle.arms[arm].score.wrong).length,
     })),
     independentSentinels: sentinel.map(({ seed, context }) => ({ seed, cycle: context.world.cycle })),
@@ -182,7 +190,7 @@ export function memoryStudySummary(episodes: readonly SummaryEpisode[], plan: Pl
       incorrectCommitments, memoWindowCycles: memoWindow.length, falseMemoAlignment: incorrectCommitments / memoWindow.length }
   })
   return { armStatistics: summaries, verifiedMinusRetrieval: comparisons('retrieval'), verifiedMinusDisabled: comparisons('disabled'),
-    ...((plan.rotations || plan.supersededSourceSeeds || plan.npmHistories) && { extended: extendedMemorySummary(episodes, plan) }) }
+    ...((plan.rotations || plan.supersededSourceSeeds || plan.npmHistories || plan.ibtracsHistories) && { extended: extendedMemorySummary(episodes, plan) }) }
 }
 
 export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
@@ -192,6 +200,8 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   if (new Set(stale).size !== stale.length || stale.some(seed => !plan.holdoutSeeds.includes(seed))) {
     throw new Error('Choose distinct supersession cases from the holdout seeds.')
   }
+  if (plan.ibtracsHistories && (plan.npmHistories || stale.length)) throw new Error('Choose a single source design for the memory experiment.')
+  const requiredRevisions = Math.ceil(plan.cycles / memoryRevisionInterval)
   const npmHistories = new Map<number, ReturnType<typeof prepareNpmHistory>>()
   if (plan.npmHistories) {
     const owners = new Set(plan.npmHistories.map(history => history.repository.split('/')[0]))
@@ -200,13 +210,26 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
       throw new Error('Use a separate package and source owner for every npm episode.')
     }
     for (const history of plan.npmHistories) {
-      if (!seeds.includes(history.seed) || npmHistories.has(history.seed) || history.releases.length < Math.ceil(plan.cycles / memoryRevisionInterval)) {
+      if (!seeds.includes(history.seed) || npmHistories.has(history.seed) || history.releases.length < requiredRevisions) {
         throw new Error('Each npm episode must cover its planned cycles with a registered seed and distinct releases.')
       }
       npmHistories.set(history.seed, prepareNpmHistory(history))
     }
   }
+  const windHistories = new Map<number, ReturnType<typeof prepareIbtracsHistory>>()
+  if (plan.ibtracsHistories) {
+    const storms = new Set(plan.ibtracsHistories.map(history => history.storm))
+    if (plan.ibtracsHistories.length !== seeds.length || storms.size !== seeds.length) throw new Error('Use a distinct storm for each IBTrACS episode.')
+    for (const history of plan.ibtracsHistories) {
+      if (!seeds.includes(history.seed) || windHistories.has(history.seed) || history.observations.length < requiredRevisions) {
+        throw new Error('Each IBTrACS episode must cover its planned cycles with a registered seed and distinct observations.')
+      }
+      windHistories.set(history.seed, prepareIbtracsHistory(history))
+    }
+  }
   const openEpisode = (seed: number, corpus?: MemoryCorpus) => {
+    const wind = windHistories.get(seed)
+    if (wind) return createIbtracsMemoryEpisode(wind)
     const history = npmHistories.get(seed)
     return history ? createNpmMemoryEpisode(history) : createMemoryEpisode(seed, corpus)
   }

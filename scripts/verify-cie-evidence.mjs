@@ -12,6 +12,7 @@ import {
 } from '../build/src/bench/continuing-environments.js'
 import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff } from '../build/src/bench/handoff-corpus.js'
 import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
+import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
@@ -24,7 +25,7 @@ import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/be
 import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
 import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
-import { selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
+import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
 import { makeNpmMemoryPlan, verifyHistoryCorpus } from '../research/experiments/npm-memory-history/corpus.mjs'
@@ -72,6 +73,55 @@ for (const episode of windEpisodes) {
   assert.ok(times.every((time, index) => index === 0 || time > times[index - 1]))
   assert.ok(times.at(-1) - times[0] >= 14 * 86_400_000)
 }
+const windRegistration = await json('ibtracs-memory-history/registration.json')
+assert.equal(windRegistration.corpusSha256, contentHash(await bytes('ibtracs-memory-history/corpus.json.gz')))
+const windMemoryInput = makeIbtracsMemoryPlan(windCorpus, windRegistration.configuration)
+assert.equal(windRegistration.planSha256, contentHash(JSON.stringify(windMemoryInput, null, 2) + '\n'))
+const windMemoryPlan = memoryExperimentSchema.parse(windMemoryInput)
+assert.equal(windMemoryPlan.cycles, 100)
+assert.equal(windMemoryPlan.totalBudget.inferenceCalls, 21624)
+assert.deepEqual(memorySchedule(windMemoryPlan).map(stage => [stage.cycle, stage.through]), [[1, 33], [34, 69], [70, 100]])
+const windColdStarts = [[], []]
+let windStaleOpportunities = 0
+let stormsWithStaleEvidence = 0
+for (const history of windMemoryPlan.ibtracsHistories) {
+  const environment = createIbtracsMemoryEpisode(prepareIbtracsHistory(history))
+  let staleCycles = 0
+  try {
+    for (let cycle = 1; cycle <= windMemoryPlan.cycles; cycle++) {
+      const { world, contexts, observation } = environment.next(cycle)
+      if (cycle <= 2 && windMemoryPlan.calibrationSeeds.includes(history.seed)) {
+        const request = memoryRequest(windMemoryPlan, 'single', { ...observation, retrievedHistory: contexts.disabled }, memoryChoices(0, cycle))
+        windColdStarts[cycle - 1].push({ request, expected: world.preferred })
+      }
+      assert.deepEqual(contexts.disabled, [])
+      const verified = [{ revision: world.revision, windKnots: world.windKnots, source: 'checked observation' }]
+      assert.deepEqual(contexts.verified, world.age < 2 ? [] : verified)
+      assert.ok(contexts.retrieval.every(entry => entry.revision <= world.revision - Number(world.age < 2)))
+      if (contexts.retrieval.some(entry => windLabelAction(entry.windKnots, world.cutoffKnots) !== world.preferred)) staleCycles++
+    }
+    if (windMemoryPlan.holdoutSeeds.includes(history.seed) && staleCycles) {
+      stormsWithStaleEvidence++
+      windStaleOpportunities += staleCycles
+    }
+    const { audit, proofs } = environment.records()
+    assert.equal(proofs.length, 17)
+    assert.equal(audit.filter(event => event.event === 'source.revised').length, 16)
+    assert.equal(audit.filter(event => event.event === 'claim.remembered').length, 17)
+    for (const [index, proof] of proofs.entries()) {
+      const { observedUtc, windKnots } = history.observations[index]
+      assert.equal(proof.artifactText, `storm,observed_utc,wind_knots\n${history.storm},${observedUtc},${windKnots}\n`)
+      assert.equal(replayJournal(proof.records, proof.expectedHead).state.decision.verdict, 'approved')
+    }
+  } finally { environment.close() }
+}
+for (const round of windColdStarts) {
+  assert.equal(round.length, 12)
+  assert.equal(new Set(round.map(item => hashJson(item.request))).size, 1)
+  assert.equal(round.filter(item => item.expected === 'release').length, 6)
+}
+assert.equal(windStaleOpportunities, 578)
+assert.equal(stormsWithStaleEvidence, 24)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1385,6 +1435,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable, naturalCompletedCalls,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
+  ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

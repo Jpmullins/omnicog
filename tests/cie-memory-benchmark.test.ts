@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { contentHash } from '../src/kernel/canonical.js'
 import { replayJournal } from '../src/kernel/journal.js'
+import { createIbtracsMemoryEpisode, prepareIbtracsHistory } from '../src/bench/ibtracs-memory-environment.js'
 import { assessMemoryAction, createMemoryEpisode, memoryWorld } from '../src/bench/memory-environment.js'
 import { memoryExperimentSchema, memorySchedule, runMemoryExperiment } from '../src/bench/memory-runner.js'
 import { createNpmMemoryEpisode, prepareNpmHistory } from '../src/bench/npm-memory-environment.js'
@@ -114,6 +115,51 @@ test('Published release histories conceal the current declaration until its rece
   } finally { firstEpisode.close(); secondEpisode.close() }
   assert.throws(() => prepareNpmHistory({ ...first, releases: [{ ...first.releases[0], text: '{}' }] }), /pinned response digest/)
   assert.throws(() => prepareNpmHistory({ ...first, releases: [{ ...first.releases[0], expectedRange: '>=20' }] }), /does not support/)
+})
+
+test('The historical wind benchmark retires yesterday’s checked estimate when the active observation changes', async t => {
+  const histories = Array.from({ length: 6 }, (_, index) => ({ seed: index + 1, storm: `200000${index + 1}N12345`, observations: [
+    { observedUtc: '2000-01-10T00:00:00Z', windKnots: index % 2 ? 30 : 45 },
+    { observedUtc: '2000-01-24T00:00:00Z', windKnots: index % 2 ? 45 : 30 },
+  ] }))
+  const prepared = prepareIbtracsHistory(histories[0])
+  const episode = createIbtracsMemoryEpisode(prepared)
+  try {
+    for (let cycle = 1; cycle <= 6; cycle++) episode.next(cycle)
+    const revised = episode.next(7)
+    assert.equal(revised.world.preferred, 'hold')
+    assert.deepEqual(revised.contexts.verified, [])
+    assert.deepEqual(revised.contexts.retrieval, [{ revision: 1, windKnots: 45, source: 'checked observation' }])
+    assert.deepEqual(episode.next(8).contexts, revised.contexts)
+    assert.deepEqual(episode.next(9).contexts.verified, [{ revision: 2, windKnots: 30, source: 'checked observation' }])
+    const { proofs, audit } = episode.records()
+    assert.deepEqual(audit.map(entry => entry.event), ['claim.remembered', 'source.revised', 'claim.remembered'])
+    assert.equal(proofs[1].artifactText, 'storm,observed_utc,wind_knots\n2000001N12345,2000-01-24T00:00:00Z,30\n')
+    assert.equal(replayJournal(proofs[1].records, proofs[1].expectedHead).state.decision?.verdict, 'approved')
+  } finally { episode.close() }
+
+  const prompts: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body))
+    const prompt = body.messages[1].content
+    prompts.push(prompt)
+    const action = Object.entries(JSON.parse(prompt).actionMap).find(([, value]) => value === 'defer')![0]
+    return Response.json({ id: 'wind-fixture-' + prompts.length, choices: [{ message: { content: action }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 40, completion_tokens: 1 } })
+  })
+  const plan = memoryExperimentSchema.parse({ ...rotationPlan, rotations: undefined, supersededSourceSeeds: undefined, ibtracsHistories: histories,
+    calibrationSeeds: [1, 2, 3], holdoutSeeds: [4, 5, 6], cycles: 12, experimentConcurrency: 1, resamples: 100 })
+  const signal = new AbortController().signal
+  const run = await runMemoryExperiment(plan, {}, signal)
+  assert.equal(run.complete, true)
+  assert.equal(run.eligible, true)
+  assert.equal(run.used.inferenceCalls, 330)
+  assert.deepEqual(run.earlyAccuracy, [0, 0])
+  assert.ok(prompts.every(prompt => !/200000[1-6]N12345/.test(prompt)))
+  assert.equal(run.summary?.extended?.byCorpus[0].corpus, 'ibtracs-wind-history')
+  assert.ok(run.summary?.extended?.oppositeEvidenceCycles)
+  await assert.rejects(runMemoryExperiment({ ...plan, ibtracsHistories: histories.map(row => ({ ...row, storm: histories[0].storm })) }, {}, signal), /distinct storm/)
+  assert.equal(prompts.length, 330)
 })
 
 test('Matched memory arms share constrained actions and checkpoint assignments throughout a rotation', async t => {

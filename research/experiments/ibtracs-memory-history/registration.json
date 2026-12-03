@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "corpusSha256": "b0b0971c65f054da9554fa7f5ae9dd812c91c43278c153bd3fae9a998b60f7d5",
+  "planSha256": "09ec43a45093695a94eb54f51bdfe1f1a5f351cb4b37b45272a6c171f6c685ad",
+  "configuration": {
+    "version": 1,
+    "model": "qwen3.8-27b",
+    "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+    "route": {
+      "id": "qwen-local",
+      "kind": "compatible",
+      "endpoint": "http://127.0.0.1:18005/v1",
+      "inputMicrosPerMillion": 0,
+      "outputMicrosPerMillion": 0,
+      "maxInputTokens": 4096,
+      "maxOutputTokens": 8,
+      "timeoutMs": 90000,
+      "temperature": 0,
+      "thinking": "disabled"
+    },
+    "rotations": [
+      {
+        "cycle": 34,
+        "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+        "modelRevision": "31b70e2e869a7173562077fd711b654946d38674",
+        "route": {
+          "id": "smollm-local",
+          "kind": "compatible",
+          "endpoint": "http://127.0.0.1:18007/v1",
+          "inputMicrosPerMillion": 0,
+          "outputMicrosPerMillion": 0,
+          "maxInputTokens": 4096,
+          "maxOutputTokens": 8,
+          "timeoutMs": 90000,
+          "temperature": 0
+        }
+      },
+      {
+        "cycle": 70,
+        "model": "qwen3.8-27b",
+        "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+        "route": {
+          "id": "qwen-local",
+          "kind": "compatible",
+          "endpoint": "http://127.0.0.1:18005/v1",
+          "inputMicrosPerMillion": 0,
+          "outputMicrosPerMillion": 0,
+          "maxInputTokens": 4096,
+          "maxOutputTokens": 8,
+          "timeoutMs": 90000,
+          "temperature": 0,
+          "thinking": "disabled"
+        }
+      }
+    ],
+    "choiceDecoding": "constrained",
+    "parallelArms": false,
+    "cycles": 100,
+    "experimentConcurrency": 8,
+    "earlyAccuracyCeiling": 0.6,
+    "analysisSeed": 20261209,
+    "resamples": 5000,
+    "totalBudget": {
+      "inputTokens": 88768512,
+      "outputTokens": 173376,
+      "costMicros": 0,
+      "inferenceCalls": 21624,
+      "toolCalls": 0
+    }
+  }
+}

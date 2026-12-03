@@ -3,6 +3,7 @@ import type { OrgEvent } from '../kernel/events.js'
 import { makeRecord } from '../kernel/journal.js'
 import { defineOrg, zeroUsage } from '../kernel/spec.js'
 import { EvidenceMemory } from '../runtime/evidence-memory.js'
+import type { RememberedFact } from '../runtime/evidence-memory.js'
 import { checkInput } from '../runtime/org-checks.js'
 import type { OrganizationCheck } from '../runtime/org-checks.js'
 
@@ -80,6 +81,40 @@ export function checkedMemoryProof<Check extends OrganizationCheck>(input: {
     return record
   })
   return { artifact, records, expectedHead: records.at(-1)!.hash, artifactText, check }
+}
+
+export function openCheckedMemoryHistory<Check extends OrganizationCheck, Entry>(
+  scope: { organization: string; subject: string },
+  sources: readonly ReturnType<typeof checkedMemoryProof<Check>>[],
+  describe: (fact: RememberedFact, revision: number) => Entry,
+) {
+  const archive = new EvidenceMemory(':memory:')
+  const published: Entry[] = []
+  const proofs: ReturnType<typeof checkedMemoryProof<Check>>[] = []
+  let activeDigest: string | undefined
+  let lastCycle = 0
+  return {
+    next(cycle: number) {
+      if (cycle !== lastCycle + 1) throw new Error('Visit memory cycles in order.')
+      const revision = Math.floor((cycle - 1) / memoryRevisionInterval) + 1
+      const age = (cycle - 1) % memoryRevisionInterval
+      const proof = sources[revision - 1]
+      if (!proof) throw new Error('The active cycle has no pinned source revision.')
+      lastCycle = cycle
+      const time = 100 + cycle
+      if (age === 0 && activeDigest) archive.reviseSource(scope.organization, proof.artifact, activeDigest, time)
+      if (age === publicationDelay) {
+        const fact = archive.remember(scope, proof, { now: time })
+        published.push(describe(fact, revision))
+        proofs.push(proof)
+        activeDigest = fact.artifact.sha256
+      }
+      const verified = archive.current(scope, time).map(fact => describe(fact, revision))
+      return { revision, age, proof, contexts: { verified, retrieval: published.slice(-3).reverse(), disabled: [] as Entry[] } }
+    },
+    records: () => ({ proofs, audit: archive.history(scope.organization) }),
+    close: () => archive.close(),
+  }
 }
 
 type MemoryEntry = { revision: number; threshold: number; source: 'verified calculation' | 'draft memo' }

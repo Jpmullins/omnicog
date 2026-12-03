@@ -88,6 +88,13 @@ export function selectWindHistories(corpus) {
     calibration: select(matched.slice(0, calibrationPairs)), holdout: select(matched.slice(calibrationPairs, calibrationPairs + holdoutPairs)) }
 }
 
+export function makeIbtracsMemoryPlan(corpus, configuration) {
+  const { calibration, holdout } = selectWindHistories(corpus)
+  const ibtracsHistories = [...calibration, ...holdout].map(({ storm, observations }, index) => ({ seed: index + 1, storm, observations }))
+  return { ...configuration, calibrationSeeds: ibtracsHistories.slice(0, calibration.length).map(row => row.seed),
+    holdoutSeeds: ibtracsHistories.slice(calibration.length).map(row => row.seed), ibtracsHistories }
+}
+
 async function collect(path) {
   const hash = createHash('sha256')
   const source = createReadStream(path)
@@ -108,12 +115,21 @@ async function collect(path) {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const [operation, path, output, ...extra] = process.argv.slice(2)
-  if (!path || extra.length || !['collect', 'verify'].includes(operation) || (operation === 'collect') !== Boolean(output)) {
-    throw new Error('Choose collect <NOAA-source.csv> <corpus.json.gz> or verify <corpus.json.gz>.')
+  if (!path || extra.length || !['collect', 'verify', 'prepare'].includes(operation) || (operation !== 'verify') !== Boolean(output)) {
+    throw new Error('Choose collect <NOAA-source.csv> <corpus.json.gz>, verify <corpus.json.gz>, or prepare <corpus.json.gz> <study-input.json>.')
   }
-  const corpus = operation === 'collect' ? await collect(path) : JSON.parse(gunzipSync(await readFile(path)))
-  const { tracks, observations, eligible, basinFrame, calibration, holdout } = selectWindHistories(corpus)
-  if (operation === 'collect') await writeFile(output, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
-  console.log(JSON.stringify({ sourceSha256: corpus.source.sha256, tracks, observations, eligible, basinFrame,
-    calibration: calibration.length, holdout: holdout.length }))
+  const archive = operation === 'collect' ? null : await readFile(path)
+  const corpus = archive ? JSON.parse(gunzipSync(archive)) : await collect(path)
+  if (operation === 'prepare') {
+    const registration = JSON.parse(await readFile(new URL('registration.json', import.meta.url), 'utf8'))
+    assert.equal(sha256(archive), registration.corpusSha256)
+    const plan = JSON.stringify(makeIbtracsMemoryPlan(corpus, registration.configuration), null, 2) + '\n'
+    assert.equal(sha256(plan), registration.planSha256)
+    await writeFile(output, plan, { flag: 'wx' })
+  } else {
+    const { tracks, observations, eligible, basinFrame, calibration, holdout } = selectWindHistories(corpus)
+    if (operation === 'collect') await writeFile(output, gzipSync(JSON.stringify(corpus) + '\n', { level: 9 }), { flag: 'wx' })
+    console.log(JSON.stringify({ sourceSha256: corpus.source.sha256, tracks, observations, eligible, basinFrame,
+      calibration: calibration.length, holdout: holdout.length }))
+  }
 }
