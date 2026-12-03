@@ -113,6 +113,7 @@ export async function runOpenCode(binary: string, options: {
   await writeFile(config, JSON.stringify(openCodeConfig(options.endpoint.provider.kind, options.model, options.allowEdits)), { mode: 0o400 })
   return runContainedCoding('opencode', binary, {
     checkout: options.checkout, directory: options.directory, model: options.model, endpoint: options.endpoint,
+    onModelEvent: options.event,
     signal: options.signal, openCodeConfig: config, prompt: [
       options.prompt,
       'Work in /workspace with the available checkout tools. Record the outcome of any checks you run.',

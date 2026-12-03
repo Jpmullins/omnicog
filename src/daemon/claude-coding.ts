@@ -17,6 +17,7 @@ export async function runClaude(binary: string, options: {
   const pending = new Map<string, { name: string; command?: string }>()
   return runContainedCoding('claude', binary, {
     checkout: options.checkout, directory: options.directory, model: options.model, prompt: options.prompt, signal: options.signal, endpoint: options.endpoint,
+    onModelEvent: options.event,
     environment: [
       'CLAUDE_CONFIG_DIR=/tmp/claude', 'ANTHROPIC_BASE_URL=http://127.0.0.1:8765', 'ANTHROPIC_API_KEY=omnicog-relay',
       'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', 'DISABLE_AUTOUPDATER=1',

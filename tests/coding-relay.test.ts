@@ -3,15 +3,21 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable, Writable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import test from 'node:test'
 import { serveCodingRelay } from '../src/daemon/coding-container.js'
 import { completeCodexResponses } from '../src/daemon/codex-responses.js'
 import { normalizeCodingReport } from '../src/daemon/coding.js'
 import { openCodeConfig, openCodeEventReader } from '../src/daemon/opencode-coding.js'
 import type { RuntimeEvent, RuntimeResult } from '../src/daemon/coding-process.js'
+import { contentHash } from '../src/kernel/canonical.js'
+import { createRelayMeter } from '../src/runtime/relay-meter.js'
+import type { CodingInference } from '../src/shared/coding.js'
 
 test('Coding relays scope requests to one authenticated model and preserve streamed data', async () => {
   const received: { path?: string; auth?: string; body: Record<string, unknown> }[] = []
+  const metered: CodingInference[] = []
   const upstream = createServer(async (incoming, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of incoming) chunks.push(chunk)
@@ -22,6 +28,10 @@ test('Coding relays scope requests to one authenticated model and preserve strea
       return
     }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
+    if (incoming.url?.includes('/messages')) {
+      response.write('data: {"type":"message_start","message":{"id":"fixture-model","usage":{"input_tokens":12,"cache_read_input_tokens":3}}}\n\n')
+      response.write('data: {"type":"message_delta","usage":{"output_tokens":6}}\n\n')
+    }
     response.end('event: message_stop\ndata: {"type":"message_stop"}\n\n')
   })
   await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
@@ -37,7 +47,7 @@ test('Coding relays scope requests to one authenticated model and preserve strea
     key,
     provider: { id: 'local', name: 'Fixture', kind: 'compatible' as const, baseUrl: `http://127.0.0.1:${address.port}/gateway/v1`, model: 'known-model', thinking: 'disabled' as const },
   }
-  const stop = await serveCodingRelay(claudeSocket, 'claude', endpoint, 'known-model', controller.signal)
+  const stop = await serveCodingRelay(claudeSocket, 'claude', endpoint, 'known-model', controller.signal, receipt => metered.push(receipt))
   const stopCodex = await serveCodingRelay(codexSocket, 'codex', endpoint, 'known-model', controller.signal)
   const stopOpenCode = await serveCodingRelay(openCodeSocket, 'opencode', endpoint, 'known-model', controller.signal)
 
@@ -62,6 +72,10 @@ test('Coding relays scope requests to one authenticated model and preserve strea
     assert.equal(response.status, 200)
     assert.equal(response.contentType, 'text/event-stream')
     assert.match(response.body, /event: message_stop/)
+    assert.equal(metered.length, 1)
+    assert.equal(metered[0].responseHash, contentHash(response.body))
+    assert.equal(metered[0].providerRequestId, 'fixture-model')
+    assert.deepEqual(metered[0].usage, { inputTokens: 15, outputTokens: 6, cachedTokens: 3, reasoningTokens: undefined })
     assert.deepEqual(received[0], {
       path: '/gateway/v1/messages?beta=true', auth: 'Bearer ' + key,
       body: { model: 'known-model', thinking: { type: 'disabled' }, chat_template_kwargs: { enable_thinking: false } },
@@ -94,6 +108,25 @@ test('Coding relays scope requests to one authenticated model and preserve strea
     await new Promise<void>(resolve => upstream.close(() => resolve()))
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('The coding relay meter forwards responses intact and reads final usage after a long stream', async () => {
+  const content = 'data: {"segment":"' + 'é'.repeat(500_000) + '"}\r\n\r\n'
+  const final = 'data: {"response":\r\ndata: {"id":"exact","usage":{"input_tokens":20,"output_tokens":13,"output_tokens_details":{"reasoning_tokens":5}}}}\r\n\r\n'
+  const bytes = Buffer.from(content.repeat(6) + final)
+  const received: Buffer[] = []
+  const records: CodingInference[] = []
+  const meter = createRelayMeter({ protocol: 'responses', contentType: 'text/event-stream', model: 'fixture', requestHash: 'a'.repeat(64),
+    started: performance.now(), record: receipt => records.push(receipt) })
+  function* chunks() {
+    for (let offset = 0; offset < bytes.length; offset += 8191) yield bytes.subarray(offset, offset + 8191)
+  }
+  await pipeline(Readable.from(chunks()), meter, new Writable({ write(chunk, _encoding, next) { received.push(chunk); next() } }))
+  assert.deepEqual(Buffer.concat(received), bytes)
+  assert.equal(records.length, 1)
+  assert.equal(records[0].streamComplete, true)
+  assert.equal(records[0].providerRequestId, 'exact')
+  assert.deepEqual(records[0].usage, { inputTokens: 20, outputTokens: 13, cachedTokens: undefined, reasoningTokens: 5 })
 })
 
 test('Compatible Codex streams deliver an assistant report when it appears only in the terminal output', async () => {

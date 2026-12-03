@@ -137,6 +137,8 @@ Use `org probe` for behavioral measurement, `org compare` for paired verificatio
 
 For local automation, run [the institutional control service](research/operations.md). It queues runs in a durable ledger and serves status, journals pinned to a captured head, and signed decisions.
 
+Contained coding assignments record provider-reported tokens in **Runtime activity**. The assignment total shows how many observed responses carried usage. Receipts store request and response digests and the provider request ID when available.
+
 ## Swarms from CSV files
 
 Choose **Add CSV** in **New swarm**, then describe what the swarm should do with each row. The app creates one assignment per data row. The coordinator uses the objective and column names to write the worker and review briefs. Each worker receives its own row. Batch reviewers compare reports with their source rows, and the final verifier reviews the batch results. The coordinator can group the map by a relevant column with up to eight distinct values. Use **Configure → Execution pool** if you want paired workers to execute the assignments.

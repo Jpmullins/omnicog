@@ -337,6 +337,7 @@ export class CodingRuntime {
           const invokeWithSchema = endpoint.provider.kind !== 'compatible'
           const runCodexTurn = (input: string) => runContainedCoding('codex', binary, {
             checkout, directory: agentDir, model, endpoint, schemaFile: invokeWithSchema ? schema : undefined, prompt: input, signal,
+            onModelEvent: event,
             environment: ['OMNICOG_CODEX_RELAY_KEY=omnicog-relay'],
             args: [
               '-c', 'model_provider="omnicog"',

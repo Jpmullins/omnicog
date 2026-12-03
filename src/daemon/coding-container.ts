@@ -10,10 +10,12 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream } from 'node:stream/web'
 import { promisify } from 'node:util'
 import { z } from 'zod'
+import { contentHash } from '../kernel/canonical.js'
+import { createRelayMeter } from '../runtime/relay-meter.js'
 import type { Provider } from '../shared/protocol.js'
-import type { CodingCheckOutput } from '../shared/coding.js'
+import type { CodingCheckOutput, CodingInference } from '../shared/coding.js'
 import { codingRuntimeNames, supportsCodingProvider } from '../shared/coding.js'
-import type { RuntimeResult } from './coding-process.js'
+import type { RuntimeEvent, RuntimeResult } from './coding-process.js'
 import { runCodingProcess } from './coding-process.js'
 import { completeCodexResponses } from './codex-responses.js'
 import { providerUrl, validateKey } from './providers.js'
@@ -150,7 +152,8 @@ function normalizeCompatibleResponses(input: unknown[]) {
   return instructions.length ? [{ type: 'message', role: 'system', content: instructions }, ...messages] : messages
 }
 
-export async function serveCodingRelay(socket: string, assistant: ContainedAssistant, { provider, key }: CodingModel, model: string, runSignal: AbortSignal) {
+export async function serveCodingRelay(socket: string, assistant: ContainedAssistant, { provider, key }: CodingModel, model: string, runSignal: AbortSignal,
+  record?: (receipt: CodingInference) => void) {
   const base = providerUrl(provider)
   const protocol = assistant === 'claude' ? 'messages' : assistant === 'codex' ? 'responses' : openCodeProtocols[provider.kind]
   const geminiModel = encodeURIComponent(model.replace(/^models\//, ''))
@@ -192,10 +195,12 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
       if (protocol === 'messages') body.thinking = { type: 'disabled' }
       else if (protocol === 'responses' && Array.isArray(body.input)) body.input = normalizeCompatibleResponses(body.input)
     }
+    const started = performance.now()
+    const request = JSON.stringify(body)
     try {
       const suffix = protocol === 'messages' && incoming.url?.endsWith('?beta=true') ? '?beta=true' : path === geminiStream ? '?alt=sse' : ''
       const upstreamPath = protocol === 'gemini' ? path.slice('/v1beta'.length) : path.slice('/v1'.length)
-      const response = await fetch(base + upstreamPath + suffix, { method: 'POST', redirect: 'error', headers, body: JSON.stringify(body), signal })
+      const response = await fetch(base + upstreamPath + suffix, { method: 'POST', redirect: 'error', headers, body: request, signal })
       if (!response.ok) {
         await response.body?.cancel()
         const hint = response.status === 404 || response.status === 405 ? ' Check that the endpoint serves ' + upstreamPath + '.' : ''
@@ -206,9 +211,13 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
       const contentType = response.headers.get('content-type') ?? 'application/json'
       outgoing.writeHead(response.status, { 'content-type': contentType, 'cache-control': 'no-store' })
       const stream = Readable.fromWeb(response.body as unknown as ReadableStream)
+      const meter = record && path !== '/v1/messages/count_tokens'
+        ? createRelayMeter({ protocol, contentType, model, requestHash: contentHash(request), started, record }) : undefined
       if (assistant === 'codex' && provider.kind === 'compatible' && /^text\/event-stream\b/i.test(contentType)) {
-        await pipeline(stream, completeCodexResponses, outgoing, { signal })
-      } else await pipeline(stream, outgoing, { signal })
+        if (meter) await pipeline(stream, meter, completeCodexResponses, outgoing, { signal })
+        else await pipeline(stream, completeCodexResponses, outgoing, { signal })
+      } else if (meter) await pipeline(stream, meter, outgoing, { signal })
+      else await pipeline(stream, outgoing, { signal })
     } catch { if (!outgoing.destroyed) fail(502, 'The selected model endpoint could not be reached.') }
   })
   await new Promise<void>((resolve, reject) => {
@@ -224,6 +233,7 @@ export async function serveCodingRelay(socket: string, assistant: ContainedAssis
 export async function runContainedCoding(assistant: ContainedAssistant, binary: string, options: {
   checkout: string; directory: string; model: string; args: string[]; environment: string[]; schemaFile?: string; openCodeConfig?: string;
   prompt: string; endpoint: CodingModel; signal: AbortSignal; read: (value: unknown, result: RuntimeResult) => void;
+  onModelEvent?: (event: RuntimeEvent) => void;
 }) {
   const name = 'omnicog-' + assistant + '-' + randomUUID()
   const launcherPath = join(options.directory, name + '.mjs')
@@ -232,7 +242,12 @@ export async function runContainedCoding(assistant: ContainedAssistant, binary: 
   const bridgeDir = await mkdtemp(join(tmpdir(), 'omnicog-model-'))
   let stop: (() => Promise<void>) | undefined
   try {
-    stop = await serveCodingRelay(join(bridgeDir, 'model.sock'), assistant, options.endpoint, options.model, options.signal)
+    stop = await serveCodingRelay(join(bridgeDir, 'model.sock'), assistant, options.endpoint, options.model, options.signal, inference => {
+      const { usage } = inference
+      options.onModelEvent?.({ kind: 'inference', inference, text: usage
+        ? 'Model usage recorded · ' + usage.inputTokens + ' input · ' + usage.outputTokens + ' output'
+        : 'The model response did not include complete token usage.' })
+    })
     const schemaMount = options.schemaFile ? bind(options.schemaFile, '/runtime/schema.json', true) : []
     const configMount = options.openCodeConfig ? bind(options.openCodeConfig, '/etc/opencode/opencode.json', true) : []
     return await runCodingProcess('docker', [

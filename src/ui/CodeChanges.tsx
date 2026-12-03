@@ -86,6 +86,7 @@ export function CodeChanges({ run, command, git, openRepositories }: {
     </div>
     <section className="panel coding-changes">
       <header><Terminal size={18} /><div><h2>Runtime activity</h2><small>{task.agent ?? task.title}</small></div></header>
+      {state.coding?.usage && <p className="coding-message">Metered {state.coding.usage.meteredCalls} of {state.coding.usage.calls} responses · {state.coding.usage.inputTokens.toLocaleString()} input tokens · {state.coding.usage.outputTokens.toLocaleString()} output tokens</p>}
       {state.coding?.events.length ? <ol className="coding-events">{state.coding.events.map((event, index) => <li key={event.at + '-' + index}>
         <time dateTime={event.at}>{new Date(event.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
         {event.kind === 'command' ? <code>{event.text}</code> : <span>{event.text}</span>}

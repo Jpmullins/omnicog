@@ -27,15 +27,26 @@ export function supportsCodingProvider(runtime: CodingRuntimeChoice['kind'], pro
   return false
 }
 export type CodingCheckOutput = { stdout: string; stderr: string; truncated?: true }
+export type CodingInference = {
+  model: string
+  requestHash: string
+  responseHash: string
+  providerRequestId?: string
+  elapsedMs: number
+  streamComplete: boolean
+  usage?: { inputTokens: number; outputTokens: number; cachedTokens?: number; reasoningTokens?: number }
+}
 export type CodingEvent = {
   at: string
   attempt: number
-  kind: 'checkout' | 'command' | 'change' | 'check'
+  kind: 'checkout' | 'command' | 'change' | 'check' | 'inference'
   text: string
   exitCode?: number
   executor?: 'omnicog'
   output?: CodingCheckOutput
+  inference?: CodingInference
 }
 export type CodingPatch = { attempt: number; files: number; bytes: number }
 export type VerifiedCodingPatch = { directory: string; revision: string; files: number; patch: string }
-export type CodingActivity = { events: CodingEvent[]; patch?: CodingPatch }
+export type CodingActivity = { events: CodingEvent[]; patch?: CodingPatch;
+  usage?: { calls: number; meteredCalls: number; inputTokens: number; outputTokens: number } }

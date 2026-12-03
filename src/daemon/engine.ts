@@ -1253,6 +1253,15 @@ export class Engine {
     if (!current || task?.status !== 'running' || task.attempt !== event.attempt || this.closing) return
     task.coding ??= { events: [] }
     task.coding.events = [...task.coding.events.slice(-99), event]
+    if (event.inference) {
+      const total = task.coding.usage ??= { calls: 0, meteredCalls: 0, inputTokens: 0, outputTokens: 0 }
+      total.calls++
+      if (event.inference.usage) {
+        total.meteredCalls++
+        total.inputTokens += event.inference.usage.inputTokens
+        total.outputTokens += event.inference.usage.outputTokens
+      }
+    }
     this.store.saveRun(current)
   }
 
@@ -1561,7 +1570,10 @@ export class Engine {
     const current = this.store.getRun(run.id)
     const state = current?.tasks[task.id]
     if (current && state?.status === 'running' && state.attempt === attempt) {
-      if (outcome.coding) outcome.coding.events = state.coding?.events ?? []
+      if (outcome.coding) {
+        outcome.coding.events = state.coding?.events ?? []
+        outcome.coding.usage = state.coding?.usage
+      }
       Object.assign(state, outcome, { endedAt: new Date().toISOString() })
       for (const message of messages) {
         const repeated = current.messages.some(entry => entry.from === task.id && entry.to === message.to && entry.text === message.text)
