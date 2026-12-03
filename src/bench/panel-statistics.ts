@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { digest, identifier } from '../kernel/spec.js'
+import { reviewCorrelation } from './panel-correlation.js'
 import { binomialUpper, brierLoss, mean } from './statistics.js'
 
 const vote = z.number().min(-1).max(1)
@@ -115,6 +116,10 @@ export function analyzePanel(study: Study) {
   }
   return { reviewers: study.reviewers, model, inverseTemperature: scale, ceiling: study.falseRejectionCeiling,
     splits: { fit: study.fit.length, calibration: study.calibration.length, threshold: study.threshold.length, holdout: study.holdout.length },
+    fitCorrelations: {
+      clean: reviewCorrelation(study.fit.filter(row => row.clean).map(row => row.votes)),
+      flawed: reviewCorrelation(study.fit.filter(row => !row.clean).map(row => row.votes)),
+    },
     stack: evaluate(calibrated), equalWeights: evaluate(majority) }
 }
 

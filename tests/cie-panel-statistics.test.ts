@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { adjustPValues, analyzePanel, panelStudySchema } from '../src/bench/panel-statistics.js'
+import { reviewCorrelation } from '../src/bench/panel-correlation.js'
 import { analyzeScaling, scalingStudySchema } from '../src/bench/scaling-analysis.js'
 import { hashJson } from '../src/kernel/canonical.js'
 
@@ -47,4 +48,17 @@ test('The statistical review measures the union of the comparison frontiers and 
   assert.deepEqual(adjustPValues([0.04, 0.01, 0.03], 'holm'), [0.06, 0.03, 0.06])
   assert.deepEqual(adjustPValues([0.04, 0.01, 0.03], 'benjamini-hochberg'), [0.04, 0.03, 0.04])
   assert.throws(() => adjustPValues([NaN], 'holm'), /finite probabilities/)
+})
+
+test('Perfectly correlated variable reviewers carry the mean-vote variance of one independent reviewer', () => {
+  const rows = Array.from({ length: 20 }, (_, index) => {
+    const value = index % 2 ? -1 : 1
+    return [value, value, value, value, 0]
+  })
+  const correlation = reviewCorrelation(rows)
+  assert.deepEqual(correlation?.variableReviewers, [0, 1, 2, 3])
+  assert.ok(Math.abs((correlation?.equalVarianceEffectiveVotes ?? 0) - 1) < 1e-10)
+  assert.ok((correlation?.oneFactorApproximation?.residualMeanSquare ?? 1) < .001)
+  const constant = reviewCorrelation(rows.map(() => [0, 0]))
+  assert.deepEqual(constant, { variableReviewers: [] })
 })
