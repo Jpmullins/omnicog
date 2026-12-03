@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "stages": [{"id":"handoff","kind":"handoff-study","input":"plan.json","report":"run.json"}]
+}

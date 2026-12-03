@@ -8,6 +8,7 @@ import { charterPolicyTrainingSchema, fitCharterPolicy } from '../runtime/org-po
 import { comparisonPlanSchema, runComparison } from './comparison-runner.js'
 import { compilerStudySchema, runCompilerStudy } from './compiler-study.js'
 import { continuingExperimentSchema, runContinuingExperiment } from './continuing-runner.js'
+import { handoffStudySchema, runHandoffStudy } from './handoff-study.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from './kernel-reorganization-study.js'
 import { memoryExperimentSchema, runMemoryExperiment } from './memory-runner.js'
 import { analyzePanel, panelStudySchema } from './panel-statistics.js'
@@ -18,7 +19,7 @@ import { evaluateSpecialists, specialistEvaluationSchema } from './specialist-ev
 import { runSpecialistReference, specialistReferenceSchema } from './specialist-reference.js'
 
 const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'panel', 'scaling', 'compile', 'fit-compiler', 'compiler-study',
-  'reorganization-study', 'specialist-corpus', 'specialist-reference', 'specialist-evaluation'])
+  'reorganization-study', 'specialist-corpus', 'specialist-reference', 'specialist-evaluation', 'handoff-study'])
 type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
 export const suiteManifest = z.strictObject({
@@ -82,6 +83,10 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     case 'specialist-reference': {
       const inputPlan = specialistReferenceSchema.parse(input)
       return () => runSpecialistReference(inputPlan, credentials, signal)
+    }
+    case 'handoff-study': {
+      const plan = handoffStudySchema.parse(input)
+      return () => runHandoffStudy(plan, credentials, signal)
     }
   }
 }
