@@ -36,3 +36,17 @@ for route in qwen-letters qwen-words smollm-letters smollm-words; do
 done
 node research/experiments/ibtracs-choice-format/study.mjs analyze "$study_dir" "$study_dir/fresh-analysis.json"
 ```
+
+### Fresh Qwen results
+
+Qwen returned usable, metered responses for all 3,456 registered calls across the two formats. Each row contains one final decision per storm. [Analysis](qwen-analysis.json) · [Digests and provider](qwen-evidence.json) · [Letter receipts](qwen-letters-run.json.gz) · [Action-word receipts](qwen-words-run.json.gz)
+
+| Evidence view | Correct with letters | Correct with action words | Wrong with letters | Wrong with action words | Deferred with letters | Deferred with action words |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Verified memory | 110 | 192 | 54 | 0 | 28 | 0 |
+| Ordinary retrieval | 93 | 192 | 86 | 0 | 13 | 0 |
+| Disabled memory | 27 | 0 | 28 | 0 | 137 | 192 |
+
+With verified memory, action words increased correct commitments by 42.7 percentage points (paired 95% interval 35.9 to 49.5) and reduced adverse decisions by 28.1 points (21.9 to 34.4). They cleared the registered rare-error and coverage gates with an adverse upper bound of 1.903% and a correct-commitment lower bound of 98.097%. The letter route missed both gates.
+
+Ordinary retrieval also gave 192 correct commitments with action words. These results qualify the Qwen action-word operating point on the frozen crossing cohort and show an effect of answer format. The two evidence-bearing views were tied at this operating point. The basin-season sensitivity subset remains too small to establish an upper bound below 2%. The live 100-cycle trajectory study measures separate outcomes over time.

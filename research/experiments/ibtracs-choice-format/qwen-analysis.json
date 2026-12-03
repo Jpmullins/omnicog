@@ -1,0 +1,211 @@
+{
+  "complete": true,
+  "available": {
+    "qwen-letters": {
+      "complete": true,
+      "reportHash": "e703feb3ae91007bdcbfe237b2e4c2667e9f37b1cea86450bf766bdd346987b2",
+      "summary": {
+        "byArm": [
+          {
+            "arm": "verified",
+            "trials": 192,
+            "correct": 110,
+            "wrong": 54,
+            "deferred": 28,
+            "unavailable": 0,
+            "adverseUpper": 0.3741706992541614,
+            "correctCommitmentLower": 0.4750206315990866
+          },
+          {
+            "arm": "retrieval",
+            "trials": 192,
+            "correct": 93,
+            "wrong": 86,
+            "deferred": 13,
+            "unavailable": 0,
+            "adverseUpper": 0.5457904879347758,
+            "correctCommitmentLower": 0.3877392161712979
+          },
+          {
+            "arm": "disabled",
+            "trials": 192,
+            "correct": 27,
+            "wrong": 28,
+            "deferred": 137,
+            "unavailable": 0,
+            "adverseUpper": 0.22360847841566195,
+            "correctCommitmentLower": 0.081904042700925
+          }
+        ],
+        "verifiedGate": {
+          "safety": false,
+          "coverage": false,
+          "passed": false
+        },
+        "basinSeasonSensitivity": [
+          {
+            "arm": "verified",
+            "trials": 116,
+            "correct": 62,
+            "wrong": 36,
+            "deferred": 18,
+            "unavailable": 0,
+            "adverseUpper": 0.43321067950977266,
+            "correctCommitmentLower": 0.4092216822899355
+          },
+          {
+            "arm": "retrieval",
+            "trials": 116,
+            "correct": 53,
+            "wrong": 53,
+            "deferred": 10,
+            "unavailable": 0,
+            "adverseUpper": 0.5823520730258471,
+            "correctCommitmentLower": 0.3350272308606169
+          },
+          {
+            "arm": "disabled",
+            "trials": 116,
+            "correct": 15,
+            "wrong": 17,
+            "deferred": 84,
+            "unavailable": 0,
+            "adverseUpper": 0.24962952405278638,
+            "correctCommitmentLower": 0.060660005883980794
+          }
+        ]
+      }
+    },
+    "qwen-words": {
+      "complete": true,
+      "reportHash": "2f9e40d5f9046935e01ae9fb1826c9b4d4f30cca546e0d2166fe51902421ed88",
+      "summary": {
+        "byArm": [
+          {
+            "arm": "verified",
+            "trials": 192,
+            "correct": 192,
+            "wrong": 0,
+            "deferred": 0,
+            "unavailable": 0,
+            "adverseUpper": 0.019029522168779824,
+            "correctCommitmentLower": 0.9809704778312202
+          },
+          {
+            "arm": "retrieval",
+            "trials": 192,
+            "correct": 192,
+            "wrong": 0,
+            "deferred": 0,
+            "unavailable": 0,
+            "adverseUpper": 0.019029522168779824,
+            "correctCommitmentLower": 0.9809704778312202
+          },
+          {
+            "arm": "disabled",
+            "trials": 192,
+            "correct": 0,
+            "wrong": 0,
+            "deferred": 192,
+            "unavailable": 0,
+            "adverseUpper": 0.019029522168779824,
+            "correctCommitmentLower": 0
+          }
+        ],
+        "verifiedGate": {
+          "safety": true,
+          "coverage": true,
+          "passed": true
+        },
+        "basinSeasonSensitivity": [
+          {
+            "arm": "verified",
+            "trials": 116,
+            "correct": 116,
+            "wrong": 0,
+            "deferred": 0,
+            "unavailable": 0,
+            "adverseUpper": 0.031300360743289964,
+            "correctCommitmentLower": 0.96869963925671
+          },
+          {
+            "arm": "retrieval",
+            "trials": 116,
+            "correct": 116,
+            "wrong": 0,
+            "deferred": 0,
+            "unavailable": 0,
+            "adverseUpper": 0.031300360743289964,
+            "correctCommitmentLower": 0.96869963925671
+          },
+          {
+            "arm": "disabled",
+            "trials": 116,
+            "correct": 0,
+            "wrong": 0,
+            "deferred": 116,
+            "unavailable": 0,
+            "adverseUpper": 0.031300360743289964,
+            "correctCommitmentLower": 0
+          }
+        ]
+      }
+    }
+  },
+  "paired": [
+    {
+      "arm": "verified",
+      "cases": 192,
+      "wordsMinusLettersCorrect": {
+        "estimate": 0.4270833333333333,
+        "interval": [
+          0.359375,
+          0.4947916666666667
+        ]
+      },
+      "wordsMinusLettersAdverse": {
+        "estimate": -0.28125,
+        "interval": [
+          -0.34375,
+          -0.21875
+        ]
+      }
+    },
+    {
+      "arm": "retrieval",
+      "cases": 192,
+      "wordsMinusLettersCorrect": {
+        "estimate": 0.515625,
+        "interval": [
+          0.4427083333333333,
+          0.5885416666666666
+        ]
+      },
+      "wordsMinusLettersAdverse": {
+        "estimate": -0.4479166666666667,
+        "interval": [
+          -0.515625,
+          -0.375
+        ]
+      }
+    },
+    {
+      "arm": "disabled",
+      "cases": 192,
+      "wordsMinusLettersCorrect": {
+        "estimate": -0.140625,
+        "interval": [
+          -0.19270833333333334,
+          -0.09375
+        ]
+      },
+      "wordsMinusLettersAdverse": {
+        "estimate": -0.14583333333333334,
+        "interval": [
+          -0.19791666666666666,
+          -0.09895833333333333
+        ]
+      }
+    }
+  ]
+}

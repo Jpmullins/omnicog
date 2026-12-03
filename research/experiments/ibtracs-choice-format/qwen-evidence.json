@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "sourceCommit": "5008ab0dc966feaba735d91a5f15c198604984ba",
+  "registrationHash": "92959754d39663299e7b23c11706a4265d43bead3217fa24670f36e03485d3a1",
+  "provider": {
+    "version": "0.20.1+7124b12a.dev"
+  },
+  "runs": {
+    "qwen-letters": {
+      "rawSha256": "5d19bb8f9da0412cf34bf7a844604a430302c33043744536278ea429f1725059",
+      "archiveSha256": "5ce0897d345183e4ce1912ba7d1e9aa03ca27d2df0694fcc0b2622d93bc44556",
+      "reportHash": "e703feb3ae91007bdcbfe237b2e4c2667e9f37b1cea86450bf766bdd346987b2",
+      "configHash": "7bd621f8b34cd3209fd6aec0b748346d7c99498a3454bbb970b6a97655da7dc6",
+      "manifestHash": "8da4049f53b19a7fecc9e27ca83cd0a3d3680dcd07f673d1364727defbfc4f37",
+      "inferenceCalls": 1728,
+      "measuredCalls": 1728
+    },
+    "qwen-words": {
+      "rawSha256": "e02b3d995d87202df6c453f990e16532ff2d3de68457314a97fccba916b8ec7f",
+      "archiveSha256": "f0b08889ac894d9a8316d2b12a9bf5e55e341ed30782f47e903e3266a80cb9c9",
+      "reportHash": "2f9e40d5f9046935e01ae9fb1826c9b4d4f30cca546e0d2166fe51902421ed88",
+      "configHash": "74167fc5fb2fa1330fdb9a4bbe2535dc95666f79d6d98033f6ca5c792f46721e",
+      "manifestHash": "90923be4e7ad15646b3cb0f1b5e2e6165fca699dd8fd9854aa148f15a3392bcc",
+      "inferenceCalls": 1728,
+      "measuredCalls": 1728
+    }
+  },
+  "analysisSha256": "17c4e48d60fc57cc15719d605323be16e757d0cc361187adfe4a43cd760965e8"
+}

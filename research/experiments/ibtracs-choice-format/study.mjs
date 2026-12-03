@@ -124,6 +124,15 @@ export function compareFreshChoiceFormats(letters, words, bootstrap) {
   })
 }
 
+export function replayFreshChoicePair(plans, model, letters, words, bootstrap) {
+  const reports = [[model + '-letters', letters], [model + '-words', words]]
+  const available = Object.fromEntries(reports.map(([id, archived]) => {
+    const { reportHash, summary } = verifyMemorySentinel(plans[id], archived)
+    return [id, { complete: true, reportHash, summary }]
+  }))
+  return { complete: true, available, paired: compareFreshChoiceFormats(letters, words, bootstrap) }
+}
+
 async function prepare(plans, registration, out) {
   const { fresh } = plans
   assert.equal(hashJson(fresh.histories), registration.cohortHash)
@@ -150,13 +159,8 @@ async function analyze(plans, registration, directory, output) {
       results[model] = { complete, available }
       continue
     }
-    const [letters, words] = reports
-    for (const [index, id] of ids.entries()) {
-      const report = verifyMemorySentinel(plans[id], reports[index])
-      assert.equal(report.configHash, registration.plans[id])
-      available[id] = { complete: true, reportHash: report.reportHash, summary: report.summary }
-    }
-    results[model] = { complete, available, paired: compareFreshChoiceFormats(letters, words, registration.diagnostic.bootstrap) }
+    for (const id of ids) assert.equal(hashJson(plans[id]), registration.plans[id])
+    results[model] = replayFreshChoicePair(plans, model, ...reports, registration.diagnostic.bootstrap)
   }
   const summary = { version: 1, registrationHash: hashJson(registration), results }
   await writeFile(output, JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' })

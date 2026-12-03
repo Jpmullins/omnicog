@@ -30,7 +30,7 @@ import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
-import { choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
+import { choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, replayFreshChoicePair, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -266,6 +266,42 @@ assert.equal(diagnosticReplay.correctByFormat.actionWord * 192, 191)
 assert.equal(diagnosticReplay.unstableAcrossMaps, 165)
 assert.ok(diagnosticReplay.actionWordsMinusLetters.interval[0] > 0)
 assert.ok(diagnosticReplay.aMinusOtherLetters.interval[1] < 0)
+const qwenChoiceProof = await json('ibtracs-choice-format/qwen-evidence.json')
+assert.equal(qwenChoiceProof.sourceCommit, choiceFormatProof.sourceCommit)
+assert.equal(qwenChoiceProof.registrationHash, hashJson(choiceFormatRegistration))
+assert.deepEqual(qwenChoiceProof.provider, { version: choiceFormatProof.providerVersion })
+const qwenChoiceRuns = []
+for (const format of ['letters', 'words']) {
+  const id = 'qwen-' + format
+  const proof = qwenChoiceProof.runs[id]
+  const archive = await bytes('ibtracs-choice-format/' + id + '-run.json.gz')
+  const raw = gunzipSync(archive)
+  const record = JSON.parse(raw)
+  const verified = verifyMemorySentinel(choiceFormatStudy.plans[id], record)
+  assert.equal(proof.archiveSha256, contentHash(archive))
+  assert.equal(proof.rawSha256, contentHash(raw))
+  assert.equal(proof.reportHash, verified.reportHash)
+  assert.equal(proof.configHash, verified.configHash)
+  assert.equal(proof.configHash, choiceFormatRegistration.plans[id])
+  assert.equal(proof.manifestHash, hashJson({ version: 1, stages: [
+    { id, kind: 'memory-sentinel', input: id + '-input.json', report: id + '-run.json' },
+  ] }))
+  assert.equal(proof.inferenceCalls, 1728)
+  assert.equal(proof.inferenceCalls, verified.inferenceCalls)
+  assert.equal(proof.measuredCalls, verified.measuredCalls)
+  assert.equal(verified.measuredCalls, verified.inferenceCalls)
+  assert.equal(verified.unusableCalls, 0)
+  assert.equal(verified.unresolvedChoiceDigests, 0)
+  qwenChoiceRuns.push(record)
+}
+const qwenChoiceAnalysisPath = 'ibtracs-choice-format/qwen-analysis.json'
+assert.equal(qwenChoiceProof.analysisSha256, contentHash(await bytes(qwenChoiceAnalysisPath)))
+const qwenChoiceResult = replayFreshChoicePair(choiceFormatStudy.plans, 'qwen', ...qwenChoiceRuns, choiceFormatRegistration.diagnostic.bootstrap)
+verifyMetrologySummary(qwenChoiceResult, await json(qwenChoiceAnalysisPath))
+assert.deepEqual(qwenChoiceResult.available['qwen-letters'].summary.verifiedGate, { safety: false, coverage: false, passed: false })
+assert.deepEqual(qwenChoiceResult.available['qwen-words'].summary.verifiedGate, { safety: true, coverage: true, passed: true })
+assert.deepEqual(qwenChoiceResult.available['qwen-words'].summary.byArm.map(arm => arm.correct), [192, 192, 0])
+assert.ok(qwenChoiceResult.paired[0].wordsMinusLettersCorrect.interval[0] > 0)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1732,6 +1768,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,
   ibtracsQwenSentinelCalls: qwenWindReplay.measuredCalls,
   ibtracsChoiceFormatFreshCalls: choiceFormatFreshCalls, ibtracsChoiceFormatDiagnosticCalls: choiceFormatDiagnostic.used.inferenceCalls,
+  ibtracsQwenChoiceFreshMeasuredCalls: qwenChoiceRuns.reduce((count, run) => count + run.used.inferenceCalls, 0),
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
