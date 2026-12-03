@@ -486,6 +486,19 @@ for (const rows of Object.values(specialistCorpus.splits)) {
     assert.equal(example.case.condition, recomputed === BigInt(example.case.claim) ? 'support' : 'refute')
   }
 }
+const compressorCases = specialistCorpus.splits.holdout.filter(row => row.role === 'compressor')
+for (const { prompt, target } of compressorCases) {
+  const claim = /^Scope (\S+)\. Rule .+\. Claimed result (-?\d+)\.$/m.exec(prompt)
+  const evidence = /^(\S+) current signed:/m.exec(prompt)
+  assert.ok(claim && evidence)
+  const options = [...prompt.matchAll(/^([A-D]) (\{[^\n]+\})$/gm)]
+  assert.equal(options.length, 4)
+  const preserving = options.filter(([, , json]) => {
+    const packet = JSON.parse(json)
+    return Object.keys(packet).length === 3 && packet.scope === claim[1] && packet.claim === Number(claim[2]) && packet.receipt === evidence[1]
+  })
+  assert.deepEqual(preserving.map(([, letter]) => letter), [target])
+}
 const specialistTraining = await json(specialistFolder + 'training.json')
 const specialistTrainingReport = await json(specialistFolder + 'training-report.json')
 const specialistPredictions = await compressed(specialistFolder + 'predictions.json.gz')
@@ -558,4 +571,5 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
   memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls,
   memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
-  reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length }))
+  reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length,
+  deterministicCompressorCases: compressorCases.length }))
