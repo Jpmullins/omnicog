@@ -37,6 +37,10 @@ export const institutionObservationSchema = z.strictObject({
     finding: z.enum(['supports', 'contradicts', 'inconclusive']),
     summary: z.string().min(1).max(16_384), sourceHash: digest, independentCheck: z.boolean(),
   })).max(50_000),
+  citations: z.array(z.strictObject({
+    sequence: z.number().int().positive(), at: timestamp, phase: id, participant: z.string().min(1).max(160),
+    disposition: z.enum(['claim', 'approve', 'reject', 'abstain']), evidence: z.array(id).min(1).max(64),
+  })).max(32_768).optional(),
   dissent: z.array(z.strictObject({
     sequence: z.number().int().positive(), at: timestamp, reviewer: z.string().min(1).max(160),
     verdict: z.enum(['reject', 'abstain']), text: z.string().min(1).max(16_384), evidence: z.array(id).max(64),
@@ -73,6 +77,7 @@ export function institutionAt(observation: InstitutionObservation, time: number)
     memory: time >= observation.startedAt ? observation.memory : [],
     forkedFrom: time >= observation.startedAt ? observation.forkedFrom : undefined,
     evidence: observation.evidence.filter(item => item.at <= time),
+    citations: observation.citations?.filter(item => item.at <= time),
     dissent: observation.dissent.filter(item => item.at <= time),
     steering: observation.steering?.filter(item => item.at <= time),
     viabilityPauses: observation.viabilityPauses?.filter(item => item.at <= time),

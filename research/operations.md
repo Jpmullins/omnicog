@@ -17,6 +17,8 @@ Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a
 
 In Omnicog Desktop, open **Tools → Institutions** and enter the loopback service port and control token. Connect to list runs, or choose **Launch** and select a JSON file with the same configuration accepted by `POST /v1/runs`. The Observatory checks the journal against the service's current head before displaying it. You can follow execution, scrub past events, and save a portable recording. At the current view you can pause, resume, cancel, steer a paused institution, or rule on a pending docket. The desktop keeps the token in memory for the connection and clears it on disconnect or window close.
 
+Open a receipt from the decision, proposed ruling, or dissent report to see the source digest and the journal events for the drafts and reviews that cited it. The replay cursor controls which citations and decisions appear. Import the original journal when an older recording lacks citation history.
+
 For named credentials, start the service with `--operators grants.json`. Supply each token through its configured environment variable. This example grants the named operator access to the `research` organization and permits inspection and human rulings.
 
 ```json

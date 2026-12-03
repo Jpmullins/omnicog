@@ -206,6 +206,18 @@ try {
       receipt: panel.textContent.includes('independent-total') }
   })()`))
   assert.deepEqual(institution, { verdict: 'approved', memory: true, receipt: true })
+  await evaluate(`document.querySelector('.institution-decision a').focus()`)
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 })
+  }
+  const provenance = await waitFor('the focused evidence receipt and its citations', () => evaluate(`(() => {
+    const receipt = document.activeElement?.closest('.institution-receipt[open]')
+    if (!receipt || !receipt.querySelector('summary')?.textContent.includes('independent-total')) return null
+    return { citations: receipt.querySelectorAll('.institution-citations li').length,
+      pinnedSource: /^[0-9a-f]{64}$/.test(receipt.querySelector('code')?.textContent) }
+  })()`))
+  assert.deepEqual(provenance, { citations: 3, pinnedSource: true })
+  institution.provenance = provenance
   const { data: institutionScreenshot } = await cdp('Page.captureScreenshot', { format: 'png' })
   await writeFile(join(evidence, 'institution.png'), Buffer.from(institutionScreenshot, 'base64'))
   await evaluate(`document.querySelector('.institution-view input[aria-label="Swarm replay time"]').focus()`)
@@ -214,6 +226,7 @@ try {
   }
   await waitFor('the pre-decision institution replay position', () =>
     evaluate(`document.querySelector('.institution-view')?.textContent.includes('Awaiting a recorded decision')`))
+  assert.equal(await evaluate(`document.querySelector('.institution-citations') === null`), true)
   const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
     institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text), institutionalRun: runId } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')

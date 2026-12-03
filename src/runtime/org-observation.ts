@@ -47,9 +47,16 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
     messages.push({ id: 'org-' + record.sequence, at: record.at,
       from, author: agents.get(from)?.name ?? 'Institution', channel, text })
   }
-  function rememberDissent(record: JournalRecord, role: string, outcome: JournalSnapshot['state']['outcomes'][number]['outcome'] | undefined) {
-    if (outcome?.kind !== 'assessment' || outcome.verdict === 'approve') return
-    governance.dissent.push({ sequence: record.sequence, at: record.at, reviewer: agents.get(role)!.name,
+  function rememberSubmission(record: JournalRecord, phase: string, role: string, outcome: JournalSnapshot['state']['outcomes'][number]['outcome'] | undefined) {
+    if (!outcome || outcome.kind === 'failure') return
+    const participant = agents.get(role)!.name
+    if (outcome.evidence.length) {
+      governance.citations ??= []
+      governance.citations.push({ sequence: record.sequence, at: record.at, phase, participant,
+        disposition: outcome.kind === 'claim' ? 'claim' : outcome.verdict, evidence: outcome.evidence })
+    }
+    if (outcome.kind !== 'assessment' || outcome.verdict === 'approve') return
+    governance.dissent.push({ sequence: record.sequence, at: record.at, reviewer: participant,
       verdict: outcome.verdict, text: outcome.text, evidence: outcome.evidence })
   }
   function changeCharter(next: JournalSnapshot['state'], at: number) {
@@ -109,7 +116,7 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
       case 'role.submitted':
       case 'role.failed':
         update(event.role, event.type === 'role.failed' ? 'blocked' : 'complete', record.at)
-        if (event.type === 'role.submitted') rememberDissent(record, event.role, event.submission)
+        if (event.type === 'role.submitted') rememberSubmission(record, frame.state.spec.phases[frame.state.phase].id, event.role, event.submission)
         post(record, event.role, event.type === 'role.failed' ? event.reason : event.submission.text)
         break
       case 'inference.completed': {
@@ -117,7 +124,7 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
         reservations.delete(event.id)
         const phase = frame.state.phase
         const outcome = frame.state.outcomes.find(entry => entry.phase === phase && entry.role === role)?.outcome
-        rememberDissent(record, role, outcome)
+        rememberSubmission(record, frame.state.spec.phases[phase].id, role, outcome)
         update(role, outcome?.kind === 'failure' ? 'blocked' : outcome ? 'complete' : 'interrupted', record.at)
         if (outcome) post(record, role, outcome.kind === 'failure' ? outcome.reason : outcome.text)
         break

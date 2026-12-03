@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { WorkbenchSession } from '../src/desktop/workbench-session.js'
 import { makeRecord, parseRecord, readJournalLines } from '../src/kernel/journal.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
 import { observationAt } from '../src/shared/observation.js'
+import type { Observation } from '../src/shared/observation.js'
 import { readSwarmRecording } from '../src/shared/recording.js'
+import { Institution } from '../src/ui/Institution.js'
 
 const followup = readFileSync(new URL('../../research/experiments/verified-memory/followup.jsonl', import.meta.url), 'utf8')
 
@@ -20,14 +24,28 @@ test('The desktop validates and persists institutional journal imports with repl
   assert.ok(completed.memory[0]?.predicate === 'csv-integer-total')
   assert.equal(completed.memory[0].value, '42')
   assert.equal(completed.evidence[0].finding, 'supports')
+  assert.deepEqual(completed.citations?.map(citation => [citation.sequence, citation.disposition, citation.evidence]), [
+    [4, 'claim', ['independent-total']], [8, 'approve', ['independent-total']], [9, 'approve', ['independent-total']],
+  ])
   assert.equal(completed.spending.at(-1)?.total.inferenceCalls, 3)
   assert.ok(completed.phases.every(phase => phase.closedAt !== undefined))
   const earlier = observationAt(recording.observation, completed.startedAt).institution!
   assert.equal(earlier.decision, undefined)
   assert.equal(earlier.phases[1].openedAt, undefined)
   assert.equal(earlier.spending.at(-1)?.total.inferenceCalls, 0)
+  assert.deepEqual(earlier.citations, [])
   assert.ok(earlier.memory[0]?.predicate === 'csv-integer-total')
   assert.equal(earlier.memory[0].value, '42')
+  const afterDraft = observationAt(recording.observation, completed.citations![0].at)
+  assert.deepEqual(afterDraft.institution?.citations?.map(item => item.phase), ['draft'])
+  const render = (displayed: Observation) => renderToStaticMarkup(createElement(Institution, {
+    history: recording.observation, displayed, position: { cursor: null, seek() {} },
+  }))
+  const markup = render(recording.observation)
+  const link = /href="#([^"]+-receipt-independent-total)"/.exec(markup)
+  assert.ok(link && markup.includes(`id="${link[1]}"`))
+  assert.match(markup, /aria-label="Submissions citing this receipt"/)
+  assert.doesNotMatch(render(afterDraft), /event 8|event 9|Decision evidence/)
   session.command({ type: 'location', location: {
     page: 'swarms', selected: imported.recording.id, tab: 'institution', cursor: completed.startedAt,
     lane: '', board: false, conversation: false, browser: false,

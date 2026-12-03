@@ -334,11 +334,14 @@
 .institution-receipt { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
 .institution-receipt:last-child { border-bottom: 0; padding-bottom: 0; }
 .institution-receipt summary, .institution-digests summary { cursor: pointer; }
+.institution-receipt summary:focus-visible, .institution-view a:focus-visible { outline: 2px solid var(--green-strong); outline-offset: 3px; }
 .institution-receipt summary small { margin-left: 8px; }
 .institution-receipt p, .institution-receipt code { display: block; margin-top: 7px; }
 .institution-content dl { margin: 8px 0 0; }
 .institution-content dd { margin: 3px 0 9px; }
 .institution-content code { font-family: var(--mono); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.institution-citations { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 20px; }
+.institution-citations small { display: block; }
 @media (max-width: 520px) {
   .institution-decision { flex-wrap: wrap; }
 }

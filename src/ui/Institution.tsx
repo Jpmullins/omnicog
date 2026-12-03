@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { Archive, BookOpen, ShieldCheck, Workflow } from 'lucide-react'
 import type { Observation } from '../shared/observation.js'
+import type { InstitutionObservation } from '../shared/institution-observation.js'
 import { replayActivity } from '../shared/replay-activity.js'
 import { ReplayTransport } from './ReplayTransport.js'
 import type { ReplayPosition } from './ReplayTransport.js'
@@ -18,15 +19,43 @@ const decisionReason = {
   'insufficient-quorum': 'Approval quorum fell short',
   'human-adjudication': 'Human ruling recorded',
 }
+const citationDisposition = { claim: 'Draft claim', approve: 'Approval', reject: 'Rejection', abstain: 'Abstention' }
 
 export function Institution({ history, displayed, position }: { history: Observation; displayed: Observation; position: ReplayPosition }) {
   const activity = useMemo(() => replayActivity(history), [history])
+  const receiptPrefix = useId() + '-receipt-'
   const institution = displayed.institution
+  const citations = institution?.citations
+  const citedBy = useMemo(() => {
+    const index = new Map<string, NonNullable<InstitutionObservation['citations']>>()
+    for (const citation of citations ?? []) {
+      for (const id of citation.evidence) {
+        const entries = index.get(id) ?? []
+        entries.push(citation)
+        index.set(id, entries)
+      }
+    }
+    return index
+  }, [citations])
   if (!institution) return null
   const { decision, docket, forkedFrom, approvalRule, artifact, phases, evidence, dissent, memory, budget, steering } = institution
   const used = institution.spending.at(-1)?.total
   const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
   const limit = budget.inputTokens + budget.outputTokens
+  const visibleReceipts = new Set(evidence.map(receipt => receipt.id))
+
+  function receiptLinks(ids: string[]) {
+    return ids.map((id, index) => <span key={id}>{index > 0 && ', '}{visibleReceipts.has(id)
+      ? <a href={'#' + receiptPrefix + id} onClick={event => {
+        const details = event.currentTarget.ownerDocument.getElementById(receiptPrefix + id)
+        if (!(details instanceof HTMLDetailsElement)) return
+        event.preventDefault()
+        details.open = true
+        details.querySelector('summary')?.focus({ preventScroll: true })
+        details.scrollIntoView({ block: 'nearest' })
+      }}>{id}</a> : id}</span>)
+  }
+
   return <div className="institution-view">
     <div className="institution-transport">
       <ReplayTransport activity={activity} position={position} live={history.live} showMode />
@@ -37,12 +66,12 @@ export function Institution({ history, displayed, position }: { history: Observa
         <div>
           <h2>{decision ? decisionReason[decision.reason] : docket?.canceledAt !== undefined ? 'Adjudication canceled'
             : docket ? 'Awaiting human adjudication' : 'Awaiting a recorded decision'}</h2>
-          {docket && !docket.resolution && <p>Proposed verdict <strong>{docket.verdict}</strong>. {docket.evidence.length > 0 && <>Receipts <strong>{docket.evidence.join(', ')}</strong>.</>}</p>}
+          {docket && !docket.resolution && <p>Proposed verdict <strong>{docket.verdict}</strong>. {docket.evidence.length > 0 && <>Receipts {receiptLinks(docket.evidence)}.</>}</p>}
           {docket?.resolution && <p><strong>{docket.resolution.operator}</strong> · {docket.resolution.rationale}</p>}
           {decision && <p>{decision.approvals} {decision.approvals === 1 ? 'approval' : 'approvals'} across {decision.families} {decision.families === 1 ? 'model family' : 'model families'}.</p>}
           {decision?.degradedQuorum && <p>Normal quorum requires {decision.degradedQuorum.expectedApprovals} approvals across {decision.degradedQuorum.expectedFamilies} families.
             Unavailable families <strong>{decision.degradedQuorum.unavailableFamilies.join(', ')}</strong>.</p>}
-          {decision?.evidence.length ? <p>Decision evidence <strong>{decision.evidence.join(', ')}</strong></p> : null}
+          {decision?.evidence.length ? <p>Decision evidence {receiptLinks(decision.evidence)}</p> : null}
         </div>
         {decision && <span className={'institution-verdict ' + decision.verdict}>{decision.verdict}</span>}
       </div>
@@ -88,16 +117,21 @@ export function Institution({ history, displayed, position }: { history: Observa
         <div className="panel-title"><span id="institution-evidence"><BookOpen size={16} /> Evidence and dissent</span></div>
         <div className="institution-content">
           {!evidence.length && !dissent.length && <p className="muted">No evidence or dissent at this point in the run.</p>}
-          {evidence.map(receipt => <details key={receipt.id} className="institution-receipt">
+          {evidence.map(receipt => <details key={receipt.id} id={receiptPrefix + receipt.id} className="institution-receipt">
             <summary><strong>{receipt.id}</strong><small>{receipt.finding}</small></summary>
             <p>{receipt.summary}</p>
             <small>{receipt.independentCheck ? 'Independent check' : receipt.kind}</small>
-            <code>{receipt.sourceHash}</code>
+            <dl><dt>Source SHA-256</dt><dd><code>{receipt.sourceHash}</code></dd></dl>
+            {citedBy.has(receipt.id) && <ul aria-label="Submissions citing this receipt" className="institution-citations">
+              {citedBy.get(receipt.id)!.map(citation => <li key={citation.sequence}>
+                <strong>{citation.participant}</strong><small>{citationDisposition[citation.disposition]} · {citation.phase} · event {citation.sequence}</small>
+              </li>)}
+            </ul>}
           </details>)}
           {dissent.map(item => <details key={item.sequence} className="institution-receipt">
             <summary><strong>{item.reviewer}</strong><small>{item.verdict === 'reject' ? 'Rejection' : 'Abstention'}</small></summary>
             <p>{item.text}</p>
-            {item.evidence.length > 0 && <small>Evidence {item.evidence.join(', ')}</small>}
+            {item.evidence.length > 0 && <small>Evidence {receiptLinks(item.evidence)}</small>}
           </details>)}
         </div>
       </section>
