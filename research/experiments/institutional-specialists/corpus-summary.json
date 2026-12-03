@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "4c415776cf506a4c0dcdac30889f4aabf0752b277ab7c8a0e20eb5c24c752a0d",
+  "complete": true,
+  "reports": [
+    {
+      "id": "specialist-corpus",
+      "kind": "specialist-corpus",
+      "inputHash": "0c43c5f7c804f4583968a69485961025ece523885fc4e492cc8c641d6673b818",
+      "report": "corpus.json",
+      "complete": true,
+      "reportHash": "0c830838796591097adf3d4b37e9691326948c9490db4a3a49054ea49a532402"
+    }
+  ]
+}

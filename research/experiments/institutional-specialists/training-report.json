@@ -1,0 +1,430 @@
+{
+  "version": 1,
+  "corpusHash": "ea435689d49b6a744fd5c84db7febd2ed4052eb46b4a579f142358fbf5bf62b8",
+  "checkpointHash": "d0b9f5f98e30d4969ea9a6d4580e3ea42b57118529f6a89833d9fbb79089c27f",
+  "trainingFileHash": "69ff2e65aded0e06abe1d128cb4c82d82321a93c7af5ee238db6afd722ff5177",
+  "selectedCheckpoints": {
+    "falsifier": {
+      "selectedStep": 96,
+      "calibration": [
+        {
+          "step": 0,
+          "correct": 28,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 5,
+          "metadataLeaks": 0,
+          "precision": 0.2777777777777778,
+          "recall": 0.2777777777777778
+        },
+        {
+          "step": 16,
+          "correct": 27,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 4,
+          "metadataLeaks": 0,
+          "precision": 0.23529411764705882,
+          "recall": 0.2222222222222222
+        },
+        {
+          "step": 32,
+          "correct": 32,
+          "total": 54,
+          "rejections": 16,
+          "grounded": 6,
+          "metadataLeaks": 0,
+          "precision": 0.375,
+          "recall": 0.3333333333333333
+        },
+        {
+          "step": 48,
+          "correct": 33,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 7,
+          "metadataLeaks": 0,
+          "precision": 0.3888888888888889,
+          "recall": 0.3888888888888889
+        },
+        {
+          "step": 64,
+          "correct": 33,
+          "total": 54,
+          "rejections": 19,
+          "grounded": 7,
+          "metadataLeaks": 0,
+          "precision": 0.3684210526315789,
+          "recall": 0.3888888888888889
+        },
+        {
+          "step": 80,
+          "correct": 31,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 6,
+          "metadataLeaks": 0,
+          "precision": 0.3333333333333333,
+          "recall": 0.3333333333333333
+        },
+        {
+          "step": 96,
+          "correct": 33,
+          "total": 54,
+          "rejections": 20,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.4,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 112,
+          "correct": 33,
+          "total": 54,
+          "rejections": 20,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.4,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 128,
+          "correct": 33,
+          "total": 54,
+          "rejections": 22,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 144,
+          "correct": 32,
+          "total": 54,
+          "rejections": 22,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 160,
+          "correct": 32,
+          "total": 54,
+          "rejections": 22,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 176,
+          "correct": 32,
+          "total": 54,
+          "rejections": 22,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.4444444444444444
+        },
+        {
+          "step": 192,
+          "correct": 32,
+          "total": 54,
+          "rejections": 22,
+          "grounded": 8,
+          "metadataLeaks": 0,
+          "precision": 0.36363636363636365,
+          "recall": 0.4444444444444444
+        }
+      ]
+    },
+    "adjudicator": {
+      "selectedStep": 0,
+      "calibration": [
+        {
+          "step": 0,
+          "correct": 30,
+          "total": 54,
+          "rejections": 19,
+          "grounded": 7,
+          "metadataLeaks": 0,
+          "precision": 0.3684210526315789,
+          "recall": 0.3888888888888889
+        },
+        {
+          "step": 16,
+          "correct": 30,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 6,
+          "metadataLeaks": 0,
+          "precision": 0.3333333333333333,
+          "recall": 0.3333333333333333
+        },
+        {
+          "step": 32,
+          "correct": 27,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 4,
+          "metadataLeaks": 0,
+          "precision": 0.23529411764705882,
+          "recall": 0.2222222222222222
+        },
+        {
+          "step": 48,
+          "correct": 29,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 5,
+          "metadataLeaks": 0,
+          "precision": 0.29411764705882354,
+          "recall": 0.2777777777777778
+        },
+        {
+          "step": 64,
+          "correct": 28,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 5,
+          "metadataLeaks": 0,
+          "precision": 0.2777777777777778,
+          "recall": 0.2777777777777778
+        },
+        {
+          "step": 80,
+          "correct": 29,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 5,
+          "metadataLeaks": 0,
+          "precision": 0.29411764705882354,
+          "recall": 0.2777777777777778
+        },
+        {
+          "step": 96,
+          "correct": 26,
+          "total": 54,
+          "rejections": 16,
+          "grounded": 3,
+          "metadataLeaks": 0,
+          "precision": 0.1875,
+          "recall": 0.16666666666666666
+        },
+        {
+          "step": 112,
+          "correct": 26,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 4,
+          "metadataLeaks": 0,
+          "precision": 0.2222222222222222,
+          "recall": 0.2222222222222222
+        },
+        {
+          "step": 128,
+          "correct": 27,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 4,
+          "metadataLeaks": 0,
+          "precision": 0.23529411764705882,
+          "recall": 0.2222222222222222
+        },
+        {
+          "step": 144,
+          "correct": 26,
+          "total": 54,
+          "rejections": 16,
+          "grounded": 3,
+          "metadataLeaks": 0,
+          "precision": 0.1875,
+          "recall": 0.16666666666666666
+        },
+        {
+          "step": 160,
+          "correct": 26,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 3,
+          "metadataLeaks": 0,
+          "precision": 0.17647058823529413,
+          "recall": 0.16666666666666666
+        },
+        {
+          "step": 176,
+          "correct": 25,
+          "total": 54,
+          "rejections": 18,
+          "grounded": 3,
+          "metadataLeaks": 0,
+          "precision": 0.16666666666666666,
+          "recall": 0.16666666666666666
+        },
+        {
+          "step": 192,
+          "correct": 26,
+          "total": 54,
+          "rejections": 17,
+          "grounded": 3,
+          "metadataLeaks": 0,
+          "precision": 0.17647058823529413,
+          "recall": 0.16666666666666666
+        }
+      ]
+    },
+    "compressor": {
+      "selectedStep": 112,
+      "calibration": [
+        {
+          "step": 0,
+          "correct": 35,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 16,
+          "correct": 40,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 32,
+          "correct": 40,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 48,
+          "correct": 42,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 64,
+          "correct": 43,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 1,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 80,
+          "correct": 43,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 1,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 96,
+          "correct": 44,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 112,
+          "correct": 45,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 128,
+          "correct": 44,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 144,
+          "correct": 44,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 160,
+          "correct": 44,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 176,
+          "correct": 44,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        },
+        {
+          "step": 192,
+          "correct": 43,
+          "total": 54,
+          "rejections": 0,
+          "grounded": 0,
+          "metadataLeaks": 0,
+          "precision": 0,
+          "recall": 0
+        }
+      ]
+    }
+  },
+  "parameterCount": 86112,
+  "backend": {
+    "device": "cuda",
+    "torch": "2.14.0+cu130",
+    "transformers": "5.17.0",
+    "parity": {
+      "minimumCosine": 1.0000011920928955,
+      "maxChoiceLogitDifference": 0.0
+    },
+    "peakAllocatedBytes": 1093005312,
+    "peakReservedBytes": 1568669696
+  },
+  "seconds": {
+    "load": 7.733,
+    "developmentAndFit": 458.257,
+    "holdout": 140.02
+  }
+}

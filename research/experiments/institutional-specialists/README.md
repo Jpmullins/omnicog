@@ -37,3 +37,19 @@ python research/experiments/institutional-specialists/train-specialists.py \
 To score a frozen set of trained heads without fitting again, run the same command in a fresh output directory with `--checkpoint specialist-heads.safetensors --checkpoint-sha256 <digest>`. The tester checks the digest, every head's shape and numeric type, and finite weights before evaluating the retained splits.
 
 For the live comparison, combine `plan.json` as the `plan` property of `reference-route.json` and save `reference-input.json` alongside `reference-manifest.json`. Run `bench` with that manifest and a fresh summary path. For evaluation, write `{ "plan": ..., "predictions": ... }` as `evaluation-input.json` alongside `evaluation-manifest.json`. Use the trainer's `predictions.json` and attach `reference-run.json`'s `reference` object as its optional `reference` field. The evaluation regenerates the corpus, checks its digest and complete split coverage, and produces ordinary institutional sample journals.
+
+## Results
+
+The registered run fit three rank-eight heads with 86,112 parameters on the frozen 7,615,616,512-parameter checkpoint. Calibration selected step 96 for the falsifier, step 0 for the adjudicator, and step 112 for the compressor. The adjudicator therefore retained its original logits. The same-device parity check found zero difference in the four test choice logits. The CUDA process reserved a maximum of 1,568,669,696 bytes. [Training report](training-report.json)
+
+| Role | Frozen 7B | Selected 7B | Local 27B reference |
+| :--- | ---: | ---: | ---: |
+| Falsifier | 62/96 | 61/96 | 70/96 |
+| Adjudicator | 58/96 | 58/96 | 60/96 |
+| Compressor | 67/96 | 82/96 | 96/96 |
+
+The compressor gained 15.6 percentage points over the frozen base, with an adjusted paired interval of 6.3 to 26.0 points. Its exact choices rose from 36 to 44 on measurement spans and from 31 to 38 on weighted counts, with 48 cases in each family. Its downstream institutional decisions improved from 81/96 to 92/96. All three arms selected zero packets containing sender metadata. The adapted compressor still trailed the local 27B reference by 14.6 points, with an adjusted interval for the gap of 6.3 to 25.0 points.
+
+No rejection arm cleared the registered precision-and-recall gate. The adapted falsifier grounded 9 of 27 rejection attempts and recovered 9 of 32 true refutations. Its lower precision bound was 0.139. The adjudicator grounded 17 of 38 attempts and recovered 17 of 32 true refutations, with a lower precision bound of 0.257. The matched adjudicator was correct on 6/16 misleading-majority holdout cases, compared with 10/16 for the larger reference. The reported accuracy changes concern this bounded synthetic choice task. [Paired evaluation and sample kernel journals](evaluation.json.gz)
+
+All 288 live reference responses were valid and metered. The reference reported 58,611 input and 576 generated tokens. The frozen and adapted heads each read 56,314 input tokens and selected 288 single-token choices from cached features during holdout evaluation. Serving latency and comparable serving cost remain open. The saved local checkpoint is pinned by SHA-256 `d0b9f5f98e30d4969ea9a6d4580e3ea42b57118529f6a89833d9fbb79089c27f`. [Recorded predictions](predictions.json.gz) · [Metered reference run](reference-run.json.gz) · [Evaluation digest](evaluation-summary.json)

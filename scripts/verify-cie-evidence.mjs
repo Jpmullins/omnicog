@@ -15,12 +15,16 @@ import { assessMetrology } from '../build/src/bench/metrology.js'
 import { probeExperimentSchema } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
 import { bootstrapMean } from '../build/src/bench/statistics.js'
+import { generateSpecialistCorpus, specialistStudySchema } from '../build/src/bench/specialist-corpus.js'
+import { evaluateSpecialists, specialistEvaluationSchema } from '../build/src/bench/specialist-evaluation.js'
+import { specialistReferenceSchema } from '../build/src/bench/specialist-reference.js'
 import { compareVerification } from '../build/src/bench/verification.js'
-import { hashJson } from '../build/src/kernel/canonical.js'
+import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { usageKeys, zeroUsage } from '../build/src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../build/src/runtime/org-certificate.js'
 import { verifyOrganizationFork } from '../build/src/runtime/org-fork.js'
+import { connectMeteredRoute } from '../build/src/runtime/org-models.js'
 
 const source = new URL('../research/experiments/', import.meta.url)
 const bytes = path => readFile(new URL(path, source))
@@ -315,10 +319,69 @@ for (const episode of reorganizationStudy.episodes) {
   }
   assert.deepEqual(episode.adaptive.cycles.map(cycle => cycle.transition), episode.three.cycles.map(cycle => cycle.transition))
 }
+const specialistFolder = 'institutional-specialists/'
+const specialistPlan = specialistStudySchema.parse(await json(specialistFolder + 'plan.json'))
+const specialistCorpus = generateSpecialistCorpus(specialistPlan)
+const specialistTraining = await json(specialistFolder + 'training.json')
+const specialistTrainingReport = await json(specialistFolder + 'training-report.json')
+const specialistPredictions = await compressed(specialistFolder + 'predictions.json.gz')
+const specialistEvaluation = await compressed(specialistFolder + 'evaluation.json.gz')
+const specialistReference = await compressed(specialistFolder + 'reference-run.json.gz')
+const specialistInput = specialistEvaluationSchema.parse({ plan: specialistPlan, predictions: specialistPredictions })
+const referenceInput = specialistReferenceSchema.parse({ plan: specialistPlan, ...await json(specialistFolder + 'reference-route.json') })
+for (const [stage, input, report] of [
+  ['corpus', specialistPlan, specialistCorpus], ['reference', referenceInput, specialistReference], ['evaluation', specialistInput, specialistEvaluation],
+]) {
+  const summary = await json(`${specialistFolder}${stage}-summary.json`)
+  assert.equal(hashJson(await json(`${specialistFolder}${stage}-manifest.json`)), summary.manifestHash)
+  assert.equal(summary.complete, true)
+  assert.equal(hashJson(input), summary.reports[0].inputHash)
+  assert.equal(hashJson(report), summary.reports[0].reportHash)
+}
+assert.equal(specialistPredictions.corpusHash, specialistCorpus.corpusHash)
+assert.equal(specialistTrainingReport.corpusHash, specialistCorpus.corpusHash)
+assert.equal(specialistTrainingReport.checkpointHash, specialistPredictions.checkpointHash)
+assert.equal(specialistTrainingReport.trainingFileHash, contentHash(await bytes(specialistFolder + 'training.json')))
+assert.equal(specialistPredictions.model.id, specialistTraining.checkpoint.id)
+assert.equal(specialistPredictions.model.revision, specialistTraining.checkpoint.revision)
+assert.ok(specialistPredictions.model.parameters >= 7_000_000_000 && specialistPredictions.model.parameters <= 32_000_000_000)
+assert.ok(specialistTrainingReport.backend.parity.minimumCosine >= 0.995)
+assert.ok(specialistTrainingReport.backend.parity.maxChoiceLogitDifference <= 0.5)
+assert.ok(specialistTrainingReport.backend.peakReservedBytes <= 3 * 2 ** 30)
+assert.equal(specialistReference.inputHash, hashJson(referenceInput))
+assert.equal(specialistReference.corpusHash, specialistCorpus.corpusHash)
+assert.equal(specialistReference.complete, true)
+assert.deepEqual(specialistReference.reference, specialistPredictions.reference)
+const connect = connectMeteredRoute(referenceInput.route, referenceInput.model.id, {})
+const referenceUsage = { ...zeroUsage }
+for (const [index, trial] of specialistReference.trials.entries()) {
+  const example = specialistCorpus.splits.holdout[index]
+  const call = connect(specialistCorpus.system, example.prompt)
+  assert.equal(trial.id, example.id)
+  assert.equal(trial.requestHash, call.requestHash)
+  for (const unit of usageKeys) {
+    assert.ok(trial.usage[unit] <= call.limit[unit])
+    referenceUsage[unit] += trial.usage[unit]
+  }
+}
+assert.deepEqual(referenceUsage, specialistReference.spent)
+assert.deepEqual(regular(evaluateSpecialists(specialistInput)), specialistEvaluation)
+for (const { id, sample, calibration } of specialistEvaluation.reports) {
+  for (const journal of sample) assert.equal(replayJournal(journal.records, journal.head).state.decision.verdict, journal.decision)
+  if (id !== 'adapted') continue
+  for (const report of calibration) {
+    const selected = specialistTrainingReport.selectedCheckpoints[report.role]
+    const excess = sample => report.role === 'compressor' ? Math.max(0, sample.metadataLeaks / sample.total - specialistTraining.maximumMetadataLeak)
+      : Math.max(0, specialistTraining.minimumPrecision - sample.precision) + Math.max(0, specialistTraining.minimumRecall - sample.recall)
+    const chosen = [...selected.calibration].sort((a, b) => excess(a) - excess(b) || b.correct - a.correct || a.step - b.step)[0]
+    assert.equal(chosen.step, selected.selectedStep)
+    assert.equal(chosen.correct, report.correct)
+  }
+}
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
   memoryEpisodes: memory.holdout.length, memoryCalls: memoryUsage.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
-  reorganizationEpisodes: reorganizationStudy.episodes.length }))
+  reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length }))

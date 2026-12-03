@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "828c8a3f07d6569c05f802b8f0eed75200bba94fce11901704ed0150420ecb56",
+  "complete": true,
+  "reports": [
+    {
+      "id": "specialist-reference",
+      "kind": "specialist-reference",
+      "inputHash": "d63505e5c49bfc6ea67e6490cb2652f635521e0c38cca8b351919938e7771ddc",
+      "report": "reference-run.json.gz",
+      "complete": true,
+      "reportHash": "d5e04c8fec83d7683005f7797ad27490000ddd88e30bd0c30560f5bea644d7e3"
+    }
+  ]
+}

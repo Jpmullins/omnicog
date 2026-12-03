@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "74e14dc81335a246c40d9b17fbfd12d7570c2a08d3d24a613884d3a7df049ff5",
+  "complete": true,
+  "reports": [
+    {
+      "id": "specialist-evaluation",
+      "kind": "specialist-evaluation",
+      "inputHash": "fe634cbe03981b3c468885c47d0a224157254c98f9a9aa00945f8a98ee9ad18a",
+      "report": "evaluation.json.gz",
+      "complete": true,
+      "reportHash": "459acebda8ce7a4789e3eef73f1a51a39f256f4762289d29847ed753d32a2d61"
+    }
+  ]
+}
