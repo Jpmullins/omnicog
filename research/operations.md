@@ -52,6 +52,10 @@ Use `node build/src/daemon/cli.js org mcp --manifest grants.json` as a local MCP
 
 The server lists the granted IDs and digests, verifies closed journals for inspection, and serves bounded event pages. The client supplies a granted ID and head on each inspection or page request. A replaced or altered archive fails verification. The server never accepts a client-supplied path.
 
+## Trace export
+
+Run `org trace --archive events.jsonl --head <digest> --report trace.json` to create an OTLP/JSON trace locally. The root span records the journal head and run disposition. Model spans record measured usage, model and route, request and response digests, and paired worker IDs where available. Timestamps come from the journal and recorded wall-clock duration. The trace contains no artifact content, prompts, model reports, or operator rationale. [OTLP encoding](https://opentelemetry.io/docs/specs/otlp/) · [GenAI attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/)
+
 ## Charter and benchmark manifests
 
 Run `org charters` to list the Living Research Institute, Living Codebase Guild, and Persistent Operations Council. Pass `--input charter-plan.json --report spec.json` to bind a template to specific models. A charter plan contains `version`, `archetype`, `bindings` keyed by the listed role IDs, and `budget`. Each binding supplies `route`, `model`, and `family`. Include the resulting spec in a normal institutional run configuration.

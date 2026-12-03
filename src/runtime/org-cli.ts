@@ -32,6 +32,7 @@ import { runOrganizationMcp } from './org-mcp.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
 import { runOrganization } from './org-runner.js'
+import { exportInstitutionTrace } from './org-trace.js'
 
 const runConfig = z.strictObject({
   spec: orgSpecSchema,
@@ -96,6 +97,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     console.log([
       'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
       'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl]',
+      'omnicog org trace --archive events.jsonl --head sha256 --report trace.json',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
@@ -294,6 +296,17 @@ export async function runOrgCli(args: string[]): Promise<void> {
     return
   }
   const outputOptions = { archive: { type: 'string' }, recording: { type: 'string' } } as const
+  if (command === 'trace') {
+    const { values } = parseArgs({ args: flags, options: { archive: { type: 'string' }, head: { type: 'string' }, report: { type: 'string' } } })
+    const input = resolve(required(values.archive, 'archive'))
+    const output = resolve(required(values.report, 'report'))
+    if (input === output) throw new Error('Choose a trace output separate from the journal.')
+    const records = [...readJournalLines(await readText(input, archiveLimit))].map(parseRecord)
+    const report = exportInstitutionTrace(records, digest.parse(required(values.head, 'head')))
+    await saveOutput(output, JSON.stringify(report, null, 2) + '\n')
+    console.log(JSON.stringify({ output, spans: report.resourceSpans[0].scopeSpans[0].spans.length }))
+    return
+  }
   if (command === 'verify' || command === 'project') {
     const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' }, parent: { type: 'string' } } })
     if (command === 'verify' && values.recording) throw new Error('Use org project to create an Observatory recording.')
