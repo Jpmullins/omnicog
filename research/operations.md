@@ -46,6 +46,7 @@ The supported permissions are `read` for run status, journals, and memory, `subm
 | `POST /v1/runs/{id}/cancel` | Cancel queued or unfinished work. Running work first settles outstanding calls. |
 | `POST /v1/runs/{id}/ruling` | Resolve an open human adjudication docket at a captured journal head. Supply an `Idempotency-Key`. |
 | `GET /v1/runs/{id}/events?head={sha256}` | Export the JSONL journal at the captured head. Retry status and export if the head changed. |
+| `GET /v1/runs/{id}/recovery?head={sha256}&withinMs={target}` | Measure journaled pauses against a recovery target at the captured head. |
 | `GET /v1/runs/{id}/certificate` | Issue a completed decision certificate when the service has an Ed25519 private key supplied with `--private-key`. |
 | `GET /v1/organizations/{id}/memory?subject={subject}` | Read current facts from the optional evidence store configured with `--memory`. |
 
@@ -66,6 +67,8 @@ The kernel binds one guidance entry to each future phase slot and the charter's 
 Set `spec.viability.phaseFailureLimit` to pause after that many failed assignments in one phase. Set `phaseDissentLimit` to pause after that many rejection reports in one phase. An optional `burn` rule takes a budget `unit` and a threshold in `basisPoints`. For example, a threshold of `7500` pauses at 75% of the selected budget. These limits are optional and pinned with the charter. A reorganization retains the policy.
 
 The runtime waits for admitted assignments to settle before it checks the limits and journals the measured signals together. The kernel requires the pause before further assignments or phase closure. The control service returns the signals in `viabilityPauses`. The CLI exits with status 130 and includes the signals in its output. Review them in the run journal or Observatory, then use the ordinary resume operation. A failure or dissent limit pauses once per phase. A burn limit pauses once per run. The original hard budget still governs reservations after resume.
+
+Use `org recovery --archive events.jsonl --head <sha256> --within-ms 60000` to reproduce the service's recovery measurements from an archive. An interruption begins at the first journaled pause and includes repeated pause and resume attempts until a valid report or a settled phase closure. The report counts recovery within the target, missed targets, and pending observations. It uses the captured journal timestamp for pending observations and identifies fork ancestry for cohort analysis.
 
 ## Counterfactual runs
 

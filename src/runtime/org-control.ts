@@ -18,6 +18,7 @@ import { checkInput, organizationCheck } from './org-checks.js'
 import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { compileReorganization, reorganizationRegistrySchema } from './org-reorganization.js'
+import { measureOrganizationRecovery, recoveryTargetSchema } from './org-recovery.js'
 import { runOrganization } from './org-runner.js'
 import { steerOrganization, steeringInputSchema } from './org-steering.js'
 
@@ -363,6 +364,15 @@ export async function startOrganizationControl(options: {
     response.json(issueOrganizationCertificate(ledger.records(run.id, snapshot.head.hash), {
       key: options.signer, expectedHead: snapshot.head.hash, issuedAt: time, expiresAt: time + 86_400_000,
     }))
+  })
+  app.get('/v1/runs/:id/recovery', (request, response) => {
+    const { job } = scopedRun(request, 'read')
+    const head = digest.parse(request.query.head)
+    const targetMs = recoveryTargetSchema.parse(request.query.withinMs)
+    const snapshot = ledger.load(job.id)
+    if (!snapshot || snapshot.head.hash !== head) throw new RequestError(409, 'The run is not at the requested journal head.')
+    const report = measureOrganizationRecovery(ledger.records(job.id, head), head, targetMs)
+    response.json(report)
   })
   app.get('/v1/organizations/:id/memory', (request, response) => {
     const grant = authorize(request, 'read')

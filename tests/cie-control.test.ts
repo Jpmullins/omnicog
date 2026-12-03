@@ -203,6 +203,14 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   const trace = JSON.stringify(exportInstitutionTrace(guidedRecords, resumed.head))
   assert.match(trace, /omnicog\.run\.steered/)
   assert.ok(!trace.includes(steering.guidance))
+  const recoveryPath = '/v1/runs/' + pause.id + '/recovery?withinMs=60000&head='
+  const recovered = await fetch(service.url + recoveryPath + resumed.head, { headers: named('OMNICOG_CIE_OPERATOR_VIEWER') })
+  assert.equal(recovered.status, 200)
+  const recovery = await recovered.json()
+  assert.deepEqual(recovery.counts, { met: 1, missed: 0, pending: 0 })
+  assert.equal(recovery.interruptions[0].phase, 'draft')
+  assert.equal((await fetch(service.url + recoveryPath + resumed.head, { headers: named('OMNICOG_CIE_OPERATOR_OTHER') })).status, 404)
+  assert.equal((await fetch(service.url + recoveryPath + paused.head, { headers: auth })).status, 409)
   const boundary = guidedRecords.find(record => record.event.type === 'phase.closed')!
   const captured = replayJournal(guidedRecords.slice(0, boundary.sequence), boundary.hash).state
   const fork = (spec: typeof captured.spec, child: string) => {

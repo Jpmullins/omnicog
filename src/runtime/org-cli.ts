@@ -33,6 +33,7 @@ import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
 import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
 import { compileReorganization, reorganizationInputSchema, reorganizationRegistrySchema } from './org-reorganization.js'
+import { measureOrganizationRecovery, recoveryTargetSchema } from './org-recovery.js'
 import { runOrganization } from './org-runner.js'
 import { steerOrganization, steeringInputSchema } from './org-steering.js'
 import { exportInstitutionTrace } from './org-trace.js'
@@ -111,6 +112,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
       'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl] [--compilation compilation-plan.json] [--reorganization reorganization.json]',
       'omnicog org trace --archive events.jsonl --head sha256 --report trace.json',
+      'omnicog org recovery --archive events.jsonl --head sha256 --within-ms milliseconds',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
@@ -330,6 +332,13 @@ export async function runOrgCli(args: string[]): Promise<void> {
     return
   }
   const outputOptions = { archive: { type: 'string' }, recording: { type: 'string' } } as const
+  if (command === 'recovery') {
+    const { values } = parseArgs({ args: flags, options: { archive: { type: 'string' }, head: { type: 'string' }, 'within-ms': { type: 'string' } } })
+    const archive = await readText(resolve(required(values.archive, 'archive')), archiveLimit)
+    console.log(JSON.stringify(measureOrganizationRecovery(readJournalLines(archive), digest.parse(required(values.head, 'head')),
+      recoveryTargetSchema.parse(required(values['within-ms'], 'within-ms')))))
+    return
+  }
   if (command === 'trace') {
     const { values } = parseArgs({ args: flags, options: { archive: { type: 'string' }, head: { type: 'string' }, report: { type: 'string' } } })
     const input = resolve(required(values.archive, 'archive'))

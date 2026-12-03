@@ -47,14 +47,17 @@ export function applyRecord(snapshot: JournalSnapshot | undefined, record: Journ
   return { head: record, state: reduceOrg(snapshot?.state, record.event) }
 }
 
-export function replayJournal(records: Iterable<unknown>, expectedHead?: string): JournalSnapshot {
+export function replayJournal(records: Iterable<unknown>, expectedHead?: string,
+  onRecord?: (previous: JournalSnapshot | undefined, current: JournalSnapshot) => void): JournalSnapshot {
   let snapshot: JournalSnapshot | undefined
   const commands = new Set<string>()
   for (const input of records) {
     const record = parseRecord(input)
     if (commands.has(record.id)) throw new Error('The journal contains a duplicate command ID.')
     commands.add(record.id)
-    snapshot = applyRecord(snapshot, record)
+    const current = applyRecord(snapshot, record)
+    onRecord?.(snapshot, current)
+    snapshot = current
   }
   if (!snapshot) throw new Error('The journal is empty.')
   if (expectedHead !== undefined && snapshot.head.hash !== expectedHead) throw new Error('The journal does not end at the expected record.')
