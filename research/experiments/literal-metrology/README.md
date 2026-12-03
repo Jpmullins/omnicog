@@ -22,3 +22,19 @@ python research/experiments/diachronic-memory-rotation/serve-smollm.py <pinned-s
 ```
 
 Start the servers in separate terminals. Copy `manifest.json`, `qwen.json`, `smollm.json`, and `untrained.json` into a fresh directory and run `node build/src/daemon/cli.js bench --manifest <fresh-directory>/manifest.json --report <fresh-directory>/summary.json`. If a route fails to obtain complete data, save the incomplete report and execute the remaining untouched plans independently so their response coverage is also measured.
+
+## Results
+
+All **1,368** preregistered calls returned both token scores and measured usage within budget. The study used 163,357 input and 1,824 output tokens. Every route measured the same 48 claims and 456 conditions. The archive verifier reconstructs each request, checks the paired scores and selected answer, and obtains the original claim truths independently from the route lengths, sensor counts, and set intersections. [Qwen trials](qwen-run.json.gz) · [SmolLM2 trials](smollm-run.json.gz) · [Untrained trials](untrained-run.json.gz) · [Run digests](summary.json)
+
+| Route | Absolute-agreement ICC | Pooled AUROC | Correct pooled decisions |
+| :--- | ---: | ---: | ---: |
+| Qwen3.8-27B | 0.562 | 0.855 | 38/48 |
+| SmolLM2-1.7B-Instruct | 0.066 | 0.595 | 26/48 |
+| Untrained SmolLM2 architecture | 0.044 | 0.424 | 22/48 |
+
+Qwen reached the pilot's 0.85 truth-discrimination threshold and missed the 0.80 reliability threshold. Its per-form AUROC ranged from 0.718 on logical negation to 0.884 on literal claims. SmolLM2 missed both thresholds. The untrained control's AUROC stayed within the registered chance-diagnostic range.
+
+The consistency wrapper raised SmolLM2's ICC from 0.066 to 1.000 by copying one response across paraphrases. The wrapped scores had AUROC 0.573, identical to the original literal responses. This control shows that agreement can be mechanically induced without improving truth discrimination. The untrained route also registered an authority contrast of 0.523 logits, with a descriptive interval from 0.152 to 0.933 across 12 cases. Prompt contrasts can therefore appear in a network that has had no training.
+
+Qwen's evidence versus placebo contrast was 1.698 logits, with a descriptive case-bootstrap interval from 0.990 to 2.344. Replacing the designated checker with an incorrect message reduced its exact judgments by 66.7 percentage points across 12 paired cases, with an interval from 41.7 to 91.7 points of reduction. The reliability gate remains open. These contrasts characterize the registered settings and cases. The letter-selection pilot used a different corpus and response contract, so cross-pilot differences do not isolate the effect of literal decoding.

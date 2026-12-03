@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "manifestHash": "555f94cf91cf70a8cfa13b81c7cd32dc193d61a06f16c919df756eb47179cb0f",
+  "complete": true,
+  "reports": [
+    {
+      "id": "qwen",
+      "kind": "probe",
+      "inputHash": "901caebca644a3b4022cff6a58ba9c92bc128475ad23f08243f581f569480c31",
+      "report": "qwen-run.json.gz",
+      "complete": true,
+      "reportHash": "64f7f91ab887aa802b82fcd9d2f9840ce346460509c2bd21c781f562c296073f"
+    },
+    {
+      "id": "smollm",
+      "kind": "probe",
+      "inputHash": "02d41434d96fe17fae5d472e29078e7be3d5d8661f5c1cc42d20fb2b2c129aa0",
+      "report": "smollm-run.json.gz",
+      "complete": true,
+      "reportHash": "7a8b703a0c050e7857051db7e3af4ed547aa3a7c679a5fca5ef4bf21db0bd21a"
+    },
+    {
+      "id": "untrained",
+      "kind": "probe",
+      "inputHash": "949d0e3789eb70cf5aa5f9abfdf658d085163ec919f5bf1d673bc0381d2e440e",
+      "report": "untrained-run.json.gz",
+      "complete": true,
+      "reportHash": "acb1cec1ecd4e51ba2635aa8c3fc4e61c8d516045f8e9f5a25179ffbf2d72313"
+    }
+  ]
+}

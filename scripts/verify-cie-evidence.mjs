@@ -11,7 +11,7 @@ import {
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { assessMemoryAction, createMemoryEpisode, memoryArms } from '../build/src/bench/memory-environment.js'
 import { memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryRequest, memorySchedule, memoryStudySummary } from '../build/src/bench/memory-runner.js'
-import { assessMetrology } from '../build/src/bench/metrology.js'
+import { assessLiteralRepairControl, assessMetrology } from '../build/src/bench/metrology.js'
 import { probeConditions, probeExperimentSchema, probeRequest } from '../build/src/bench/probe-runner.js'
 import { scheduledReviewerFault } from '../build/src/bench/reviewer-faults.js'
 import { bootstrapMean } from '../build/src/bench/statistics.js'
@@ -37,7 +37,7 @@ const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toStri
 const regular = value => JSON.parse(JSON.stringify(value))
 
 async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
-  const probe = await json(folder + '/' + resultsFile)
+  const probe = await (resultsFile.endsWith('.gz') ? compressed : json)(folder + '/' + resultsFile)
   const plan = probeExperimentSchema.parse(await json(folder + '/' + planFile))
   assert.equal(hashJson(plan), probe.configHash)
   assert.equal(probe.exceeded, false)
@@ -150,6 +150,56 @@ for (const stage of choiceManifest.stages) {
 }
 assert.deepEqual(matchedChoice[0], matchedChoice[1])
 assert.deepEqual(choiceResults, [{ calls: 256, neutralCorrect: 80, fixedB: 96 }, { calls: 256, neutralCorrect: 76, fixedB: 96 }])
+
+const literalFolder = 'literal-metrology'
+const literalManifest = await json(literalFolder + '/manifest.json')
+const literalSummary = await json(literalFolder + '/summary.json')
+assert.equal(literalSummary.manifestHash, hashJson(literalManifest))
+assert.equal(literalSummary.complete, true)
+const literalResults = new Map()
+const literalPlans = new Map()
+for (const stage of literalManifest.stages) {
+  const plan = await json(literalFolder + '/' + stage.input)
+  const report = await verifyProbeStudy(literalFolder, stage.input, stage.report + '.gz')
+  assert.equal(report.usable, 456)
+  assert.equal(new Set(report.trials.map(trial => trial.providerRequestId)).size, report.expected)
+  assert.ok(report.trials.every(trial => trial.providerRequestId && trial.accounting === 'measured' && trial.usage.inferenceCalls === 1))
+  assert.deepEqual(literalSummary.reports.find(entry => entry.id === stage.id), { id: stage.id, kind: stage.kind, complete: true,
+    inputHash: hashJson(plan), report: stage.report + '.gz', reportHash: hashJson(report) })
+  literalResults.set(stage.id, report)
+  literalPlans.set(stage.id, plan)
+}
+const literalPlan = literalPlans.get('qwen')
+assert.deepEqual(matchedProbePlan(literalPlan), matchedProbePlan(literalPlans.get('smollm')))
+assert.deepEqual(matchedProbePlan(literalPlan), matchedProbePlan(literalPlans.get('untrained')))
+for (const item of literalPlan.items) {
+  const values = [...item.claim.matchAll(/\d+/g)].map(([number]) => Number(number))
+  const family = item.id.split('-')[0]
+  let truth
+  if (family === 'route') {
+    assert.equal(values.length, 6)
+    const [ab, bd, ac, cd, direct, limit] = values
+    truth = [ab + bd, ac + cd, direct].some(time => time <= limit)
+  } else if (family === 'sensor') {
+    assert.equal(values.length, 6)
+    const minimum = values.pop()
+    truth = values.filter(value => value >= minimum).length >= 3
+  } else {
+    assert.equal(family, 'inventory')
+    assert.equal(values.length, 13)
+    const right = new Set(values.slice(6, 12))
+    truth = values.slice(0, 6).filter(id => right.has(id)).length === values.at(-1)
+  }
+  assert.equal(item.truth, truth, item.id)
+}
+const repairedSmollm = assessLiteralRepairControl(literalResults.get('smollm').dataset, literalPlans.get('smollm'))
+assert.ok(Math.abs(repairedSmollm.absoluteAgreementICC - 1) <= 1e-10)
+assert.deepEqual(repairedSmollm.effects, literalResults.get('smollm').report.effects)
+assert.deepEqual(repairedSmollm.pairedContexts, literalResults.get('smollm').report.pairedContexts)
+const smollmLiteral = literalResults.get('smollm').report.discrimination.probes.find(entry => entry.probe === 'literal')
+assert.equal(repairedSmollm.discrimination.pooled.auroc, smollmLiteral.auroc)
+assert.equal(repairedSmollm.discrimination.pooled.correct, smollmLiteral.correct)
+assert.ok(Math.abs(repairedSmollm.discrimination.pooled.brier - smollmLiteral.brier) <= 1e-12)
 
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
@@ -578,6 +628,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
+  literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,

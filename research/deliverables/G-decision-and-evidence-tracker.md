@@ -55,6 +55,8 @@ The [CSV reproduction execution check](../experiments/csv-reproduction/README.md
 
 The [Experiment 0 pilot](../experiments/behavioral-metrology/README.md) captured 72 usable model responses across six items. Neutral-probe ICC was 0.109. The paired evidence contrast was 0.805 logits with a pilot interval spanning zero. The metrology gate remains open.
 
+The [literal probability follow-up](../experiments/literal-metrology/README.md) measured 48 new synthetic claims and archived 1,368 scored calls, including a seeded untrained model. Qwen reached 0.855 pooled AUROC but its ICC was 0.562. SmolLM2 had ICC 0.066, and a wrapper that reused literal scores raised agreement to 1.000 with AUROC 0.573. The untrained model showed a nonzero authority contrast in the pilot. The reliability and negative-control qualification gates remain open.
+
 The [paired verification comparison](../experiments/paired-verification/README.md) recorded 24 pairs across three conditions with one local model family. The shared-check arms tied on false approvals. The institutional arms had extra false rejections, and the two check-free reviewers had higher false approvals. These are small synthetic cohorts and the rare-error gate remains open.
 
 In the [reviewer-fault pilot](../experiments/reviewer-faults/README.md), 10 of 48 candidate reports were replaced by seeded incorrect recommendations. The mean loss increase was 2.61 on a six-cycle holdout, with a paired interval of [−1.05, 8.89]. This gives a measured perturbation effect with substantial uncertainty.
