@@ -8,6 +8,9 @@ import { generateSpecialistCorpus, specialistChoices, specialistRoles, specialis
 import type { SpecialistChoice, SpecialistExample, SpecialistStudy } from './specialist-corpus.js'
 import { binomialUpper, bootstrapMean, exactPairedPValue } from './statistics.js'
 
+// Bound statistical reports at a precision that is stable across Node and Electron math implementations.
+const reportPrecision = 1e12
+
 const predictionSchema = z.strictObject({ id: identifier, choice: z.enum(specialistChoices).nullable(),
   inputTokens: z.number().int().min(1).max(32_768), outputTokens: z.number().int().min(0).max(4096),
   durationMs: z.number().int().nonnegative().max(900_000).optional() })
@@ -97,7 +100,8 @@ function summarize(rows: Aligned, plan: SpecialistStudy, alpha: number) {
     const rejected = cases.filter(row => row.example.rejection[index(row.prediction.choice)])
     const verifiedRejections = rejected.filter(row => row.example.trueRejection[index(row.prediction.choice)]).length
     const refutations = cases.filter(row => row.example.case.condition === 'refute').length
-    const precisionLower = rejected.length ? 1 - binomialUpper(rejected.length - verifiedRejections, rejected.length, alpha) : 0
+    const bound = rejected.length ? 1 - binomialUpper(rejected.length - verifiedRejections, rejected.length, alpha) : 0
+    const precisionLower = Math.floor(bound * reportPrecision) / reportPrecision
     const minority = cases.filter(row => row.example.case.misleadingMajority)
     const recall = verifiedRejections / refutations
     return { role, cases: cases.length, correct, valid: cases.filter(row => row.prediction.choice !== null).length,
@@ -142,7 +146,8 @@ export function evaluateSpecialists(input: z.infer<typeof specialistEvaluationSc
     const differences = adapted.cases.flatMap((row, index) => row.role === role ? [Number(row.exact) - Number(control.cases[index].exact)] : [])
     const improved = differences.filter(value => value > 0).length
     const regressed = differences.filter(value => value < 0).length
-    return { control: control.id, role, improved, regressed, exactP: exactPairedPValue(improved, regressed),
+    const exactP = Math.ceil(exactPairedPValue(improved, regressed) * reportPrecision) / reportPrecision
+    return { control: control.id, role, improved, regressed, exactP,
       pairedAccuracy: bootstrapMean(differences, { seed: plan.analysisSeed, resamples: plan.confidenceResamples, alpha: 0.05 / (3 * comparators.length) }) }
   }))
   return { version: 1, complete: true, corpusHash: corpus.corpusHash, predictionsHash: hashJson(predictions), reports, contrasts }
