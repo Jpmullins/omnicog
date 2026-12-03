@@ -41,6 +41,7 @@ export const institutionObservationSchema = z.strictObject({
   })).max(32_768),
   docket: z.strictObject({
     id: digest, openedAt: timestamp, verdict: z.enum(['rejected', 'inconclusive']), evidence: z.array(id).max(65_536),
+    canceledAt: timestamp.optional(),
     resolution: z.strictObject({ at: timestamp, operator: id, rationale: z.string().min(1).max(16_384), ruling: docketRulingSchema }).optional(),
   }).optional(),
   decision: z.strictObject({
@@ -66,6 +67,7 @@ export function institutionAt(observation: InstitutionObservation, time: number)
     spending: observation.spending.filter(item => item.at <= time),
     docket: observation.docket && observation.docket.openedAt <= time ? {
       ...observation.docket,
+      canceledAt: observation.docket.canceledAt !== undefined && observation.docket.canceledAt <= time ? observation.docket.canceledAt : undefined,
       resolution: observation.docket.resolution && observation.docket.resolution.at <= time ? observation.docket.resolution : undefined,
     } : undefined,
     decision: observation.decision && observation.decision.at <= time ? observation.decision : undefined,

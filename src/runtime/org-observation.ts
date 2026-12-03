@@ -115,6 +115,7 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
         break
       case 'run.paused':
       case 'run.canceled':
+        if (event.type === 'run.canceled' && governance.docket && !governance.docket.resolution) governance.docket.canceledAt = record.at
         post(record, coordinator, event.reason)
         break
       case 'run.resumed':

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { WorkbenchSession } from '../src/desktop/workbench-session.js'
+import { makeRecord, parseRecord, readJournalLines } from '../src/kernel/journal.js'
+import { projectOrganization } from '../src/runtime/org-observation.js'
 import { observationAt } from '../src/shared/observation.js'
 import { readSwarmRecording } from '../src/shared/recording.js'
 
@@ -38,4 +40,26 @@ test('The desktop refuses to import an altered institutional journal', t => {
   assert.notEqual(tampered, followup)
   assert.throws(() => session.command({ type: 'importJournal', text: tampered }), /hash does not match/)
   assert.equal(session.command({ type: 'status' }).session?.recordings.length, 0)
+})
+
+test('Institution replay shows a canceled docket only from the cancellation cursor onward', () => {
+  const source = readFileSync(new URL('../../research/experiments/csv-reproduction/flawed.jsonl', import.meta.url), 'utf8')
+  let previous: string | null = null
+  const records = [...readJournalLines(source)].map(input => {
+    const { event, hash: _hash, ...rest } = parseRecord(input)
+    if (event.type === 'run.opened') event.spec.adjudication.humanReview = 'counterexample'
+    const record = makeRecord({ ...rest, previous, event })
+    previous = record.hash
+    return record
+  })
+  const last = records.at(-1)!
+  const canceled = makeRecord({ version: 1, id: 'cancel-docket', run: last.run, sequence: last.sequence + 1, at: last.at + 1,
+    previous: last.hash, event: { type: 'run.canceled', reason: 'The review request was withdrawn.' } })
+  const projection = projectOrganization([...records, canceled], canceled.hash)
+  assert.equal(projection.institution?.docket?.canceledAt, canceled.at)
+  assert.equal(projection.institution?.decision, undefined)
+  const earlier = observationAt(projection, last.at).institution
+  assert.ok(earlier?.docket)
+  assert.equal(earlier.docket.canceledAt, undefined)
+  assert.equal(observationAt(projection, canceled.at).institution?.docket?.canceledAt, canceled.at)
 })

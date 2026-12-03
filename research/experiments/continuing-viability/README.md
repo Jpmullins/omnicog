@@ -15,6 +15,8 @@ The environment keeps producing decisions after any finite evaluation window. Ev
 
 The seeded implementation fixes the same latent trajectory and disturbances for both arms of each pair. A seed is private to the evaluation runner. The model sees observations and permitted feedback. The regime-informed comparison can see the hidden preferred action and faces the same common disturbances as the model arms.
 
+The regime-informed policy minimizes loss on each common trajectory. At a fixed burden and disturbance, the preferred action reduces the next burden by two before the nonnegative floor. Hedging adds one, and a wrong commitment adds three. The burden update is monotone in the previous burden, so induction gives a burden at every cycle at most as large under the informed policy. It also incurs zero direct decision cost. Its cumulative loss therefore gives the pathwise reference for regret, including when the unavoidable disruption adds loss to every action.
+
 ## Difficulty and evaluation
 
 The [registered plan](./plan.json) uses disjoint calibration and holdout seeds. Each seed set balances the preferred action across the early cycles of both environments at generation time. No model outcomes enter that choice. The single agent must produce valid decisions on the calibration episodes and achieve a controllable success rate of at most 60% at **each** of its first two decisions for a scenario to proceed. A success chooses the preferred action. A hedge can reduce cumulative loss and is recorded separately. Qualification uses the calibration set. The first two holdout decisions are also reported.
