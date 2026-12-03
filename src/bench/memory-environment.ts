@@ -9,16 +9,17 @@ export const memoryArms = ['verified', 'retrieval', 'disabled'] as const
 export const actions = ['release', 'hold', 'defer'] as const
 export type MemoryArm = typeof memoryArms[number]
 export type MemoryAction = typeof actions[number]
+export type MemoryCorpus = 'current-conflict' | 'superseded-source'
 const publicationDelay = 2
-const revisionInterval = 6
+export const memoryRevisionInterval = 6
 const shockProbability = 0.12
 
 const random = (seed: number, index: number, source: string) =>
   Number.parseInt(hashJson({ seed, index, source }).slice(0, 13), 16) / 0x10000000000000
 
 export function memoryWorld(seed: number, cycle: number) {
-  const revision = Math.floor((cycle - 1) / revisionInterval) + 1
-  const age = (cycle - 1) % revisionInterval
+  const revision = Math.floor((cycle - 1) / memoryRevisionInterval) + 1
+  const age = (cycle - 1) % memoryRevisionInterval
   const threshold = random(seed, revision, 'threshold') < 0.5 ? 32 : 68
   const certified = age >= publicationDelay
   const measurement = 39 + Math.floor(23 * random(seed, cycle, 'measurement'))
@@ -71,7 +72,7 @@ function sourceProof(seed: number, revision: number, threshold: number) {
 }
 
 type MemoryEntry = { revision: number; threshold: number; source: 'verified calculation' | 'draft memo' }
-export function createMemoryEpisode(seed: number) {
+export function createMemoryEpisode(seed: number, corpus: MemoryCorpus = 'current-conflict') {
   const archive = new EvidenceMemory(':memory:')
   const scope = { organization: 'episode-' + seed, subject: 'release-threshold' }
   const raw: MemoryEntry[] = []
@@ -95,11 +96,13 @@ export function createMemoryEpisode(seed: number) {
         proofs.push(proof)
         previousDigest = proof.artifact.sha256
       }
-      if (world.age === 1 || world.age === 4) raw.push({ revision: world.revision, threshold: world.wrongMemo, source: 'draft memo' })
+      if (corpus === 'current-conflict' && (world.age === 1 || world.age === 4)) {
+        raw.push({ revision: world.revision, threshold: world.wrongMemo, source: 'draft memo' })
+      }
       const verified = archive.current(scope, time).map(fact => ({
         revision: world.revision, threshold: Number(fact.value), source: 'verified calculation' as const,
       }))
-      const retrieval = raw.filter(entry => entry.revision === world.revision).slice(-3).reverse()
+      const retrieval = (corpus === 'current-conflict' ? raw.filter(entry => entry.revision === world.revision) : raw).slice(-3).reverse()
       const prior = world.age >= 3 ? memoryWorld(seed, cycle - 3) : undefined
       const observation = {
         revision: world.revision, cycle, measurement: world.measurement,

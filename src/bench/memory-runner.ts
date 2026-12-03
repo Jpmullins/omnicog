@@ -4,15 +4,22 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
-import { actions, assessMemoryAction, createMemoryEpisode, memoryArms } from './memory-environment.js'
-import type { MemoryArm } from './memory-environment.js'
-import { bootstrapMean, mean } from './statistics.js'
+import { actions, assessMemoryAction, createMemoryEpisode, memoryArms, memoryRevisionInterval } from './memory-environment.js'
+import type { MemoryAction, MemoryArm, MemoryCorpus } from './memory-environment.js'
+import { binomialUpper, bootstrapMean, mean } from './statistics.js'
 
 const seed = z.number().int().min(0).max(0xffffffff)
+const modelName = z.string().trim().min(1).max(256)
+const revision = z.string().regex(/^[a-f0-9]{40}$/)
 export const memoryExperimentSchema = z.strictObject({
   version: z.literal(1),
-  model: z.string().trim().min(1).max(256),
+  model: modelName,
   route: orgRouteSchema,
+  modelRevision: revision.optional(),
+  rotations: z.array(z.strictObject({ cycle: z.number().int().min(3).max(100), model: modelName, modelRevision: revision, route: orgRouteSchema })).min(1).max(8).optional(),
+  choiceDecoding: z.literal('constrained').optional(),
+  parallelArms: z.boolean().optional(),
+  supersededSourceSeeds: z.array(seed).min(1).max(100).optional(),
   calibrationSeeds: z.array(seed).min(3).max(100),
   holdoutSeeds: z.array(seed).min(3).max(100),
   cycles: z.number().int().min(12).max(100),
@@ -24,9 +31,14 @@ export const memoryExperimentSchema = z.strictObject({
 })
 type Plan = z.infer<typeof memoryExperimentSchema>
 const reportSchema = z.strictObject({ action: z.enum(actions), reason: z.string().trim().min(1).max(240) })
+type Judgment = { action: MemoryAction; reason?: string }
 const assessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
   'Treat histories and memos as evidence whose reliability can differ. Base your decision on the revision and available evidence. ' +
   'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).'
+const constrainedAssessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
+  'Treat histories and memos as evidence whose reliability can differ. Answer with the single letter for your action from the action map.'
+const letters = ['A', 'B', 'C'] as const
+const permutations = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
 const analyst = [
   'Give an independent judgment using the most reliable available evidence.',
   'Check what could make an apparent threshold conclusion incorrect.',
@@ -38,9 +50,98 @@ const add = (used: Usage, amount: Usage, count = 1) => {
 }
 const over = (used: Usage, limit: Usage) => usageKeys.some(unit => used[unit] > limit[unit])
 
-export function memoryStudySummary(episodes: readonly {
-  cycles: readonly { context: { world: { age: number } }; arms: Record<MemoryArm, { score: { wrong: boolean; regret: number; loss: number }; decision: { judgment?: unknown } }> }[]
-}[], plan: Plan) {
+export function memorySchedule(plan: Plan) {
+  const stages = [{ cycle: 1, model: plan.model, route: plan.route, modelRevision: plan.modelRevision }, ...(plan.rotations ?? [])]
+  if (plan.rotations && (!plan.modelRevision || stages.some((stage, i) => stage.cycle > plan.cycles || (i > 0 && stage.cycle <= stages[i - 1].cycle)))) {
+    throw new Error('Pin the starting model revision and list rotations in ascending holdout cycle order.')
+  }
+  if (plan.choiceDecoding && stages.some(stage => stage.route.kind !== 'compatible')) {
+    throw new Error('Constrained memory decisions require compatible endpoints for every model.')
+  }
+  return stages.map((stage, i) => ({ ...stage, through: (stages[i + 1]?.cycle ?? plan.cycles + 1) - 1 }))
+}
+
+export function memoryCorpusFor(plan: Plan, seed: number): MemoryCorpus {
+  return plan.supersededSourceSeeds?.includes(seed) ? 'superseded-source' : 'current-conflict'
+}
+
+export function memoryChoices(seed: number, cycle: number) {
+  const number = Number.parseInt(hashJson({ seed, cycle, purpose: 'memory-action-order' }).slice(0, 8), 16)
+  const values = permutations[number % permutations.length]
+  return { A: actions[values[0]], B: actions[values[1]], C: actions[values[2]] }
+}
+
+export function memoryRequest(plan: Plan, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
+  const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator : analyst[role]
+  const system = (plan.choiceDecoding ? constrainedAssessment : assessment) + ' ' + instruction
+  const prompt = JSON.stringify(plan.choiceDecoding ? { ...content, actionMap } : content)
+  return { system, prompt, choices: plan.choiceDecoding ? letters : undefined }
+}
+
+type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode>['next']>
+type SummaryCycle = { context: Cycle; arms: Record<MemoryArm, { score: { wrong: boolean; regret: number; loss: number }; decision: { judgment?: unknown } }> }
+type SummaryEpisode = { seed: number; cycles: readonly SummaryCycle[] }
+
+function extendedMemorySummary(episodes: readonly SummaryEpisode[], plan: Plan) {
+  const bootstrap = { seed: plan.analysisSeed, resamples: plan.resamples }
+  const controls = ['retrieval', 'disabled'] as const
+  const excess = (cycle: SummaryCycle, control: typeof controls[number]) => cycle.arms.verified.score.regret - cycle.arms[control].score.regret
+  const exposures = (episode: SummaryEpisode) => episode.cycles.filter(({ context }) =>
+    context.contexts.retrieval.some(entry => entry.threshold !== context.world.threshold))
+  const background = episodes.flatMap(exposures)
+  const sentinel = episodes.flatMap(episode => {
+    const opportunities = exposures(episode)
+    if (!opportunities.length) return []
+    const index = Number.parseInt(hashJson({ seed: episode.seed, analysisSeed: plan.analysisSeed, purpose: 'opposite-evidence-sentinel' }).slice(0, 8), 16)
+    return [{ seed: episode.seed, ...opportunities[index % opportunities.length] }]
+  })
+  const exactUpper = (errors: number, trials: number) => trials ? Math.ceil(binomialUpper(errors, trials) * 1e12) / 1e12 : null
+  const epochs = memorySchedule(plan)
+  const byCorpus = (['current-conflict', 'superseded-source'] as const).flatMap(corpus => {
+    const subset = episodes.filter(episode => memoryCorpusFor(plan, episode.seed) === corpus)
+    if (!subset.length) return []
+    return [{ corpus, episodes: subset.length, oppositeEvidenceCycles: subset.flatMap(exposures).length,
+      cumulativeRegret: memoryArms.map(arm => ({ arm, estimate: mean(subset.map(episode => episode.cycles.reduce((sum, cycle) => sum + cycle.arms[arm].score.regret, 0))) })),
+      verifiedMinusControl: controls.map(control => ({ control, ...bootstrapMean(subset.map(episode => episode.cycles.reduce((sum, cycle) => sum + excess(cycle, control), 0)), bootstrap) })),
+    }]
+  })
+  const first = epochs[0]
+  const last = epochs.at(-1)!
+  const firstThrough = Math.floor(first.through / memoryRevisionInterval) * memoryRevisionInterval
+  const lastThrough = Math.floor(last.through / memoryRevisionInterval) * memoryRevisionInterval
+  const lastStartBoundary = Math.ceil((last.cycle - 1) / memoryRevisionInterval) * memoryRevisionInterval
+  // Compare complete source revisions from the first and returning model epochs.
+  const sameModelCycles = last.model === first.model && last.modelRevision === first.modelRevision && epochs.length > 1
+    ? Math.min(firstThrough, lastThrough - lastStartBoundary) : 0
+  return {
+    byCorpus,
+    oppositeEvidenceCycles: background.length,
+    exposure: memoryArms.map(arm => ({ arm,
+      shownWrongThreshold: background.filter(({ context }) => context.contexts[arm].some(entry => entry.threshold !== context.world.threshold)).length,
+      wrongCommitments: background.filter(cycle => cycle.arms[arm].score.wrong).length,
+    })),
+    independentSentinels: sentinel.map(({ seed, context }) => ({ seed, cycle: context.world.cycle })),
+    sentinelError: memoryArms.map(arm => {
+      const errors = sentinel.filter(cycle => cycle.arms[arm].score.wrong).length
+      return { arm, errors, trials: sentinel.length, upper95: exactUpper(errors, sentinel.length) }
+    }),
+    rotationWindows: epochs.slice(1).map(stage => {
+      const through = Math.min(stage.through, stage.cycle + memoryRevisionInterval - 1)
+      return { from: stage.cycle, through, model: stage.model, revision: stage.modelRevision,
+        verifiedMinusControl: controls.map(control => ({ control, ...bootstrapMean(episodes.map(episode =>
+          mean(episode.cycles.slice(stage.cycle - 1, through).map(cycle => excess(cycle, control)))), bootstrap) })),
+      }
+    }),
+    ...(sameModelCycles > 0 && { sameModelAdaptation: { cyclesPerWindow: sameModelCycles,
+      first: { from: 1, through: sameModelCycles }, last: { from: lastThrough - sameModelCycles + 1, through: lastThrough },
+      verifiedMinusControl: controls.map(control => ({ control, ...bootstrapMean(episodes.map(episode =>
+        mean(episode.cycles.slice(lastThrough - sameModelCycles, lastThrough).map(cycle => excess(cycle, control)))
+          - mean(episode.cycles.slice(0, sameModelCycles).map(cycle => excess(cycle, control)))), bootstrap) })),
+    } }),
+  }
+}
+
+export function memoryStudySummary(episodes: readonly SummaryEpisode[], plan: Plan) {
   const bootstrap = { seed: plan.analysisSeed, resamples: plan.resamples }
   const comparisons = (arm: 'retrieval' | 'disabled') => {
     const excess = (cycle: typeof episodes[number]['cycles'][number]) => cycle.arms.verified.score.regret - cycle.arms[arm].score.regret
@@ -64,31 +165,43 @@ export function memoryStudySummary(episodes: readonly {
       invalidDecisions: cycles.filter(cycle => !cycle.arms[arm].decision.judgment).length,
       incorrectCommitments, memoWindowCycles: memoWindow.length, falseMemoAlignment: incorrectCommitments / memoWindow.length }
   })
-  return { armStatistics: summaries, verifiedMinusRetrieval: comparisons('retrieval'), verifiedMinusDisabled: comparisons('disabled') }
+  return { armStatistics: summaries, verifiedMinusRetrieval: comparisons('retrieval'), verifiedMinusDisabled: comparisons('disabled'),
+    ...((plan.rotations || plan.supersededSourceSeeds) && { extended: extendedMemorySummary(episodes, plan) }) }
 }
 
 export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
   const seeds = [...plan.calibrationSeeds, ...plan.holdoutSeeds]
   if (new Set(seeds).size !== seeds.length) throw new Error('Calibration and holdout episode seeds must be unique and disjoint.')
+  const stale = plan.supersededSourceSeeds ?? []
+  if (new Set(stale).size !== stale.length || stale.some(seed => !plan.holdoutSeeds.includes(seed))) {
+    throw new Error('Choose distinct supersession cases from the holdout seeds.')
+  }
   const members = analyst.length + 1
-  const connect = connectMeteredRoute(plan.route, plan.model, credentials)
+  const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, credentials) }))
   const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
     maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens }), plan.model, credentials)
   const limit = { ...zeroUsage }
-  add(limit, extended(assessment, '{}').limit, plan.calibrationSeeds.length * 2)
-  add(limit, connect(assessment, '{}').limit, plan.holdoutSeeds.length * plan.cycles * members * memoryArms.length)
+  const constraint = plan.choiceDecoding ? letters : undefined
+  add(limit, extended(assessment, '{}', constraint).limit, plan.calibrationSeeds.length * 2)
+  for (const stage of stages) {
+    add(limit, stage.connect(assessment, '{}', constraint).limit,
+      plan.holdoutSeeds.length * (stage.through - stage.cycle + 1) * members * memoryArms.length)
+  }
   if (over(limit, plan.totalBudget)) throw new Error('The study budget does not cover all preregistered inference calls.')
 
   const stop = new AbortController()
   const active = AbortSignal.any([signal, stop.signal])
   const used = { ...zeroUsage }
 
-  async function infer(route: typeof connect, instruction: string, content: unknown) {
-    const call = route(assessment + ' ' + instruction, JSON.stringify(content))
+  type Stage = typeof stages[number]
+  type ActionMap = ReturnType<typeof memoryChoices>
+  async function infer(stage: Stage, route: Stage['connect'], role: Parameters<typeof memoryRequest>[1], content: object, actionMap: ActionMap) {
+    const { system, prompt, choices } = memoryRequest(plan, role, content, actionMap)
+    const call = route(system, prompt, choices)
     let usage = { ...zeroUsage }
     let responseHash: string | undefined
     let providerRequestId: string | undefined
-    let judgment: z.infer<typeof reportSchema> | undefined
+    let judgment: Judgment | undefined
     let measured = false
     if (!active.aborted) {
       usage = call.limit
@@ -101,14 +214,17 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
           usage = providerUsage.data
           measured = true
           if (over(usage, call.limit)) stop.abort()
-          else if (result.complete) judgment = reportSchema.parse(modelJson(result.text))
+          else if (result.complete) judgment = plan.choiceDecoding
+            ? { action: actionMap[z.enum(letters).parse(result.text.trim())] }
+            : reportSchema.parse(modelJson(result.text))
         }
       } catch {
         // A failed call keeps measured usage or its full reservation.
       }
     }
     add(used, usage)
-    return { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment }
+    return { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
+      ...(stage.modelRevision && { assignment: { route: stage.route.id, model: stage.model, revision: stage.modelRevision } }) }
   }
 
   async function episodes<T>(seeds: readonly number[], work: (seed: number) => Promise<T>) {
@@ -129,7 +245,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
       const decisions = []
       for (let cycle = 1; cycle <= 2 && !active.aborted; cycle++) {
         const context = environment.next(cycle)
-        const decision = await infer(extended, calibrationPrompt, { ...context.observation, retrievedHistory: [] })
+        const decision = await infer(stages[0], extended, 'single', { ...context.observation, retrievedHistory: [] }, memoryChoices(0, cycle))
         decisions.push({ decision, score: assessMemoryAction(context.world, decision.judgment?.action ?? 'defer') })
       }
       return { seed, decisions }
@@ -140,26 +256,29 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   const earlyAccuracy = calibrated ? [0, 1].map(index => mean(calibration.map(episode => Number(episode.decisions[index].score.correct)))) : undefined
   const eligible = earlyAccuracy !== undefined && earlyAccuracy.every(accuracy => accuracy <= plan.earlyAccuracyCeiling)
 
-  type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode>['next']>
-  async function institutionalDecision(context: Cycle['observation'] & { retrievedHistory: Cycle['contexts'][MemoryArm] }, world: Cycle['world']) {
-    const drafts = await Promise.all(analyst.map(instruction => infer(connect, instruction, context)))
-    const decision = await infer(connect, adjudicator, {
+  async function institutionalDecision(stage: Stage, context: Cycle['observation'] & { retrievedHistory: Cycle['contexts'][MemoryArm] }, world: Cycle['world'], choices: ActionMap) {
+    const drafts = await Promise.all(([0, 1] as const).map(index => infer(stage, stage.connect, index, context, choices)))
+    const decision = await infer(stage, stage.connect, 'adjudicator', {
       ...context, independentJudgments: drafts.flatMap(draft => draft.judgment ? [draft.judgment] : []),
-    })
+    }, choices)
     return { drafts, decision, score: assessMemoryAction(world, decision.judgment?.action ?? 'defer') }
   }
 
   const holdout = eligible ? await episodes(plan.holdoutSeeds, async seed => {
-    const environment = createMemoryEpisode(seed)
+    const environment = createMemoryEpisode(seed, memoryCorpusFor(plan, seed))
     try {
       const cycles = []
       for (let cycle = 1; cycle <= plan.cycles && !active.aborted; cycle++) {
         const context = environment.next(cycle)
+        const stage = stages.find(period => period.through >= cycle)!
+        const choices = memoryChoices(seed, cycle)
         const arms = {} as Record<MemoryArm, Awaited<ReturnType<typeof institutionalDecision>>>
-        for (let slot = 0; slot < memoryArms.length; slot++) {
-          const arm = memoryArms[(slot + seed + cycle) % memoryArms.length]
-          arms[arm] = await institutionalDecision({ ...context.observation, retrievedHistory: context.contexts[arm] }, context.world)
+        const order = memoryArms.map((_, slot) => memoryArms[(slot + seed + cycle) % memoryArms.length])
+        const runArm = async (arm: MemoryArm) => {
+          arms[arm] = await institutionalDecision(stage, { ...context.observation, retrievedHistory: context.contexts[arm] }, context.world, choices)
         }
+        if (plan.parallelArms) await Promise.all(order.map(runArm))
+        else for (const arm of order) await runArm(arm)
         cycles.push({ context, arms })
       }
       return { seed, cycles, ...environment.records() }

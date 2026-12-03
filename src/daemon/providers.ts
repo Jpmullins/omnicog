@@ -160,7 +160,7 @@ export async function generate(provider: Provider, key: string | undefined, prom
   return answer
 }
 
-type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number }
+type MeteredInput = { system: string; prompt: string; maxOutputTokens: number; temperature?: number; choices?: readonly string[] }
 export type MeteredCompletion = {
   text: string
   complete: boolean
@@ -195,6 +195,7 @@ export async function generateMetered(provider: Provider, key: string | undefine
   signal: AbortSignal, timeoutMs?: number): Promise<MeteredCompletion> {
   if (provider.kind === 'openai-plan') throw new Error('Metered organization runs require an API or local model route.')
   validateKey(provider, key)
+  if (input.choices && provider.kind !== 'compatible') throw new Error('Constrained text choices require a compatible endpoint.')
   if (provider.kind !== 'compatible' && !key) throw new Error('Configure an API credential for this model route.')
   const baseUrl = providerUrl(provider)
   const headers = { 'content-type': 'application/json', ...modelHeaders(provider.kind, key) }
@@ -237,12 +238,14 @@ export async function generateMetered(provider: Provider, key: string | undefine
     model: provider.model, messages: [{ role: 'system', content: input.system }, { role: 'user', content: input.prompt }],
     ...(provider.kind === 'openai' ? { max_completion_tokens: input.maxOutputTokens } : { max_tokens: input.maxOutputTokens }),
     ...(provider.kind === 'compatible' && provider.thinking === 'disabled' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+    ...(input.choices && { structured_outputs: { choice: input.choices } }),
     ...temperature,
   }))
   const choice = result.choices[0]
   const usage = result.usage
+  const text = choice?.message.content ?? ''
   return {
-    text: choice?.message.content ?? '', complete: choice?.finish_reason === 'stop', requestId: result.id,
+    text, complete: choice?.finish_reason === 'stop' && (!input.choices || input.choices.includes(text.trim())), requestId: result.id,
     usage: usage ? { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens,
       reasoningTokens: usage.completion_tokens_details?.reasoning_tokens, cachedTokens: usage.prompt_tokens_details?.cached_tokens } : undefined,
   }

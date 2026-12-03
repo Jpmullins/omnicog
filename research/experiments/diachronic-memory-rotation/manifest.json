@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "stages": [
+    { "id": "model-rotation", "kind": "compare-memory", "input": "plan.json", "report": "memory-run.json" }
+  ]
+}

@@ -53,11 +53,15 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
   if (provider) validateKey(provider, key)
   else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
   let connection: ReturnType<typeof connectA2aWorker> | undefined
-  return (system: string, prompt: string) => {
+  return (system: string, prompt: string, choices?: readonly string[]) => {
     if (Buffer.byteLength(system, 'utf8') + Buffer.byteLength(prompt, 'utf8') + 256 > route.maxInputTokens) {
       throw new Error('The prompt exceeds the route’s conservative input-token allowance.')
     }
-    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature }
+    if (choices && (route.kind !== 'compatible' || choices.length < 2 || choices.length > 8
+      || new Set(choices).size !== choices.length || choices.some(choice => !/^[a-zA-Z0-9_.-]{1,32}$/.test(choice)))) {
+      throw new Error('Use distinct bounded text choices with a compatible model route.')
+    }
+    const request = { system, prompt, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature, choices }
     return {
       requestHash: hashJson({ kind: route.kind, endpoint, model, thinking: provider?.thinking, request }),
       limit: { ...zeroUsage, inferenceCalls: 1, inputTokens: route.maxInputTokens, outputTokens: route.maxOutputTokens,
