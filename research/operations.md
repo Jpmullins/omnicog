@@ -34,3 +34,9 @@ Choose concurrency to fit each worker's advertised slots across active runs. The
 ## Backup and recovery
 
 For a cold backup, stop the service and any other writers, then copy the SQLite files with any accompanying WAL files as a set. Keep the route configuration and a copy of the public certificate key with the backup. Store the private key separately. Recover into a fresh directory and start the service with the restored journal path and matching route configuration. Check a known run's status and head, export its journal, and verify it with `org verify --head`. Verify archived study results with `node scripts/verify-cie-evidence.mjs`.
+
+## MCP evidence access
+
+Use `node build/src/daemon/cli.js org mcp --manifest grants.json` as a local MCP stdio server. Give each connection a manifest with `"version": 1` and a `"runs"` array of objects containing `id`, `head`, and `archive`. Under `archive`, use a JSONL file path relative to the manifest, or an absolute path. Use closed, fully exported journals that the client is authorized to read.
+
+The server lists the granted IDs and digests, verifies closed journals for inspection, and serves bounded event pages. The client supplies a granted ID and head on each inspection or page request. A replaced or altered archive fails verification. The server never accepts a client-supplied path.

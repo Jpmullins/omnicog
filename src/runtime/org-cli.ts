@@ -22,6 +22,7 @@ import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
+import { runOrganizationMcp } from './org-mcp.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
 import { runOrganization } from './org-runner.js'
@@ -96,6 +97,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite]',
+      'omnicog org mcp --manifest granted-runs.json',
       'omnicog org analyze --kind metrology|verification --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
       'omnicog org verify-certificate --certificate decision.json --public-key public.pem [--head sha256] [--artifact-sha256 sha256]',
@@ -131,6 +133,11 @@ export async function runOrgCli(args: string[]): Promise<void> {
       process.off('SIGINT', stop)
       process.off('SIGTERM', stop)
     }
+    return
+  }
+  if (command === 'mcp') {
+    const { values } = parseArgs({ args: flags, options: { manifest: { type: 'string' } } })
+    await runOrganizationMcp(resolve(required(values.manifest, 'manifest')), readText)
     return
   }
   if (command === 'certify' || command === 'verify-certificate' || command === 'memory') {

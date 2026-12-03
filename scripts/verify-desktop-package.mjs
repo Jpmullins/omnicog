@@ -179,6 +179,19 @@ try {
   const view = await client.readResource({ uri: 'ui://omnicog/swarm.html' })
   assert.ok(view.contents[0]?.text?.includes('<html'))
   const journal = await readFile(new URL('../research/experiments/verified-memory/followup.jsonl', import.meta.url), 'utf8')
+  const archive = join(root, 'institution.jsonl')
+  const grant = join(root, 'institution-mcp.json')
+  const { run: runId, hash: head } = JSON.parse(journal.trim().split('\n').at(-1))
+  await writeFile(archive, journal)
+  await writeFile(grant, JSON.stringify({ version: 1, runs: [{ id: runId, head, archive }] }))
+  await client.close()
+  client = new Client({ name: 'omnicog-institution-package-check', version: '1.0.0' })
+  await client.connect(new StdioClientTransport({ command: executable, args: [mcpEntry, 'org', 'mcp', '--manifest', grant],
+    env: { ELECTRON_RUN_AS_NODE: '1' } }), { timeout: 20_000 })
+  const institutionalRead = await client.callTool({ name: 'inspect_institutional_run', arguments: { id: runId, head } })
+  assert.equal(institutionalRead.structuredContent.decision.verdict, 'approved')
+  const institutionalDenied = await client.callTool({ name: 'inspect_institutional_run', arguments: { id: 'other-run', head } })
+  assert.equal(institutionalDenied.isError, true)
   await evaluate(`(() => {
     const input = document.querySelector('input[aria-label="Recording file"]')
     const transfer = new DataTransfer()
@@ -202,7 +215,7 @@ try {
   await waitFor('the pre-decision institution replay position', () =>
     evaluate(`document.querySelector('.institution-view')?.textContent.includes('Awaiting a recorded decision')`))
   const result = { platform: process.platform, architecture: process.arch, desktop, replay: { latest, start: replayStart.time }, browser: { title: fixtureTitle, requests },
-    institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text) } }
+    institution, mcp: { sampleId: shared.structuredContent.id, viewerBytes: Buffer.byteLength(view.contents[0].text), institutionalRun: runId } }
   await writeFile(join(evidence, 'evidence.json'), JSON.stringify(result, null, 2) + '\n')
   console.log(result)
 } finally {
