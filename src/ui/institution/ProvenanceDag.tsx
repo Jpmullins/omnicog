@@ -78,12 +78,16 @@ export function ProvenanceDag({
             <div className="cie-card-title">
               <span><ShieldCheck size={15} /> Organization Certificate · {state.certificate.verdict.toUpperCase()}</span>
               <span className={'cie-badge ' + (certIntegrityOk ? 'emerald' : 'crimson')}>
-                {certificateCheck ? (certIntegrityOk ? 'HMAC + Chain Verified' : 'Integrity Warning') : 'Signed'}
+                {certificateCheck
+                  ? (certIntegrityOk
+                      ? (state.certificate.signatureAlgorithm === 'hmac-sha256' ? 'HMAC + Chain Verified' : 'Ed25519 + Chain Verified')
+                      : 'Integrity Warning')
+                  : (state.certificate.signatureAlgorithm === 'ed25519' ? 'Ed25519 Signed' : 'Signed')}
               </span>
             </div>
             <p>{state.certificate.summary}</p>
             <small className="cie-mono muted">
-              n_eff={state.certificate.effectiveIndependentVotes} · families=[{state.certificate.distinctModelFamilies.join(', ')}] · sig={state.certificate.signature.slice(0, 20)}…
+              n_eff={state.certificate.effectiveIndependentVotes} · key={state.certificate.signingKeyId} · families=[{state.certificate.distinctModelFamilies.join(', ')}] · sig={state.certificate.signature.slice(0, 20)}…
             </small>
           </div>
         )}

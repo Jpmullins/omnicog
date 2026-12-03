@@ -273,12 +273,12 @@ Mount the listener at `/api/copilotkit` on your local application server and use
 
 ## Collective Intelligence Suite (Institutions)
 
-Open **Tools → Institutions** to operate Chartered Artificial Organizations on top of Omnicog's local daemon, SQLite persistence layer, and 3D Cognitive Observatory.
+Open **Tools → Institutions** to operate Chartered Artificial Organizations on top of Omnicog's local daemon, SQLite persistence layer, and Retina Vector Cognitive Observatory.
 
-- **Pure Deterministic Institutional Kernel (`src/kernel/`):** Zero-UI, event-sourced reducer enforcing Round-1 blind visibility isolation (`self_only`), identity/model/rhetoric scrubbing (`InternalClaimRecord` → `DisclosedPeerView`), cross-family verification, executable evidence receipts, oracle-integrity tamper gating, Minority-Truth Veto escalation, content-hash-pinned Knowledge Crystals (`M_inst`), HMAC-signed `OrganizationCertificate` issuance, and SHA-256 hash-chained append-only ledgers (SQLite + JSONL).
+- **Pure Deterministic Institutional Kernel & Formal Verification (`src/kernel/`, `research/formal/`):** Zero-UI, event-sourced reducer enforcing Round-1 blind visibility isolation (`self_only`), identity/model/rhetoric scrubbing (`anonymized_peer_claims`) and strict zero-prose `checked_evidence_packets`, bounded phase-boundary reorganization, cross-family verification, executable evidence receipts, oracle-integrity tamper gating, Minority-Truth Veto escalation, content-hash-pinned Knowledge Crystals (`M_inst`), **Ed25519 asymmetric public-key `OrganizationCertificate`** issuance, zero-prose **OTLP/JSON** trace export, and SHA-256 hash-chained append-only ledgers (SQLite + JSONL) — backed by a TLA+ specification (`research/formal/Institution.tla`) and an exhaustive concurrent BFS kernel model-checker.
 - **Multi-Path Telemetry & Runtime (`src/runtime/`):** Unified `InferenceReceipt` accounting across direct cloud providers (`src/daemon/providers.ts`), Docker coding-container HTTP/SSE relays (`src/daemon/coding-container.ts`), and paired A2A workers (`src/daemon/a2a-worker.ts`), alongside matched-USD live Shadow Baseline racing (`Δ_org(B)`), sandboxed command verification, and live Chaos Fault Injection drills.
-- **Persistent Control Plane & Gated MCP Tools (`src/daemon/org-service.ts`, `src/daemon/server.ts`, `src/daemon/mcp.ts`):** Exposes `/orgs/*` local Unix-socket HTTP routes and desktop IPC (`omnicog:orgs`) for charter authoring, run execution, counterfactual time-travel ledger forking, executive docket rulings with binding human precedents, and dual crystal invalidation. Opt-in read-only MCP institutional tools (`list_org_charters`, `list_org_runs`, `inspect_org_run`, `list_org_crystals`) are enabled by setting `OMNICOG_MCP_ORGS=1`.
-- **Cognitive Observatory & Governance UI (`src/ui/institution/`):** Provides Charter Studio, live Quarantine Curtain & Minority-Truth Lifeline banners, Decorrelation Prism (`n_eff`) + `Δ_org(B)` Shadow Race HUD, 3D/2D `SwarmMap` with `ReplayTransport` time-travel scrubbing, Raw ↔ Peer X-Ray provenance inspector, Crystal Vault with bit-level hash-drift detection, and the Executive Governance Console.
+- **Persistent Control Plane, Write-Fencing Leases, Online Backup & Gated MCP (`src/daemon/org-service.ts`, `org-lease.ts`, `org-backup.ts`, `server.ts`, `mcp.ts`):** Exposes `/orgs/*` local Unix-socket HTTP routes and desktop IPC (`omnicog:orgs`) with SQLite write-fencing execution leases + heartbeat renewal, hot online SQLite backup & verified restore with preserved trusted public keyrings, `/orgs/public-key`, `/orgs/runs/:runId/trace`, counterfactual time-travel ledger forking, executive docket rulings, and opt-in read-only MCP institutional tools (`OMNICOG_MCP_ORGS=1`).
+- **Retina Vector Cognitive Observatory & Governance UI (`src/ui/institution/`):** Architectural dark-obsidian SVG execution topology (Phase Chambers, animated Quarantine Curtains, Model-Family Agent Instrument Tiles, Verifiable Evidence Receipt Rail, Minority-Truth Lifeline bypass arcs, clickable Ed25519 Seal, inline Forensic Inspector drawer, and sequence `#1..#N` time-travel scrubber), radial SVG `n_eff` Decorrelation Prism + `Δ_org(B)` Shadow Race HUD, Charter Studio, Raw ↔ Peer X-Ray inspector, Crystal Vault, Executive Governance Console, one-click OTLP trace export, and hot backup.
 - **Scientific Metrology & Benchmark CLI (`src/bench/`):** Deterministic statistical engine (Jeffreys log-odds, temperature scaling, Shrout–Fleiss `ICC(2,1)`, clustered bootstrap CIs, Holm/BH multiplicity controls, Neyman–Pearson FRR thresholds, 2D Pareto hypervolume) executing Experiments 0–3 in offline `synthetic_harness` mode.
 
 ```sh
@@ -288,11 +288,19 @@ node build/src/daemon/cli.js org charters
 # Verify one or more hash-chained institutional JSONL ledgers
 node build/src/daemon/cli.js org verify-ledger path/to/run.jsonl
 
+# Inspect the daemon's Ed25519 public key or export a zero-prose OTLP/JSON trace
+node build/src/daemon/cli.js org public-key
+node build/src/daemon/cli.js org trace <runId>
+
+# Perform a verified hot online SQLite backup or restore
+node build/src/daemon/cli.js org backup <storeDir> <destDir>
+node build/src/daemon/cli.js org restore <backupDir> <targetDir> [--manifest-sha256 <64-hex>]
+
 # Run the full Exp 0-3 deterministic benchmark harness
 npm run bench -- all --seed 2026 --trials 24 --format markdown
 ```
 
-Offline verification (`npm run check && npm test && npm run build`) exercises the full kernel, runtime, benchmark CLI, daemon control plane, MCP gating, and React SSR UI instruments (119 passing tests) under deterministic `synthetic_harness` and `simulated_demo` modes. Live multi-family paid API evaluations (`live_provider` mode) require configured provider credentials in **Connections**.
+Offline verification (`npm run check && npm test && npm run build`) exercises the full kernel, concurrent BFS model-checker, Ed25519 verification, leases, online backup/restore, runtime, benchmark CLI, daemon control plane, MCP gating, and React SSR UI instruments (127 passing tests) under deterministic `synthetic_harness` and `simulated_demo` modes. Live multi-family paid API evaluations (`live_provider` mode) require configured provider credentials in **Connections**.
 
 ## Release status
 

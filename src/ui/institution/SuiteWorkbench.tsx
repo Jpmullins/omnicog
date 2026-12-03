@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Building2, Database, Eye, Gavel, RefreshCw } from 'lucide-react'
-import type { Observation } from '../../shared/observation.js'
+import { Building2, Database, Eye, Gavel, HardDriveDownload, RefreshCw } from 'lucide-react'
+import type { OtlpTraceExport } from '../../kernel/index.js'
 import type {
   CreateOrgRequest,
   ForkOrgRunRequest,
@@ -16,6 +16,7 @@ import type {
   StartOrgRunRequest,
 } from '../../shared/org-protocol.js'
 import type { DesktopBridge } from '../../shared/protocol.js'
+import { download } from '../Editor.js'
 import { CharterStudio } from './CharterStudio.js'
 import { CrystalVault } from './CrystalVault.js'
 import { GovernanceConsole } from './GovernanceConsole.js'
@@ -30,10 +31,10 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   const [selectedOrgId, setSelectedOrgId] = useState<string>()
   const [selectedRunId, setSelectedRunId] = useState<string>()
   const [runDetail, setRunDetail] = useState<OrgRunDetail>()
-  const [observation, setObservation] = useState<Observation>()
   const [certCheck, setCertCheck] = useState<OrgCertificateVerification>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const [notice, setNotice] = useState<string>()
 
   const selectedRunIdRef = useRef<string | undefined>(undefined)
   const snapshotRef = useRef<OrgSnapshot>(EMPTY_ORG_SNAPSHOT)
@@ -58,13 +59,9 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   const loadRunDetails = useCallback(async (runId: string) => {
     if (!desktop?.orgs) return
     const seq = ++detailSeqRef.current
-    const [detail, obs] = await Promise.all([
-      invokeOrg<OrgRunDetail>({ type: 'getRun', runId }),
-      invokeOrg<Observation>({ type: 'getObservation', runId }),
-    ])
+    const detail = await invokeOrg<OrgRunDetail>({ type: 'getRun', runId })
     if (!mountedRef.current || seq !== detailSeqRef.current) return
     setRunDetail(detail)
-    setObservation(obs)
     if (detail.state.certificate) {
       const cert = await invokeOrg<OrgCertificateVerification>({ type: 'getCertificate', runId }).catch(() => undefined)
       if (!mountedRef.current || seq !== detailSeqRef.current) return
@@ -95,7 +92,6 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
         selectedRunIdRef.current = undefined
         setSelectedRunId(undefined)
         setRunDetail(undefined)
-        setObservation(undefined)
         setCertCheck(undefined)
       }
       if (mountedRef.current && seq === snapshotSeqRef.current) {
@@ -240,12 +236,34 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
     return res.ok ? res.value : undefined
   }
 
+  const handleExportTrace = async (runId: string): Promise<void> => {
+    setNotice(undefined)
+    const res = await withBusy(async () => {
+      const trace = await invokeOrg<OtlpTraceExport>({ type: 'getTrace', runId })
+      download(`${runId}.otlp.json`, JSON.stringify(trace, null, 2), 'application/json')
+      return trace
+    })
+    if (res.ok && mountedRef.current) {
+      setNotice(`Exported zero-prose OTLP/JSON trace for ${runId} (${res.value.resourceSpans[0].scopeSpans[0].spans.length} spans).`)
+    }
+  }
+
+  const handleBackupStore = async (): Promise<void> => {
+    setNotice(undefined)
+    const res = await withBusy(async () =>
+      invokeOrg<{ backupDir: string; manifestSha256: string }>({ type: 'backupStore', payload: {} }),
+    )
+    if (res.ok && mountedRef.current) {
+      setNotice(`Verified hot SQLite backup saved to ${res.value.backupDir} (manifest SHA-256: ${res.value.manifestSha256.slice(0, 16)}…).`)
+    }
+  }
+
   return (
     <div className="cie-workbench">
       <header className="cie-header">
         <div>
           <h2>Collective Intelligence Suite</h2>
-          <small className="muted">Artificial Institutions · Cognitive Observatory · Living Evidence Ledger · Executive Governance</small>
+          <small className="muted">Artificial Institutions · Retina Vector Observatory · Ed25519 Ledger · Executive Governance</small>
         </div>
         <nav className="cie-subnav" aria-label="Collective Intelligence sections">
           <button
@@ -280,6 +298,9 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
           >
             <Gavel size={15} /> Governance ({snapshot.openDockets.length})
           </button>
+          <button type="button" className="cie-btn" disabled={busy || !desktop?.orgs} onClick={() => void handleBackupStore()}>
+            <HardDriveDownload size={14} /> Hot Backup
+          </button>
           <button type="button" className="cie-btn" disabled={busy || !desktop?.orgs} onClick={() => void refresh()}>
             <RefreshCw size={14} /> Refresh
           </button>
@@ -291,6 +312,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
           Running in static browser preview without desktop daemon IPC. Launch Omnicog Desktop to execute live or simulated institutional runs.
         </p>
       )}
+      {notice && <p className="callout" role="status">{notice}</p>}
       {error && <p className="callout warning" role="alert">{error}</p>}
 
       {snapshot.runs.length > 0 && section === 'observatory' && (
@@ -324,13 +346,13 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
           <InstitutionObservatory
             key={runDetail.state.runId}
             detail={runDetail}
-            observation={observation}
             certificateCheck={certCheck}
             snapshot={snapshot}
             onResolveDocket={handleResolveDocket}
             onCancelRun={handleCancelRun}
             onInjectChaos={handleInjectChaos}
             onForkRun={handleForkRun}
+            onExportTrace={handleExportTrace}
             busy={busy}
           />
         ) : (

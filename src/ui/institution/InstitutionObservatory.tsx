@@ -1,8 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
-import { AlertOctagon, Lock, LockOpen, ShieldCheck, Square } from 'lucide-react'
-import { observationAt } from '../../shared/observation.js'
-import type { Observation } from '../../shared/observation.js'
-import { replayActivity } from '../../shared/replay-activity.js'
+import { useState } from 'react'
+import { AlertOctagon, Download, Lock, LockOpen, ShieldCheck, Square } from 'lucide-react'
 import type {
   ForkOrgRunRequest,
   InjectChaosRequest,
@@ -11,45 +8,34 @@ import type {
   OrgSnapshot,
   ResolveDocketRequest,
 } from '../../shared/org-protocol.js'
-import { ReplayTransport } from '../ReplayTransport.js'
 import { DeltaOrgHud } from './DeltaOrgHud.js'
 import { GovernanceConsole } from './GovernanceConsole.js'
+import { InstitutionalTopologyStage } from './InstitutionalTopologyStage.js'
 import { ProvenanceDag } from './ProvenanceDag.js'
 import { activeMinorityLifelines, deriveQuarantineStatus } from './view-models.js'
 
-const SwarmMap = lazy(() => import('../SwarmMap.js'))
-
 export function InstitutionObservatory({
   detail,
-  observation,
   certificateCheck,
   snapshot,
   onResolveDocket,
   onCancelRun,
   onInjectChaos,
   onForkRun,
+  onExportTrace,
   busy,
 }: {
   detail: OrgRunDetail
-  observation?: Observation
   certificateCheck?: OrgCertificateVerification
   snapshot: OrgSnapshot
   onResolveDocket: (runId: string, docketId: string, req: ResolveDocketRequest) => Promise<void>
   onCancelRun: (runId: string) => Promise<void>
   onInjectChaos: (runId: string, req: InjectChaosRequest) => Promise<void>
   onForkRun: (runId: string, req: ForkOrgRunRequest) => Promise<void>
+  onExportTrace?: (runId: string) => Promise<void>
   busy: boolean
 }) {
-  const [selectedAgent, setSelectedAgent] = useState<string>()
-  const [replayCursor, setReplayCursor] = useState<number | null>(null)
   const [subTab, setSubTab] = useState<'provenance' | 'governance' | 'ledger'>('provenance')
-
-  const displayedObs = useMemo(() => {
-    if (!observation) return undefined
-    return replayCursor === null ? observation : observationAt(observation, replayCursor)
-  }, [observation, replayCursor])
-
-  const activity = useMemo(() => (observation ? replayActivity(observation) : undefined), [observation])
 
   const quarantine = deriveQuarantineStatus(detail.state)
   const lifelines = activeMinorityLifelines(detail.state)
@@ -68,6 +54,11 @@ export function InstitutionObservatory({
           <span className={'cie-badge ' + (detail.ledgerValid ? 'emerald' : 'crimson')}>
             <ShieldCheck size={12} /> {detail.ledgerValid ? `Hash Chain Valid (${detail.entries.length})` : 'Chain Tampered'}
           </span>
+          {onExportTrace && detail.entries.length > 0 && (
+            <button type="button" className="cie-btn" disabled={busy} onClick={() => void onExportTrace(detail.state.runId)}>
+              <Download size={13} /> OTLP Trace
+            </button>
+          )}
           {canCancel && (
             <button type="button" className="cie-btn danger" disabled={busy} onClick={() => void onCancelRun(detail.state.runId)}>
               <Square size={13} /> Cancel Run
@@ -89,37 +80,10 @@ export function InstitutionObservatory({
 
       <DeltaOrgHud state={detail.state} />
 
-      {displayedObs && (
-        <section className="cie-card">
-          <div className="cie-card-title">
-            <span>Cognitive Observatory (3D / 2D Spatial Topology & Time-Travel Replay)</span>
-            <small className="cie-mono muted">
-              {detail.parentRunId ? `Forked from ${detail.parentRunId} @ seq #${detail.forkedFromSeq}` : detail.state.runId}
-            </small>
-          </div>
-          <div className="cie-map-frame">
-            <div className="cie-map-stage">
-              <Suspense fallback={<p className="map-empty">Loading 3D Cognitive Observatory…</p>}>
-                <SwarmMap
-                  roster={displayedObs.agents}
-                  visible={displayedObs.agents}
-                  messages={displayedObs.messages}
-                  selected={selectedAgent}
-                  onSelect={setSelectedAgent}
-                />
-              </Suspense>
-            </div>
-            {activity && (
-              <ReplayTransport
-                activity={activity}
-                position={{ cursor: replayCursor, seek: setReplayCursor }}
-                live={displayedObs.live}
-                compact
-              />
-            )}
-          </div>
-        </section>
-      )}
+      <InstitutionalTopologyStage
+        detail={detail}
+        certificateCheck={certificateCheck}
+      />
 
       <div className="cie-subnav" role="tablist" aria-label="Observatory inspection views">
         <button

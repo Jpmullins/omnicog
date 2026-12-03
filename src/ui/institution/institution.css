@@ -169,6 +169,310 @@
   min-width: 0;
 }
 
+.cie-metric-gauge-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cie-metric-body {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cie-radial-gauge {
+  flex: 0 0 56px;
+  color: var(--ink);
+}
+
+/* Retina Vector Cognitive Observatory Stage (Dark-Obsidian Control Room) */
+.cie-stage-shell {
+  background: #090f15;
+  color: #e2e8f0;
+  border: 1px solid #1e2d3d;
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+  min-width: 0;
+  box-shadow: 0 10px 28px rgba(7, 15, 22, 0.24);
+}
+
+.cie-stage-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: #0d1620;
+  border-bottom: 1px solid #1e2d3d;
+}
+
+.cie-stage-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cie-stage-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #34d399;
+}
+
+.cie-stage-heading {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.cie-stage-pill {
+  font-family: var(--mono);
+  font-size: 0.73rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.cie-stage-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.cie-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-family: var(--mono);
+  color: #cbd5e1;
+}
+
+.cie-legend-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.cie-stage-body {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.cie-stage-canvas-wrap {
+  flex: 1 1 640px;
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.cie-stage-svg {
+  display: block;
+  width: 100%;
+  min-width: 780px;
+  height: auto;
+}
+
+.cie-svg-interactive {
+  cursor: pointer;
+}
+
+.cie-svg-interactive:focus-visible rect:first-child {
+  stroke: #f8fafc;
+  stroke-width: 2.4;
+}
+
+@keyframes cie-flow-dash {
+  from { stroke-dashoffset: 26; }
+  to { stroke-dashoffset: 0; }
+}
+
+.cie-conduit-flow {
+  animation: cie-flow-dash 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cie-conduit-flow {
+    animation: none;
+  }
+}
+
+.cie-inspector-drawer {
+  flex: 0 1 310px;
+  min-width: 260px;
+  background: #0d1620;
+  border-left: 1px solid #1e2d3d;
+  padding: 14px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.cie-inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: #f8fafc;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #1e2d3d;
+}
+
+.cie-icon-close {
+  background: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.cie-inspector-content {
+  display: grid;
+  gap: 8px;
+  font-size: 0.84rem;
+}
+
+.cie-inspector-block {
+  background: #111c29;
+  border: 1px solid #1e2d3d;
+  border-radius: 8px;
+  padding: 9px 10px;
+  display: grid;
+  gap: 4px;
+}
+
+.cie-inspector-block p {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.cie-scrubber-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: #0d1620;
+  border-top: 1px solid #1e2d3d;
+}
+
+.cie-scrubber-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cie-scrubber-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: #162332;
+  color: #e2e8f0;
+  border: 1px solid #25384b;
+}
+
+.cie-scrubber-btn:disabled {
+  opacity: 0.4;
+}
+
+.cie-scrubber-live-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border: 1px solid #10b981;
+}
+
+.cie-scrubber-range {
+  flex: 1 1 200px;
+  accent-color: #10b981;
+}
+
+.cie-scrubber-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: #cbd5e1;
+}
+
+.cie-scrubber-caption {
+  color: #7dd3fc;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+}
+
+.cie-tick-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 8px 16px 11px;
+  background: #090f15;
+  border-top: 1px solid #15212d;
+}
+
+.cie-tick-pill {
+  flex: 0 0 auto;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #111b26;
+  color: #94a3b8;
+  border: 1px solid #1e2d3d;
+  white-space: nowrap;
+}
+
+.cie-tick-pill.tone-barrier { border-color: rgba(56, 189, 248, 0.45); color: #7dd3fc; }
+.cie-tick-pill.tone-claim { border-color: rgba(52, 211, 153, 0.45); color: #6ee7b7; }
+.cie-tick-pill.tone-evidence { border-color: rgba(16, 185, 129, 0.45); color: #34d399; }
+.cie-tick-pill.tone-veto { border-color: rgba(251, 113, 133, 0.55); color: #fda4af; }
+.cie-tick-pill.tone-reorg { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
+.cie-tick-pill.tone-cert { border-color: rgba(167, 139, 250, 0.55); color: #c4b5fd; }
+
+.cie-tick-pill.active {
+  background: #10b981;
+  color: #041c13;
+  border-color: #34d399;
+  font-weight: 700;
+}
+
+.cie-stage-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  background: rgba(245, 158, 11, 0.1);
+  border-top: 1px solid rgba(245, 158, 11, 0.3);
+  color: #fde68a;
+  font-size: 0.8rem;
+}
+
 .cie-metric-label {
   font-size: 0.74rem;
   text-transform: uppercase;

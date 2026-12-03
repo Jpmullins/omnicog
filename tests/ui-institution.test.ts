@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import {
   createInitialOrgState,
   createLivingResearchInstituteCharter,
-  eventsToObservation,
+  HashChainedLedger,
   mintCrystal,
   reduceOrg,
   sha256Hex,
@@ -16,9 +16,11 @@ import { CharterStudio } from '../src/ui/institution/CharterStudio.js'
 import { CrystalVault } from '../src/ui/institution/CrystalVault.js'
 import { DeltaOrgHud } from '../src/ui/institution/DeltaOrgHud.js'
 import { GovernanceConsole } from '../src/ui/institution/GovernanceConsole.js'
+import { InstitutionalTopologyStage } from '../src/ui/institution/InstitutionalTopologyStage.js'
 import { InstitutionObservatory } from '../src/ui/institution/InstitutionObservatory.js'
 import { ProvenanceDag } from '../src/ui/institution/ProvenanceDag.js'
 import { SuiteWorkbench } from '../src/ui/institution/SuiteWorkbench.js'
+import { buildTopologySnapshot } from '../src/ui/institution/topology-model.js'
 import {
   activeMinorityLifelines,
   deriveCrystalVaultStats,
@@ -259,27 +261,99 @@ test('Stage 5 UI view-models and React SSR render all Collective Intelligence Ob
   assert.match(studioHtml, /Living Research Institute/)
   assert.match(studioHtml, /Launch Chartered Run/)
 
-  // InstitutionObservatory SSR with WAI-ARIA tablist/tab/tabpanel & Observation projection
-  const obs = eventsToObservation([], spec, { runId: state.runId, live: true, title: spec.name })
+  // InstitutionObservatory SSR with Retina Vector Topology Stage + WAI-ARIA tablist/tab/tabpanel
   const obsHtml = renderToStaticMarkup(createElement(InstitutionObservatory, {
     detail: { state, entries: [], ledgerValid: true, executionMode: 'simulated_demo' },
-    observation: obs,
     snapshot: { ...EMPTY_ORG_SNAPSHOT, openDockets: state.dockets.map(d => ({ ...d, orgId: spec.id, orgName: spec.name })) },
     onResolveDocket: async () => undefined,
     onCancelRun: async () => undefined,
     onInjectChaos: async () => undefined,
     onForkRun: async () => undefined,
+    onExportTrace: async () => undefined,
     busy: false,
   }))
+  assert.match(obsHtml, /Retina Vector Cognitive Observatory/)
+  assert.match(obsHtml, /cie-stage-svg/)
+  assert.match(obsHtml, /VERIFIABLE EVIDENCE RECEIPT RAIL/)
   assert.match(obsHtml, /role="tablist"/)
   assert.match(obsHtml, /role="tab"/)
   assert.match(obsHtml, /role="tabpanel"/)
   assert.match(obsHtml, /Minority-Truth Lifeline Active:/)
 
-  // SuiteWorkbench SSR (verifies no CSS/Node bundler incompatibilities)
+  // SuiteWorkbench SSR (verifies no CSS/Node bundler incompatibilities + Hot Backup button)
   const wbHtml = renderToStaticMarkup(createElement(SuiteWorkbench, {}))
   assert.match(wbHtml, /<h2>Collective Intelligence Suite<\/h2>/)
+  assert.match(wbHtml, /Hot Backup/)
   assert.match(wbHtml, /Running in static browser preview/)
+})
+
+test('Stage C Retina Vector Topology model replays Quarantine Curtain, Minority-Truth Lifeline, and Ed25519 Seal across ledger seqs', () => {
+  const { spec, orgSpecHash } = createLivingResearchInstituteCharter({ enableShadow: false })
+  const secret = 'topo-test-secret'
+  const ledger = new HashChainedLedger()
+  try {
+    let state = createInitialOrgState({
+      runId: 'run-topo-1',
+      orgId: spec.id,
+      spec,
+      orgSpecHash,
+      objective: 'Replay vector topology',
+      artifactRef: 'repo://eval',
+      versionPins: { 'repo://eval': 'sha-v1' },
+      startedAt: 1_000,
+    })
+    const apply = (ev: Parameters<typeof reduceOrg>[1]) => {
+      ledger.append(state.runId, ev)
+      const step = reduceOrg(state, ev, secret)
+      for (const audit of step.auditEvents) ledger.append(state.runId, audit)
+      state = step.state
+      return step
+    }
+
+    const start = apply({ type: 'run_started', at: 1_000, objective: state.objective, artifactRef: state.artifactRef, versionPins: state.versionPins })
+    const startSeq = ledger.readRun(state.runId).at(-1)!.seq
+    apply({
+      type: 'evidence_recorded',
+      at: 1_100,
+      receipt: {
+        id: 'ev-repro', kind: 'reproducer', artifactRef: 'repo://eval', versionPin: 'sha-v1',
+        commandOrUri: 'python3 repro.py', exitCode: 1, passed: false, structuredSummary: { leak: true },
+        rawOutputHash: sha256Hex('repro'), executedInSandbox: true, capturedAt: 1_100,
+      },
+    })
+    const [d0, d1] = start.commands.filter(c => c.type === 'dispatch_role')
+    apply({ type: 'claim_submitted', at: 1_200, claim: makeClaim('c1', 'round1_blind_analysis', 'analyst-alpha', 'anthropic', 'support', 'Alpha check passed.', []), inference: makeInf('analyst-alpha', 'anthropic', 1_200), reservationId: d0.reservation.id })
+    const afterR1 = apply({ type: 'claim_submitted', at: 1_300, claim: makeClaim('c2', 'round1_blind_analysis', 'analyst-beta', 'openai', 'support', 'Beta check passed.', []), inference: makeInf('analyst-beta', 'openai', 1_300), reservationId: d1.reservation.id })
+    const falsCmd = afterR1.commands.find(c => c.type === 'dispatch_role')!
+    apply({ type: 'claim_submitted', at: 1_400, claim: makeClaim('c3', 'round2_falsification', 'falsifier-gamma', 'google', 'refute', 'Reproducer confirms leakage.', ['ev-repro']), inference: makeInf('falsifier-gamma', 'google', 1_400), reservationId: falsCmd.reservation.id })
+
+    const entries = ledger.readRun(state.runId)
+    const detail = { state, entries, ledgerValid: true, executionMode: 'simulated_demo' as const }
+
+    // At startSeq: Round-1 Quarantine Curtain MUST be active!
+    const earlySnap = buildTopologySnapshot(detail, startSeq)
+    assert.equal(earlySnap.isReplaying, true)
+    assert.equal(earlySnap.chambers[0].quarantineActive, true)
+    assert.equal(earlySnap.lifelines.length, 0)
+
+    // At live head: Round-1 revealed, Minority-Truth Lifeline conduit + Docket node present!
+    const headSnap = buildTopologySnapshot(detail, null)
+    assert.equal(headSnap.isReplaying, false)
+    assert.equal(headSnap.chambers[0].quarantineActive, false)
+    assert.equal(headSnap.chambers[0].barrierRevealed, true)
+    assert.equal(headSnap.lifelines.length, 1)
+    assert.ok(headSnap.conduits.some(c => c.kind === 'minority_lifeline'))
+    assert.ok(headSnap.docketNode && headSnap.docketNode.openCount === 1)
+
+    const stageHtml = renderToStaticMarkup(createElement(InstitutionalTopologyStage, { detail }))
+    assert.match(stageHtml, /EXECUTIVE DOCKET OPEN/)
+    assert.match(stageHtml, /Replay ledger sequence/)
+    assert.match(stageHtml, /ANT/)
+    assert.match(stageHtml, /OAI/)
+    assert.match(stageHtml, /GGL/)
+  } finally {
+    ledger.close()
+  }
 })
 
 test('Stage 5 fork point helpers filter pre-run_started entries and format labels accurately', () => {
@@ -317,18 +391,21 @@ test('Stage 5 fork point helpers filter pre-run_started entries and format label
   assert.match(formatForkPointLabel(entries[2]), /seq #3 · barrier_revealed \(round1\)/)
 })
 
-test('Stage 5 orgBridgeCommandSchema validates all 12 IPC commands and rejects malformed or reserved inputs', () => {
+test('Stage 5 orgBridgeCommandSchema validates all 15 IPC commands and rejects malformed or reserved inputs', () => {
   const { spec } = createLivingResearchInstituteCharter()
 
   const validCommands = [
     { type: 'snapshot' },
+    { type: 'getPublicKey' },
     { type: 'createOrg', payload: { blueprint: 'living_research_institute', id: 'org.custom-lab', enableShadow: true } },
     { type: 'updateCharter', orgId: 'org.custom-lab', payload: { spec } },
     { type: 'startRun', orgId: 'org.custom-lab', payload: { objective: 'Audit', artifactRef: 'repo://a', versionPins: { 'repo://a': 'v1' }, simulateDemo: true } },
     { type: 'getRun', runId: 'run-abc123' },
     { type: 'getObservation', runId: 'run-abc123' },
     { type: 'getCertificate', runId: 'run-abc123' },
-    { type: 'resolveDocket', runId: 'run-abc123', docketId: 'docket-1', payload: { ruling: 'reject_artifact', rationale: 'Tampered' } },
+    { type: 'getTrace', runId: 'run-abc123' },
+    { type: 'backupStore', payload: {} },
+    { type: 'resolveDocket', runId: 'run-abc123', docketId: 'docket-1', payload: { ruling: 'reject_artifact', rationale: 'Tampered', awaitSettled: false } },
     { type: 'cancelRun', runId: 'run-abc123', payload: { reason: 'Stopped' } },
     { type: 'injectChaos', runId: 'run-abc123', payload: { roleId: 'analyst-alpha', faultKind: 'timeout', detail: 'drill' } },
     { type: 'forkRun', runId: 'run-abc123', payload: { uptoSeq: 2, simulateDemo: true } },
@@ -338,9 +415,11 @@ test('Stage 5 orgBridgeCommandSchema validates all 12 IPC commands and rejects m
     assert.ok(orgBridgeCommandSchema.safeParse(cmd).success, `Expected valid command: ${cmd.type}`)
   }
 
-  // Negative cases: reserved IDs, path traversal, unknown fields, bad command type
+  // Negative cases: reserved IDs (including public-key and backup), path traversal, unknown fields, bad command type
   assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'runs', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
   assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'snapshot', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'public-key', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
+  assert.equal(orgBridgeCommandSchema.safeParse({ type: 'startRun', orgId: 'backup', payload: { objective: 'x', artifactRef: 'a' } }).success, false)
   assert.equal(orgBridgeCommandSchema.safeParse({ type: 'getRun', runId: '../escape' }).success, false)
   assert.equal(orgBridgeCommandSchema.safeParse({ type: 'snapshot', extraField: true }).success, false)
   assert.equal(orgBridgeCommandSchema.safeParse({ type: 'unknownCommand' }).success, false)
