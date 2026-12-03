@@ -76,6 +76,13 @@ try {
     await (await import('./mcp.js')).runMcp()
   } else if (command === 'worker') {
     await (await import('./worker-cli.js')).runWorker(args)
+  } else if (command === 'bench') {
+    const { report, output } = await (await import('../bench/cli.js')).runBenchCli(args)
+    console.log(output)
+    if (!report.allPassed) process.exitCode = 1
+  } else if (command === 'org') {
+    const output = await (await import('../bench/cli.js')).runOrgCli(args)
+    console.log(output)
   } else if (command === 'board') {
     await board(args.find(argument => !argument.startsWith('--')) ?? 'sample', args.includes('--watch'))
   } else if (command === 'runs') {
@@ -85,7 +92,7 @@ try {
     const result = await call<Result>('/command', { type: 'control', runId: args[1], action: args[0] })
     console.log(result.runId)
   } else {
-    console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog mcp\nomnicog worker --help')
+    console.log('omnicog runs\nomnicog board [run-id] [--watch]\nomnicog control pause|resume|cancel <run-id>\nomnicog bench <exp0|exp1|exp2|exp3|all> [--seed N] [--trials N] [--format json|markdown] [--out path]\nomnicog org charters|verify-ledger <events.jsonl>\nomnicog mcp\nomnicog worker --help')
   }
 } catch (cause) {
   const failure = cause as NodeJS.ErrnoException
