@@ -17,6 +17,8 @@ Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a
 
 | Method and path | Purpose |
 | :--- | :--- |
+| `GET /v1/health` | Check readiness, queue capacity, and aggregate job counts. |
+| `GET /v1/runs?status={status}&limit={count}&before={cursor}` | List recent jobs. Use the returned cursor for the next page. |
 | `GET /v1/runs/{id}` | Read status and capture the journal head. |
 | `POST /v1/runs/{id}/pause` | Pause queued or running work. |
 | `POST /v1/runs/{id}/resume` | Requeue a paused or failed run using its original configuration and routes. |

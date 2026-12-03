@@ -29,7 +29,13 @@ const configurationSchema = z.strictObject({
 type Configuration = z.infer<typeof configurationSchema>
 export const controlRoutesSchema = z.array(orgRouteSchema).min(1).max(1024)
 type Routes = z.infer<typeof controlRoutesSchema>
-type JobStatus = 'queued' | 'running' | 'paused' | 'awaiting-adjudication' | 'complete' | 'canceled' | 'budget-breached' | 'failed'
+const jobStatus = z.enum(['queued', 'running', 'paused', 'awaiting-adjudication', 'complete', 'canceled', 'budget-breached', 'failed'])
+type JobStatus = z.infer<typeof jobStatus>
+const pageQuery = z.strictObject({
+  before: z.string().regex(/^[1-9][0-9]{0,14}$/).transform(Number).optional(),
+  limit: z.string().regex(/^[1-9][0-9]?$/).transform(Number).optional(),
+  status: jobStatus.optional(),
+})
 type Job = { id: string; status: JobStatus; config: string; config_hash: string; intent: 'pause' | 'cancel' | null; last_error: string | null }
 const serviceLease = 'org-control-plane'
 const keyDigest = (key: string) => createHash('sha256').update(key).digest()
@@ -210,6 +216,23 @@ export async function startOrganizationControl(options: {
   })
   app.use(express.json({ limit: '1mb', strict: true }))
 
+  app.get('/v1/health', (_request, response) => {
+    const statuses = database.prepare('SELECT status, count(*) AS count FROM org_jobs GROUP BY status').all()
+    response.json({ ready, workerLimit: options.workers, activeWorkers: running.size, queueLimit: 64,
+      byStatus: Object.fromEntries(statuses.map(row => [String(row.status), Number(row.count)])) })
+  })
+  app.get('/v1/runs', (request, response) => {
+    const { before, limit = 25, status } = pageQuery.parse(request.query)
+    const rows = database.prepare(`
+      SELECT rowid, id, status, received_at FROM org_jobs
+      WHERE rowid < ? AND (? IS NULL OR status = ?) ORDER BY rowid DESC LIMIT ?
+    `).all(before ?? Number.MAX_SAFE_INTEGER, status ?? null, status ?? null, limit + 1)
+    const visible = rows.slice(0, limit)
+    response.json({
+      runs: visible.map(row => ({ id: row.id, status: row.status, receivedAt: row.received_at })),
+      next: rows.length > limit ? String(visible.at(-1)!.rowid) : null,
+    })
+  })
   app.post('/v1/runs', (request, response) => {
     const key = identifier.parse(request.get('Idempotency-Key'))
     const config = configurationSchema.parse(request.body)
