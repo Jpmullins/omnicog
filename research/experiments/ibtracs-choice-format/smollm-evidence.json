@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "sourceCommit": "34d613951c88beeaa539d1e883dd585a96584d96",
+  "registrationHash": "92959754d39663299e7b23c11706a4265d43bead3217fa24670f36e03485d3a1",
+  "amendmentHash": "23f8e8964f2536b5e6fbabaff90f658f07476db27cf8aa1dcd5de90ed0b8fe1f",
+  "preflightHash": "502099e32611fe7cc0cb3a0e71b909c41dbbf3bd2bdb9de6160e2dcb7d930b71",
+  "provider": {
+    "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "revision": "31b70e2e869a7173562077fd711b654946d38674",
+    "device": "cpu",
+    "formats": [
+      {
+        "choices": [
+          "A",
+          "B",
+          "C"
+        ],
+        "tokens": [
+          [
+            49
+          ],
+          [
+            50
+          ],
+          [
+            51
+          ]
+        ]
+      },
+      {
+        "choices": [
+          "release",
+          "hold",
+          "defer"
+        ],
+        "tokens": [
+          [
+            20516
+          ],
+          [
+            2326
+          ],
+          [
+            1604,
+            259
+          ]
+        ]
+      }
+    ]
+  },
+  "runs": {
+    "smollm-letters": {
+      "rawSha256": "cfc8b63e0d01a37cb36d2f7d55758c17917ca28e9006c88da3d22b6bae86ba5e",
+      "archiveSha256": "f635ee88e4efe450df4587de17ca535b40de44ac5a35361fc9e4e3682e10ac4e",
+      "reportHash": "39c019f34faea5238f2723b10e6c5067c95623dda1df9a06b384cfe65b4dadf7",
+      "configHash": "e15d1ae4f41dd6f3e002ddd7c5a5d8714b46d6be189cae5537444512997cba8a",
+      "manifestHash": "e681e48e3780604c21b9c99651b893839a3ad83b2c30fce098e38f93d81d67b1",
+      "inferenceCalls": 1728,
+      "measuredCalls": 1728
+    },
+    "smollm-words": {
+      "rawSha256": "28d85a3c6a3ee035782fe0900ed1495299a33da46b0fc66ce58bfbe77b55cb30",
+      "archiveSha256": "34773263a5eddc06c54d55e4f38aa0d5e9fe33e256c6ed36f5918eb454b4c4d4",
+      "reportHash": "f656de4aa3c6510d65f89458eaa907a375aabe5ece1001074fd17f0b1bcaf4f2",
+      "configHash": "d5ee1d7e38ba5718af9d9146094853bf6a0420c5b64dfe672f7918815ea0ba48",
+      "manifestHash": "4c246da417315be3d26f1506b02e66db359c872fe9e09b55a50aaab192b9e4a1",
+      "inferenceCalls": 1728,
+      "measuredCalls": 1728
+    }
+  },
+  "analysisSha256": "e907dd515ab531861f775f0ecb0e3328f9b4c15caac33487bd1e388e7f3053dd"
+}
