@@ -168,6 +168,13 @@ export class Engine {
     if (provider.ssh) this.connectedTunnels.add(id)
   }
 
+  getProviderKey(id: string): string | undefined {
+    const cred = this.credentials.get(id)
+    if (!cred) return undefined
+    if (cred.expiresAt !== undefined && cred.expiresAt <= Date.now()) return undefined
+    return cred.key
+  }
+
   dropTunnel(id: string): void {
     this.connectedTunnels.delete(id)
     this.credentials.delete(id)

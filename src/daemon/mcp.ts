@@ -8,6 +8,9 @@ import { mcpDraftInput, mcpDraftStatusSchema, swarmAppData, swarmAppRefresh, swa
 import type { McpDraftInput, McpDraftStatus, SwarmViewData, SwarmViewUpdate } from '../shared/mcp-swarm.js'
 import type { Result, Run, Snapshot } from '../shared/protocol.js'
 import { verifiedDeliverable } from '../shared/deliverable.js'
+import type { OrgRecord, OrgRunDetail } from '../shared/org-protocol.js'
+import { orgIdParamSchema, runIdParamSchema } from '../shared/org-protocol.js'
+import type { KnowledgeCrystal } from '../kernel/types.js'
 import { call } from './transport.js'
 
 const list = (value?: string) => new Set(value?.split(',').map(item => item.trim()).filter(Boolean) ?? [])
@@ -20,9 +23,9 @@ type DraftAccess = {
   scope?: string
 }
 
-export function swarmMcpServer({ allowedRuns, allowedTemplates, providerId, workspace, sample = false, socketPath, scope, getRun, drafts }:
+export function swarmMcpServer({ allowedRuns, allowedTemplates, providerId, workspace, sample = false, socketPath, scope, getRun, drafts, allowOrgs = false }:
   { allowedRuns: Set<string>; allowedTemplates?: Set<string>; providerId?: string; workspace?: string; sample?: boolean;
-    socketPath?: string; scope?: string; getRun?: (id: string) => Run | undefined; drafts?: DraftAccess }) {
+    socketPath?: string; scope?: string; getRun?: (id: string) => Run | undefined; drafts?: DraftAccess; allowOrgs?: boolean }) {
   const started = new Set<string>()
   const server = new McpServer({ name: 'omnicog', version: '0.1.0' })
   const show = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] })
@@ -145,12 +148,63 @@ export function swarmMcpServer({ allowedRuns, allowedTemplates, providerId, work
       return show(result)
     })
   }
+
+  // Collective Intelligence Suite — Read-only institutional MCP tools (enabled for local operator sessions, never leaked on single-run shares)
+  if (allowOrgs) {
+    server.registerTool('list_org_charters', {
+      description: 'List Collective Intelligence Suite artificial organizations and their canonical charter hashes.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+      _meta: security,
+    }, async () => {
+      const orgs = await call<OrgRecord[]>('/orgs', undefined, socketPath)
+      return show(orgs.map(o => ({
+        id: o.id,
+        name: o.spec.name,
+        archetype: o.spec.archetype,
+        orgSpecHash: o.orgSpecHash,
+        roles: o.spec.roles.length,
+        phases: o.spec.phases.length,
+      })))
+    })
+
+    server.registerTool('inspect_org_run', {
+      description: 'Inspect an institutional organization run, its open adjudication dockets, shadow Delta_org comparison, and ledger integrity.',
+      inputSchema: { runId: runIdParamSchema },
+      annotations: { readOnlyHint: true },
+      _meta: security,
+    }, async ({ runId }) => {
+      const detail = await call<OrgRunDetail>('/orgs/runs/' + encodeURIComponent(runId), undefined, socketPath)
+      return show({
+        runId: detail.state.runId,
+        orgId: detail.state.orgId,
+        status: detail.state.status,
+        executionMode: detail.executionMode,
+        ledgerValid: detail.ledgerValid,
+        usage: detail.state.usage,
+        openDockets: detail.state.dockets.filter(d => d.status === 'open'),
+        shadowComparison: detail.state.shadowComparison,
+        certificate: detail.state.certificate,
+      })
+    })
+
+    server.registerTool('list_org_crystals', {
+      description: 'List verification-gated Knowledge Crystals and their validity status (valid, amber_cracked, tombstoned) for an organization.',
+      inputSchema: { orgId: orgIdParamSchema },
+      annotations: { readOnlyHint: true },
+      _meta: security,
+    }, async ({ orgId }) => {
+      const crystals = await call<KnowledgeCrystal[]>('/orgs/' + encodeURIComponent(orgId) + '/crystals', undefined, socketPath)
+      return show(crystals)
+    })
+  }
+
   return server
 }
 
 export async function runMcp(onClose?: () => void) {
   const scope = z.uuid().optional().parse(process.env.OMNICOG_MCP_DRAFT_SCOPE || undefined)
-  const server = swarmMcpServer({ sample: true, allowedRuns: list(process.env.OMNICOG_MCP_RUNS),
+  const server = swarmMcpServer({ sample: true, allowOrgs: true, allowedRuns: list(process.env.OMNICOG_MCP_RUNS),
     allowedTemplates: list(process.env.OMNICOG_MCP_TEMPLATES), providerId: process.env.OMNICOG_MCP_PROVIDER,
     workspace: z.uuid().optional().parse(process.env.OMNICOG_MCP_VIEW || undefined), drafts: scope ? {
       submit: draft => call<McpDraftStatus>('/mcp-drafts', { type: 'submit', scope, draft }),

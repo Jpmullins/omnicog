@@ -12,7 +12,7 @@ export function call<T>(path: string, payload?: unknown, socketPath = join(dataD
   return new Promise((resolve, reject) => {
     const input = payload === undefined ? undefined : JSON.stringify(payload)
     const req = request({
-      socketPath, path, method: input ? 'POST' : 'GET',
+      socketPath, path, method: input ? 'POST' : 'GET', agent: false,
       headers: input ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(input) } : {},
     }, response => {
       const chunks: Buffer[] = []

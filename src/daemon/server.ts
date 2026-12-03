@@ -20,7 +20,20 @@ import { observeRun } from '../shared/observation.js'
 import { assignmentProvider } from '../shared/assignment-models.js'
 import { mcpDraftRequest, mcpShareCommand } from '../shared/mcp-swarm.js'
 import type { SwarmViewData } from '../shared/mcp-swarm.js'
+import {
+  cancelOrgRunRequestSchema,
+  createOrgRequestSchema,
+  forkOrgRunRequestSchema,
+  injectChaosRequestSchema,
+  invalidateCrystalsRequestSchema,
+  orgIdParamSchema,
+  resolveDocketRequestSchema,
+  runIdParamSchema,
+  startOrgRunRequestSchema,
+  updateCharterRequestSchema,
+} from '../shared/org-protocol.js'
 import { McpShare } from './mcp-share.js'
+import { OrgService } from './org-service.js'
 import type { Workspace } from '../shared/workspace.js'
 
 async function read(request: IncomingMessage): Promise<unknown> {
@@ -51,6 +64,11 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
   const engine = new Engine(store, coding, research, mcp)
   const agUi = new AgUiBridge(engine, store)
   const mcpShare = new McpShare(store, socketPath)
+  const orgService = new OrgService(directory, {
+    listProviders: () => store.snapshot().providers,
+    getProviderKey: id => engine.getProviderKey(id),
+  })
+  orgService.onChange = () => store.onChange?.()
   const server = createServer(async (request, response) => {
     const result = (status: number, body: unknown) => {
       if (response.destroyed) return
@@ -165,6 +183,94 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
         engine.dropTunnel(id)
         return result(200, {})
       }
+
+      // Collective Intelligence Suite — Institutional Organization Control Plane (/orgs/*)
+      const pathname = (request.url ?? '/').split('?')[0]
+      if (pathname === '/orgs/snapshot' && request.method === 'GET') {
+        return result(200, orgService.snapshot())
+      }
+      if (pathname === '/orgs' && request.method === 'GET') {
+        return result(200, orgService.listOrgs())
+      }
+      if (pathname === '/orgs' && request.method === 'POST') {
+        return result(200, orgService.createOrg(createOrgRequestSchema.parse(await read(request))))
+      }
+
+      const orgRunRoute = pathname.match(/^\/orgs\/runs\/([^/]+)(?:\/(cancel|certificate|observation|events|chaos|fork))?$/)
+      if (orgRunRoute) {
+        const runId = runIdParamSchema.parse(decodeURIComponent(orgRunRoute[1]))
+        const action = orgRunRoute[2]
+        if (!action && request.method === 'GET') {
+          const detail = orgService.getRunDetail(runId)
+          if (!detail) return result(404, { error: `Unknown organization run "${runId}".` })
+          return result(200, detail)
+        }
+        if (action === 'cancel' && request.method === 'POST') {
+          const body = cancelOrgRunRequestSchema.parse(await read(request))
+          return result(200, await orgService.cancelRun(runId, body.reason))
+        }
+        if (action === 'certificate' && request.method === 'GET') {
+          return result(200, orgService.getRunCertificate(runId))
+        }
+        if (action === 'observation' && request.method === 'GET') {
+          return result(200, orgService.getRunObservation(runId))
+        }
+        if (action === 'events' && request.method === 'GET') {
+          const detail = orgService.getRunDetail(runId)
+          if (!detail) return result(404, { error: `Unknown organization run "${runId}".` })
+          return result(200, { runId, valid: detail.ledgerValid, entries: detail.entries })
+        }
+        if (action === 'chaos' && request.method === 'POST') {
+          return result(200, orgService.injectChaos(runId, injectChaosRequestSchema.parse(await read(request))))
+        }
+        if (action === 'fork' && request.method === 'POST') {
+          return result(200, await orgService.forkRun(runId, forkOrgRunRequestSchema.parse(await read(request))))
+        }
+      }
+
+      const orgDocketRoute = pathname.match(/^\/orgs\/runs\/([^/]+)\/docket\/([^/]+)\/resolve$/)
+      if (orgDocketRoute && request.method === 'POST') {
+        const runId = runIdParamSchema.parse(decodeURIComponent(orgDocketRoute[1]))
+        const docketId = z.string().min(1).max(120).parse(decodeURIComponent(orgDocketRoute[2]))
+        const body = resolveDocketRequestSchema.parse(await read(request))
+        return result(200, await orgService.resolveDocket(runId, docketId, body))
+      }
+
+      const orgMemberRoute = pathname.match(/^\/orgs\/([^/]+)(?:\/(charter|runs|crystals|precedents))?$/)
+      if (orgMemberRoute) {
+        const orgId = orgIdParamSchema.parse(decodeURIComponent(orgMemberRoute[1]))
+        const sub = orgMemberRoute[2]
+        if (!sub && request.method === 'GET') {
+          const org = orgService.getOrg(orgId)
+          if (!org) return result(404, { error: `Unknown organization "${orgId}".` })
+          return result(200, org)
+        }
+        if (sub === 'charter' && request.method === 'POST') {
+          const body = updateCharterRequestSchema.parse(await read(request))
+          return result(200, orgService.updateCharter(orgId, body.spec))
+        }
+        if (sub === 'runs' && request.method === 'GET') {
+          return result(200, orgService.listRuns(orgId))
+        }
+        if (sub === 'runs' && request.method === 'POST') {
+          const body = startOrgRunRequestSchema.parse(await read(request))
+          return result(200, await orgService.startRun(orgId, body))
+        }
+        if (sub === 'crystals' && request.method === 'GET') {
+          return result(200, orgService.listCrystals(orgId))
+        }
+        if (sub === 'precedents' && request.method === 'GET') {
+          return result(200, orgService.listPrecedents(orgId))
+        }
+      }
+
+      const orgCrystalInvalidateRoute = pathname.match(/^\/orgs\/([^/]+)\/crystals\/invalidate$/)
+      if (orgCrystalInvalidateRoute && request.method === 'POST') {
+        const orgId = orgIdParamSchema.parse(decodeURIComponent(orgCrystalInvalidateRoute[1]))
+        const body = invalidateCrystalsRequestSchema.parse(await read(request))
+        return result(200, orgService.invalidateCrystals(orgId, body))
+      }
+
       return result(404, { error: 'Unknown Omnicog endpoint.' })
     } catch (cause) {
       const error = cause instanceof z.ZodError ? cause.issues.map(issue => issue.message).join(' ')
@@ -179,7 +285,7 @@ export async function serve(directory: string, research?: ResearchReader, mcp?: 
       resolve()
     })
   })
-  return { server, store, socketPath, engine, agUi, mcpShare }
+  return { server, store, socketPath, engine, agUi, mcpShare, orgService }
 }
 
 if (process.argv[1] && process.argv[1].endsWith('/server.js')) {
@@ -199,7 +305,7 @@ if (process.argv[1] && process.argv[1].endsWith('/server.js')) {
     closing = true
     running.server.close()
     running.server.closeAllConnections()
-    await Promise.all([running.agUi.close(), running.mcpShare.close(), running.engine.close()])
+    await Promise.all([running.agUi.close(), running.mcpShare.close(), running.orgService.close(), running.engine.close()])
     process.exit(0)
   }
   process.on('SIGTERM', () => { void close() })
