@@ -1,0 +1,38 @@
+{
+  "payload": {
+    "version": 1,
+    "run": "bec8f270-ee0d-4db6-87a2-3276c60962d8",
+    "organization": "csv-reproduction",
+    "journalHead": "651c8b20e1f4f4cbbfc66c20b35a3dcb9f3baf482f3e97d444c87e5278d4f7fe",
+    "artifact": {
+      "ref": "measurements.csv",
+      "sha256": "bc2ca99a882b105b6fba5d77683a93e395c35111f5dda6b861953570cb520f9c"
+    },
+    "specHash": "949cbce94ce5b79b783cf8552d7f4f1755b4a7154149db7fa24cd34d530ee51c",
+    "configurationHash": "e5b40ca69f2fe0034979531b22f1d1e3bdb0595796a6854a5b383eb0542f3bb8",
+    "decision": {
+      "verdict": "approved",
+      "reason": "quorum",
+      "approvals": 2,
+      "families": 1
+    },
+    "evidence": [
+      {
+        "id": "independent-total",
+        "sourceHash": "faf2dd4a0bd00f305256c69512d66b3ab67c46fbccd93c18a5e64f0f538b1798",
+        "finding": "supports"
+      }
+    ],
+    "spend": {
+      "inputTokens": 1416,
+      "outputTokens": 197,
+      "costMicros": 0,
+      "inferenceCalls": 3,
+      "toolCalls": 1
+    },
+    "issuedAt": 1796297740192,
+    "expiresAt": 1796384140192,
+    "issuer": "0c7f0cf89e0a0f0ced39755f28b2c00051a41b892a7232fd77d2e2b5c15368aa"
+  },
+  "signature": "p2EohDu9IezamHRHRoNSWjoucvoCBmnOO7U3lhni2O4QDrMrC2CYEq-UCH8TPkGqWRPTLxROi6VnZ7nnQ3TGCw"
+}

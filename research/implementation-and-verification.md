@@ -23,6 +23,8 @@ The [continuing viability benchmark](experiments/continuing-viability/README.md)
 
 The [TLA+ coordination model](formal/README.md) complements the executable reducer checks. It specifies bounded admission, phase closure, and outage-aware decisions and includes counterexamples for omitted protections.
 
+The [real-model lifecycle archive](experiments/live-lifecycle/README.md) exercises the published control service from launch through named steering, resume, and a signed decision. Its three Qwen assignments consumed 1,416 input and 197 output tokens. The checked source, metered requests, recovery timing, and historical signature can be independently verified.
+
 ## Antigravity implementation integration
 
 Antigravity's five implementation commits continue the original research foundation. This branch integrates their capabilities into the production journal so archived Omnicog runs still replay and operators have one execution path. The source includes the kernel and charter templates, runtime and telemetry, and statistical tests for Experiments 0–3. [Source implementation history](https://github.com/Jpmullins/omnicog/compare/8bf66b5...e1538bf)

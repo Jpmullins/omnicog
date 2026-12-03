@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "run": "bec8f270-ee0d-4db6-87a2-3276c60962d8",
+  "head": "651c8b20e1f4f4cbbfc66c20b35a3dcb9f3baf482f3e97d444c87e5278d4f7fe",
+  "status": "complete",
+  "observedAt": 1796297740048,
+  "targetMs": 60000,
+  "interruptions": [
+    {
+      "phase": "draft",
+      "kind": "viability",
+      "pausedAt": 1796297732938,
+      "pauseHead": "30845f3933d56bcf34540d8e5ac54008f9e546d5b9a7d68b916e870959994810",
+      "pauseCount": 1,
+      "resumeAttempts": 1,
+      "outcome": "recovered",
+      "firstResumedAt": 1796297733033,
+      "endHead": "4e411411b72e09fcc7b76d7e4d2048b8edff8fbac262b9f5d5b78f87582bfef2",
+      "endedAt": 1796297733039,
+      "elapsedMs": 101,
+      "target": "met"
+    }
+  ],
+  "counts": {
+    "met": 1,
+    "missed": 0,
+    "pending": 0
+  }
+}

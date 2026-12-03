@@ -1,0 +1,7 @@
+# Real-model institutional lifecycle check
+
+The published control service at `58ad0f0` ran the existing pinned CSV reproduction task with Qwen3.8-27B, served at revision `017b9c7af6b5689d5dd426a76e0bc077eb5ca20a`. The named operator launched the charter through the loopback API. The kernel settled one drafting call, paused at the declared resource threshold, then recorded guidance for the upcoming review. After resume, both review roles cited the independent check for the total of 42. The certificate records two approvals from one declared model family.
+
+The three calls used 1,416 input tokens and 197 output tokens. The run reached its next settled phase closure 101 ms after the journaled pause. That measurement covers this interruption, including its operator and scheduler delays. The [archive verifier](../../../scripts/verify-cie-evidence.mjs) reconstructs the requests, reproduces the CSV receipt and recovery report, and verifies the signature against the exact journal head at issuance time.
+
+To repeat the lifecycle, use `routes.json` and `operators.json` with `org serve` and supply fresh service credentials and an Ed25519 signing key. Submit `config.json` through the service as `methods-operator`. When the status reports the automatic pause, use its head to steer `review` with the guidance recorded in `run.jsonl`. Resume and capture the completed head. Export its events, recovery report at a 60-second target, and certificate. [Operating guide](../../operations.md)

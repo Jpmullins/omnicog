@@ -21,10 +21,14 @@ import { specialistReferenceSchema } from '../build/src/bench/specialist-referen
 import { compareVerification } from '../build/src/bench/verification.js'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
+import { peerView } from '../build/src/kernel/reducer.js'
 import { usageKeys, zeroUsage } from '../build/src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../build/src/runtime/org-certificate.js'
+import { checkInput } from '../build/src/runtime/org-checks.js'
+import { controlGrantsSchema, controlRoutesSchema } from '../build/src/runtime/org-control.js'
 import { verifyOrganizationFork } from '../build/src/runtime/org-fork.js'
-import { connectMeteredRoute } from '../build/src/runtime/org-models.js'
+import { connectMeteredRoute, modelRouter } from '../build/src/runtime/org-models.js'
+import { measureOrganizationRecovery } from '../build/src/runtime/org-recovery.js'
 
 const source = new URL('../research/experiments/', import.meta.url)
 const bytes = path => readFile(new URL(path, source))
@@ -304,6 +308,65 @@ async function verifyMemoryStudy(folder) {
 }
 const memory = await verifyMemoryStudy('diachronic-memory')
 
+const lifecycle = await json('live-lifecycle/summary.json')
+const lifecycleConfig = await json('live-lifecycle/config.json')
+const lifecycleRoutes = controlRoutesSchema.parse(await json('live-lifecycle/routes.json'))
+const lifecycleOperators = controlGrantsSchema.parse(await json('live-lifecycle/operators.json'))
+const lifecycleModel = modelRouter(lifecycleRoutes, lifecycleConfig.spec.roles, {})
+const lifecycleJournal = (await bytes('live-lifecycle/run.jsonl')).toString('utf8')
+const lifecycleRequests = new Map()
+const lifecycleChecks = []
+let lifecycleCalls = 0
+const lifecycleRun = replayJournal(readJournalLines(lifecycleJournal), lifecycle.head, (prior, frame) => {
+  const { event, hash } = frame.head
+  if (event.type === 'run.opened') assert.equal(event.configurationHash, hashJson({ config: { ...lifecycleConfig, evidence: [] }, routeHash: hashJson(lifecycleRoutes) }))
+  if (event.type === 'input.checked') lifecycleChecks.push(event.receipt)
+  if (event.type === 'budget.reserved') {
+    const role = prior.state.spec.roles.find(role => role.id === event.role)
+    const call = lifecycleModel(role, { ...peerView(prior.state, role.id), artifactText: lifecycleConfig.artifactText })
+    assert.deepEqual(event.limit, call.limit)
+    lifecycleRequests.set(event.id, call.requestHash)
+  }
+  if (event.type === 'inference.completed') {
+    lifecycleCalls++
+    assert.equal(event.accounting, 'measured')
+    assert.equal(event.receipt.requestHash, lifecycleRequests.get(event.id))
+    assert.match(event.receipt.responseHash, /^[a-f0-9]{64}$/)
+    assert.ok(event.receipt.providerRequestId)
+    assert.equal(event.result.kind, 'report')
+    lifecycleRequests.delete(event.id)
+  }
+  if (event.type === 'viability.paused') {
+    assert.equal(hash, lifecycle.pauseHead)
+    assert.equal(frame.state.spent.inferenceCalls, 1)
+  }
+  if (event.type === 'run.steered') {
+    assert.equal(hash, lifecycle.steeringHead)
+    assert.equal(event.phase, 'review')
+    assert.ok(lifecycleOperators.operators.some(operator => operator.id === event.operator && operator.organization === frame.state.spec.id
+      && operator.permissions.includes('operate')))
+  }
+})
+assert.equal(lifecycleRun.head.run, lifecycle.run)
+assert.equal(lifecycleRun.state.viabilityPauses?.length, 1)
+assert.equal(lifecycleRun.state.steering?.length, 1)
+assert.equal(lifecycleCalls, lifecycle.used.inferenceCalls)
+assert.equal(lifecycleRequests.size, 0)
+assert.deepEqual(checkInput(lifecycleConfig.artifact, lifecycleConfig.artifactText, lifecycleConfig.checks), lifecycleChecks)
+assert.deepEqual(lifecycleRun.state.decision, lifecycle.decision)
+assert.deepEqual(lifecycleRun.state.spent, lifecycle.used)
+const lifecycleCertificate = await json('live-lifecycle/certificate.json')
+const lifecycleSignature = verifyOrganizationCertificate(lifecycleCertificate, {
+  key: createPublicKey(await bytes('live-lifecycle/public.pem')), now: lifecycleCertificate.payload.issuedAt,
+  artifactHash: contentHash(lifecycleConfig.artifactText), expectedHead: lifecycle.head,
+})
+const { evidence: lifecycleEvidence, ...signedLifecycleDecision } = lifecycle.decision
+assert.deepEqual(lifecycleSignature.decision, signedLifecycleDecision)
+assert.deepEqual(lifecycleSignature.evidence.map(item => item.id), lifecycleEvidence)
+const lifecycleRecovery = measureOrganizationRecovery(readJournalLines(lifecycleJournal), lifecycle.head, 60_000)
+assert.deepEqual(regular(lifecycleRecovery), await json('live-lifecycle/recovery.json'))
+assert.equal(lifecycleRecovery.interruptions[0].elapsedMs, lifecycle.recoveryMs)
+
 const compilerManifest = await json('adaptive-compiler/manifest.json')
 const compilerPlan = compilerStudySchema.parse(await json('adaptive-compiler/plan.json'))
 const compilerSummary = await json('adaptive-compiler/summary.json')
@@ -443,7 +506,8 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
-  signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
+  signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
+  continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
   memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length }))

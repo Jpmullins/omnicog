@@ -1,0 +1,24 @@
+{
+  "source": "58ad0f0170d01c580f78aa27ab1aea7f6adfe983",
+  "run": "bec8f270-ee0d-4db6-87a2-3276c60962d8",
+  "pauseHead": "30845f3933d56bcf34540d8e5ac54008f9e546d5b9a7d68b916e870959994810",
+  "steeringHead": "82e4ca928f1e9cae2e978da9163acf8630a386c2d66fd18dbf2e3d5269acea14",
+  "head": "651c8b20e1f4f4cbbfc66c20b35a3dcb9f3baf482f3e97d444c87e5278d4f7fe",
+  "decision": {
+    "verdict": "approved",
+    "reason": "quorum",
+    "approvals": 2,
+    "families": 1,
+    "evidence": [
+      "independent-total"
+    ]
+  },
+  "used": {
+    "inputTokens": 1416,
+    "outputTokens": 197,
+    "costMicros": 0,
+    "inferenceCalls": 3,
+    "toolCalls": 1
+  },
+  "recoveryMs": 101
+}

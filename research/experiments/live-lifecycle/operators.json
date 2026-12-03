@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "operators": [
+    {
+      "id": "methods-operator",
+      "organization": "csv-reproduction",
+      "credentialEnv": "OMNICOG_CIE_OPERATOR_METHODS",
+      "permissions": [
+        "read",
+        "submit",
+        "operate",
+        "certify"
+      ]
+    }
+  ]
+}
