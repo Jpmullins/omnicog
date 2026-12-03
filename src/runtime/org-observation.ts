@@ -147,6 +147,13 @@ export function projectOrganization(records: JournalRecord[], expectedHead?: str
         }
         post(record, coordinator, event.rationale)
         break
+      case 'run.steered': {
+        const { phase, operator, guidance } = event
+        governance.steering ??= []
+        governance.steering.push({ sequence: record.sequence, at: record.at, phase, operator, guidance })
+        post(record, coordinator, 'Recorded operator guidance for phase ' + phase + '.')
+        break
+      }
       case 'run.paused':
       case 'run.canceled':
         if (event.type === 'run.canceled' && governance.docket && !governance.docket.resolution) governance.docket.canceledAt = record.at

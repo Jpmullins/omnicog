@@ -20,7 +20,7 @@ export function Institution({ history, displayed, position }: { history: Observa
   const activity = useMemo(() => replayActivity(history), [history])
   const institution = displayed.institution
   if (!institution) return null
-  const { decision, docket, forkedFrom, approvalRule, artifact, phases, evidence, dissent, memory, budget } = institution
+  const { decision, docket, forkedFrom, approvalRule, artifact, phases, evidence, dissent, memory, budget, steering } = institution
   const used = institution.spending.at(-1)?.total
   const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
   const limit = budget.inputTokens + budget.outputTokens
@@ -61,6 +61,10 @@ export function Institution({ history, displayed, position }: { history: Observa
               <small>{phase.closedAt !== undefined ? 'Closed' : phase.openedAt !== undefined ? 'Open' : 'Pending'}</small>
             </li>)}
           </ol>
+          {steering?.map(entry => <details key={entry.sequence} className="institution-receipt">
+            <summary><strong>Guidance for {entry.phase}</strong><small>{entry.operator}</small></summary>
+            <p>{entry.guidance}</p>
+          </details>)}
           <details className="institution-digests"><summary>Artifact and journal pins</summary>
             <dl><dt>{artifact.ref}</dt><dd><code>{artifact.sha256}</code></dd>
               <dt>Charter SHA-256</dt><dd><code>{institution.specHash}</code></dd>

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { decisionReasonSchema, docketRulingSchema, forkOriginSchema } from '../kernel/events.js'
+import { decisionReasonSchema, docketRulingSchema, forkOriginSchema, operatorGuidanceSchema } from '../kernel/events.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -42,6 +42,7 @@ export const institutionObservationSchema = z.strictObject({
     sequence: z.number().int().positive(), at: timestamp, reviewer: z.string().min(1).max(160),
     verdict: z.enum(['reject', 'abstain']), text: z.string().min(1).max(16_384), evidence: z.array(id).max(64),
   })).max(32_768),
+  steering: z.array(operatorGuidanceSchema.extend({ sequence: z.number().int().positive(), at: timestamp })).max(31).optional(),
   docket: z.strictObject({
     id: digest, openedAt: timestamp, verdict: z.enum(['rejected', 'inconclusive']), evidence: z.array(id).max(65_536),
     canceledAt: timestamp.optional(),
@@ -71,6 +72,7 @@ export function institutionAt(observation: InstitutionObservation, time: number)
     forkedFrom: time >= observation.startedAt ? observation.forkedFrom : undefined,
     evidence: observation.evidence.filter(item => item.at <= time),
     dissent: observation.dissent.filter(item => item.at <= time),
+    steering: observation.steering?.filter(item => item.at <= time),
     spending: observation.spending.filter(item => item.at <= time),
     docket: observation.docket && observation.docket.openedAt <= time ? {
       ...observation.docket,

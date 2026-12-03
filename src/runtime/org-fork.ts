@@ -24,7 +24,8 @@ export function createOrganizationFork(parent: readonly JournalRecord[], options
   const spec = orgSpecSchema.parse(options.spec)
   verifyFutureSpecification(state.spec, spec, state.phase)
   const first = prefix[0].event
-  const hasChangingHistory = first.type === 'run.opened' && Boolean(first.reorganization || first.forkMode)
+  const hasChangingHistory = first.type === 'run.opened' && Boolean(first.reorganization || first.forkMode
+    || prefix.some(record => record.event.type === 'run.steered'))
   const forkedFrom = forkOriginSchema.parse({ run: cutoff.run, head: cutoff.hash, sequence: cutoff.sequence, rationale: options.rationale })
   let previous: string | null = null
   const records = prefix.map(record => {

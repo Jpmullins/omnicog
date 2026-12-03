@@ -7,10 +7,15 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { contentHash } from '../src/kernel/canonical.js'
-import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
+import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/journal.js'
+import { peerView } from '../src/kernel/reducer.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
 import { controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
+import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
+import { projectOrganization } from '../src/runtime/org-observation.js'
+import { exportInstitutionTrace } from '../src/runtime/org-trace.js'
+import { observationAt } from '../src/shared/observation.js'
 
 const token = 'control-plane-token-that-is-long-enough-for-tests'
 const file = 'name,value\na,17\nb,25\n'
@@ -34,10 +39,12 @@ const plan = {
 test('The control API authenticates, deduplicates, signs decisions, and preserves lifecycle and adjudication across restarts', { timeout: 12_000 }, async t => {
   let inference = 0
   let onBlocked: (() => void) | undefined
+  const providerInputs: { system: string; data: Record<string, unknown> }[] = []
   const model = createServer(async (request, reply) => {
     const body = []
     for await (const chunk of request) body.push(chunk)
     const input = JSON.parse(Buffer.concat(body).toString())
+    providerInputs.push({ system: input.messages[0].content, data: JSON.parse(input.messages[1].content) })
     const claim = input.messages[0].content.includes('kind "claim"')
     const report = claim ? { kind: 'claim', text: 'The total is 42.', evidence: ['sum'] }
       : { kind: 'assessment', verdict: 'approve', text: 'The independent check supports the claim.', evidence: ['sum'] }
@@ -113,14 +120,60 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.equal((await action(pause.id, 'pause')).status, 202)
   const paused = await until(pause.id, 'paused')
   assert.equal(paused.spent.inferenceCalls, 1)
+  assert.equal(paused.phase, 'draft')
+  assert.deepEqual(paused.futurePhases, ['review'])
+  const steering = { head: paused.head, phase: 'review', operator: 'qa-operator', guidance: 'Independently recheck the column heading.' }
+  const steer = (input = steering, key = 'steer-review', headers = auth) => fetch(service.url + '/v1/runs/' + pause.id + '/steer', {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(input),
+  })
+  assert.equal((await steer(steering, 'steer-review', { authorization: 'Bearer wrong' })).status, 401)
+  assert.equal((await steer({ ...steering, head: 'a'.repeat(64) })).status, 409)
+  assert.equal((await steer({ ...steering, phase: 'draft' })).status, 409)
+  const accepted = await steer()
+  assert.equal(accepted.status, 200)
+  const steered = await accepted.json()
+  assert.equal(steered.steeringHead, steered.head)
+  assert.equal(steered.status, 'paused')
+  assert.deepEqual(steered.futurePhases, [])
+  assert.equal((await steer({ ...steering, head: steered.head })).status, 409)
+  assert.equal((await steer({ ...steering, guidance: 'Different guidance.' })).status, 409)
+  assert.equal((await steer({ ...steering, head: steered.head }, 'other-key')).status, 409)
   await service.close()
   service = await startOrganizationControl(settings)
-  assert.equal((await read(pause.id)).head, paused.head)
+  assert.equal((await read(pause.id)).head, steered.head)
+  assert.equal((await (await steer()).json()).steeringHead, steered.head)
   assert.equal((await until(queued.id, 'canceled')).head, undefined)
   assert.equal((await action(pause.id, 'resume')).status, 202)
   const resumed = await until(pause.id, 'complete')
   assert.equal(resumed.spent.inferenceCalls, 3)
   assert.equal(resumed.decision.verdict, 'approved')
+  assert.equal((await (await steer()).json()).steeringHead, steered.head)
+  assert.equal(providerInputs.at(-2)!.data.operatorGuidance, undefined)
+  assert.equal(providerInputs.at(-1)!.data.operatorGuidance, steering.guidance)
+  assert.equal(providerInputs.at(-1)!.data.operator, undefined)
+  assert.match(providerInputs.at(-1)!.system, /cannot change the objective/)
+  const guidedResponse = await fetch(service.url + '/v1/runs/' + pause.id + '/events?head=' + resumed.head, { headers: auth })
+  const guidedRecords = [...readJournalLines(await guidedResponse.text())].map(parseRecord)
+  const guidedEvent = guidedRecords.find(record => record.hash === steered.head)!
+  assert.equal(guidedEvent.event.type, 'run.steered')
+  assert.equal(guidedRecords.filter(record => record.event.type === 'run.steered').length, 1)
+  assert.equal(replayJournal(guidedRecords, resumed.head).state.steering?.[0].phase, 'review')
+  const observation = projectOrganization(guidedRecords, resumed.head)
+  assert.equal(observationAt(observation, guidedEvent.at - 1).institution?.steering?.length, 0)
+  assert.equal(observationAt(observation, guidedEvent.at).institution?.steering?.[0].guidance, steering.guidance)
+  const trace = JSON.stringify(exportInstitutionTrace(guidedRecords, resumed.head))
+  assert.match(trace, /omnicog\.run\.steered/)
+  assert.ok(!trace.includes(steering.guidance))
+  const boundary = guidedRecords.find(record => record.event.type === 'phase.closed')!
+  const captured = replayJournal(guidedRecords.slice(0, boundary.sequence), boundary.hash).state
+  const fork = (spec: typeof captured.spec, child: string) => {
+    const records = createOrganizationFork(guidedRecords, { parentHead: boundary.hash, child, spec, rationale: 'Compare the future charter.' })
+    return verifyOrganizationFork(guidedRecords, records, records.at(-1)!.hash).state
+  }
+  assert.equal(peerView(fork(captured.spec, 'same-review'), 'reviewer').operatorGuidance, steering.guidance)
+  const changed = structuredClone(captured.spec)
+  changed.phases[1].visibility = 'anonymized-claims'
+  assert.equal(peerView(fork(changed, 'changed-review'), 'reviewer').operatorGuidance, undefined)
 
   const nextBlocked = new Promise<void>(resolve => { onBlocked = resolve })
   const cancel = await (await submit(plan, 'cancel-run')).json()

@@ -34,6 +34,7 @@ import { projectOrganization } from './org-observation.js'
 import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
 import { compileReorganization, reorganizationInputSchema, reorganizationRegistrySchema } from './org-reorganization.js'
 import { runOrganization } from './org-runner.js'
+import { steerOrganization, steeringInputSchema } from './org-steering.js'
 import { exportInstitutionTrace } from './org-trace.js'
 
 const pinnedRunConfig = z.strictObject({
@@ -122,6 +123,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org serve --ledger runs.sqlite --routes routes.json [--port 7450] [--workers 1] [--private-key key.pem] [--memory memory.sqlite] [--reorganization-registry registry.json]',
       'omnicog org mcp --manifest granted-runs.json',
       'omnicog org rule --ledger runs.sqlite --run run-id --input ruling.json [--archive events.jsonl]',
+      'omnicog org steer --ledger runs.sqlite --run run-id --input guidance.json [--archive events.jsonl]',
       'omnicog org fork --parent parent.jsonl --head sha256 --run child-id --input config.json --artifact artifact.txt --ledger runs.sqlite --reason rationale',
       'omnicog org analyze --kind metrology|verification|panel|scaling --input dataset.json --report report.json [--seed integer] [--resamples integer]',
       'omnicog org certify --archive events.jsonl --head sha256 --private-key key.pem --certificate decision.json',
@@ -203,21 +205,29 @@ export async function runOrgCli(args: string[]): Promise<void> {
     await runOrganizationMcp(resolve(required(values.manifest, 'manifest')), readText)
     return
   }
-  if (command === 'rule') {
+  if (command === 'rule' || command === 'steer') {
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, run: { type: 'string' }, input: { type: 'string' }, archive: { type: 'string' },
     } })
     const database = resolve(required(values.ledger, 'ledger'))
-    const input = docketResolutionSchema.parse(JSON.parse(await readText(resolve(required(values.input, 'input')), configLimit)))
+    const input: unknown = JSON.parse(await readText(resolve(required(values.input, 'input')), configLimit))
     const run = identifier.parse(required(values.run, 'run'))
     const archive = values.archive && resolve(values.archive)
     if (database === archive) throw new Error('Choose an archive path separate from the ledger.')
     const ledger = new OrgLedger(database)
     try {
-      const command = 'ruling-' + hashJson(input)
-      const { snapshot } = resolveOrganizationDocket(ledger, run, input, command)
+      let result: ReturnType<typeof steerOrganization>
+      if (command === 'steer') {
+        const steering = steeringInputSchema.parse(input)
+        result = steerOrganization(ledger, run, steering, 'steering-' + hashJson(steering))
+      } else {
+        const ruling = docketResolutionSchema.parse(input)
+        result = resolveOrganizationDocket(ledger, run, ruling, 'ruling-' + hashJson(ruling))
+      }
+      const { record, snapshot } = result
       if (archive) await saveOutput(archive, ledger.export(run, snapshot.head.hash))
-      console.log(JSON.stringify({ run, head: snapshot.head.hash, decision: snapshot.state.decision, docket: snapshot.state.docket }))
+      console.log(JSON.stringify({ run, head: snapshot.head.hash, decision: snapshot.state.decision, docket: snapshot.state.docket,
+        ...(command === 'steer' && { steeringHead: record.hash }) }))
     } finally { ledger.close() }
     return
   }

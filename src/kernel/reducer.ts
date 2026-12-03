@@ -8,6 +8,7 @@ type Outcome = Submission | { kind: 'failure'; reason: string }
 type RoleOutcome = { phase: number; role: string; outcome: Outcome }
 type RecordedEvidence = { phase: number; role?: string; receipt: EvidenceReceipt; checked?: true }
 type Reservation = { role: string; limit: Usage; settled: boolean }
+type Steering = Omit<Extract<OrgEvent, { type: 'run.steered' }>, 'type'> & { phaseIndex: number; binding: string }
 export type Decision = {
   verdict: 'approved' | 'rejected' | 'inconclusive'
   reason: DecisionReason
@@ -28,6 +29,7 @@ export type OrgState = {
   reorganization?: ReorganizationPlan
   reorganizationHistory: readonly { rule: string; phase: string; from: string; specHash: string }[]
   memory?: readonly MemoryFact[]
+  steering?: readonly Steering[]
   forkedFrom?: ForkOrigin
   forkMode?: 'reconfigure-at-cutoff'
   phase: number
@@ -92,6 +94,11 @@ function evidenceVisible(state: OrgState, evidence: RecordedEvidence, role: stri
     || (evidence.phase < state.phase && state.spec.phases[state.phase].visibility !== 'self-only')
 }
 
+function phaseBinding(spec: OrgSpec, index: number) {
+  const phase = spec.phases[index]
+  return hashJson({ phase, roles: phase.participants.map(id => spec.roles.find(role => role.id === id)) })
+}
+
 export function peerView(state: OrgState, role: string) {
   if (state.status !== 'running') throw new Error('The run is not accepting participant work.')
   requireOpenRole(state, role)
@@ -103,7 +110,10 @@ export function peerView(state: OrgState, role: string) {
       .sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0)
       .map(({ text, evidence }, index) => ({ slot: index + 1, text, evidence }))
     : []
+  const steering = state.steering?.find(entry => entry.phaseIndex === state.phase)
+  const operatorGuidance = steering && steering.binding === phaseBinding(state.spec, state.phase) ? steering.guidance : undefined
   return structuredClone({ objective: state.objective, artifact: state.artifact, phase: phase.id, claims, evidence,
+    ...(operatorGuidance && { operatorGuidance }),
     ...(state.memory?.length ? { memory: state.memory } : {}) })
 }
 
@@ -244,6 +254,15 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     return { ...state, status: 'running', reason: undefined }
   }
   if (event.type === 'docket.resolved') return resolveDocket(state, event)
+  if (event.type === 'run.steered') {
+    if (state.status !== 'paused' || hasReservation(state)) throw new Error('Pause the run and settle its assignments before steering.')
+    const { phase, operator, guidance } = event
+    const phaseIndex = state.spec.phases.findIndex(item => item.id === phase)
+    if (phaseIndex <= state.phase) throw new Error('Choose a future phase of the current charter.')
+    const steering = state.steering ?? []
+    if (steering.some(entry => entry.phaseIndex === phaseIndex)) throw new Error('This phase slot already has operator guidance.')
+    return { ...state, steering: [...steering, { phase, operator, guidance, phaseIndex, binding: phaseBinding(state.spec, phaseIndex) }] }
+  }
   if (event.type === 'run.canceled' && (state.status === 'running' || state.status === 'paused' || state.status === 'awaiting-adjudication')) {
     return { ...state, status: 'canceled', reason: event.reason }
   }

@@ -21,6 +21,7 @@ Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a
 | `GET /v1/runs?status={status}&limit={count}&before={cursor}` | List recent jobs. Use the returned cursor for the next page. |
 | `GET /v1/runs/{id}` | Read status and capture the journal head. |
 | `POST /v1/runs/{id}/pause` | Pause queued or running work. |
+| `POST /v1/runs/{id}/steer` | Record head-pinned operator guidance for an upcoming phase in a paused run. |
 | `POST /v1/runs/{id}/resume` | Requeue a paused or failed run using its original configuration and routes. |
 | `POST /v1/runs/{id}/cancel` | Cancel queued or unfinished work. Running work first settles outstanding calls. |
 | `POST /v1/runs/{id}/ruling` | Resolve an open human adjudication docket at a captured journal head. Supply an `Idempotency-Key`. |
@@ -31,6 +32,12 @@ Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a
 On orderly shutdown the service settles active calls and pauses unfinished runs. After an unexpected exit it reconstructs job status from the journal. Review any paused job and resume it explicitly. Calls with unknown usage consume their reservation. A retried role must fit the remaining budget. Restart with the same route configuration to finish existing jobs.
 
 Set `spec.adjudication.humanReview` to `counterexample` or `nonapproval` to require a ruling for those outcomes. The status and exported journal report the docket ID and proposed decision. The ruling request contains `head`, `docket`, `operator`, `ruling`, and `rationale`. Rulings can uphold the proposed verdict, mark it inconclusive, or dismiss a model counterexample when an independent check supports the claim and the original reviewers met quorum. A directly checked contradiction still blocks approval. The service token authorizes the ruling. The operator field records the identity declared by that authorized client. To rule on an offline run, use `org rule --ledger runs.sqlite --run run-id --input ruling.json`.
+
+## Operator guidance
+
+Pause an active run and wait for the paused journal to settle. Read `head` and `futurePhases` from the run status. Send `head`, a `phase` from that list, `operator`, and up to 1,024 characters of `guidance` to the steering endpoint. Reuse the original request and `Idempotency-Key` after a transport failure. The response includes `steeringHead`, the digest of the recorded guidance. Resume the run when ready. For a paused CLI run, use `org steer --ledger runs.sqlite --run run-id --input guidance.json`, then resume it with its original configuration.
+
+The kernel binds one guidance entry to each future phase slot and the charter's phase settings and participating role definitions. That phase's participants receive the same guidance text in their structured input. A reorganization or fork that changes the binding causes the runtime to skip the entry. The head-pinned journal and Observatory preserve the original guidance and operator label. The original objective, evidence requirements, and quorum still govern the decision.
 
 ## Counterfactual runs
 

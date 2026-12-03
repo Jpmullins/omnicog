@@ -17,6 +17,7 @@ import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { compileReorganization, reorganizationRegistrySchema } from './org-reorganization.js'
 import { runOrganization } from './org-runner.js'
+import { steerOrganization, steeringInputSchema } from './org-steering.js'
 
 const configurationSchema = z.strictObject({
   spec: orgSpecSchema,
@@ -139,6 +140,9 @@ export async function startOrganizationControl(options: {
     const snapshot = ledger.load(job.id)
     return { id: job.id, status: job.status, pendingAction: job.intent ?? undefined, error: job.last_error ?? undefined,
       head: snapshot?.head.hash, decision: snapshot?.state.decision, docket: snapshot?.state.docket, spent: snapshot?.state.spent,
+      phase: snapshot?.state.spec.phases[snapshot.state.phase].id,
+      futurePhases: job.status === 'paused' && snapshot ? snapshot.state.spec.phases.flatMap((phase, index) =>
+        index > snapshot.state.phase && !snapshot.state.steering?.some(entry => entry.phaseIndex === index) ? [phase.id] : []) : undefined,
       ...(snapshot?.state.reorganization && { specHash: snapshot.state.specHash, reorganizations: snapshot.state.reorganizationHistory }) }
   }
 
@@ -321,6 +325,20 @@ export async function startOrganizationControl(options: {
       throw new RequestError(409, error instanceof Error ? error.message : 'The ruling could not be recorded.')
     }
     response.json(publicState(find(run.id)))
+  })
+
+  app.post('/v1/runs/:id/steer', (request, response) => {
+    const run = find(identifier.parse(request.params.id))
+    const input = steeringInputSchema.parse(request.body)
+    const key = identifier.parse(request.get('Idempotency-Key'))
+    if ((run.status !== 'paused' && run.status !== 'complete') || run.intent) throw new RequestError(409, 'Pause the run before steering.')
+    let head: string
+    try {
+      head = steerOrganization(ledger, run.id, input, key).record.hash
+    } catch (error) {
+      throw new RequestError(409, error instanceof Error ? error.message : 'The guidance could not be recorded.')
+    }
+    response.json({ ...publicState(run), steeringHead: head })
   })
 
   app.post('/v1/runs/:id/:action', (request, response) => {
