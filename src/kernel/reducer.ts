@@ -244,7 +244,12 @@ function finalizeRun(
   priorAuditEvents: OrgEvent[] = [],
 ): ReduceOrgResult {
   const families = [...new Set(state.internalClaims.map(c => c.modelFamily))]
-  const totalExpected = state.spec.phases.reduce((sum, p) => sum + p.participants.length, 0)
+  const skippedPhaseIds = new Set(
+    state.reorganizationHistory.filter(r => r.action === 'skipped').map(r => r.targetPhaseId),
+  )
+  const totalExpected = state.spec.phases
+    .filter(p => !skippedPhaseIds.has(p.id))
+    .reduce((sum, p) => sum + p.participants.length, 0)
   const failedList = Object.values(state.phaseFailedRoles).flat()
   const completedCount = Object.values(state.phaseCompletedRoles).reduce((sum, list) => sum + list.length, 0)
 
@@ -391,13 +396,17 @@ function proceedAfterBarrier(
   let disclosed = state.disclosedByPhase[key]
   let nextState = state
   if (!disclosed) {
+    const revealMask = phase.visibility === 'checked_evidence_packets' || phase.visibility === 'evidence_receipts_only'
+      ? phase.visibility
+      : 'anonymized_peer_claims'
     disclosed = projectDisclosedViews({
       claims: phaseClaims,
-      mask: 'anonymized_peer_claims',
+      mask: revealMask,
       requestingAgentId: '__barrier__',
       seedKey: state.runId + '|' + phase.id + '|' + state.round,
       maxPremiseChars: phase.maxPremiseChars,
       roster: state.spec.roles,
+      receipts: state.evidenceReceipts,
     })
     nextState = {
       ...state,
@@ -486,7 +495,6 @@ function proceedAfterBarrier(
 
   // Bounded phase-boundary charter reorganization (head-pinned & auditable)
   const reorg = evaluatePhaseReorganization(nextState, phase, phaseClaims, at)
-  const skippedIds = new Set(reorg.skipPhaseIds)
   if (reorg.event) {
     auditEvents.push(reorg.event)
     nextState = {
@@ -504,6 +512,10 @@ function proceedAfterBarrier(
       ],
     }
   }
+  const skippedIds = new Set<string>([
+    ...reorg.skipPhaseIds,
+    ...nextState.reorganizationHistory.filter(r => r.action === 'skipped').map(r => r.targetPhaseId),
+  ])
 
   // Advance to next non-skipped phase OR finalize run
   let nextIndex = nextState.currentPhaseIndex + 1
@@ -929,7 +941,14 @@ export function reduceOrg(
       }
       if (nextState.certificate) {
         const { signature: _old, ...rest } = nextState.certificate
-        const updatedBody = { ...rest, shadowComparison: reconciled }
+        const keyMeta = resolveEd25519PrivateKey(signingSecret)
+        const updatedBody = {
+          ...rest,
+          shadowComparison: reconciled,
+          signingKeyId: keyMeta.keyId,
+          signatureAlgorithm: 'ed25519' as const,
+          issuerPublicKeyPem: keyMeta.publicKeyPem,
+        }
         const reSigned: OrganizationCertificate = {
           ...updatedBody,
           signature: signCertificatePayload(updatedBody, signingSecret),
@@ -955,29 +974,8 @@ export function reduceOrg(
     }
 
     case 'reorganization_applied': {
-      const alreadyRecorded = baseState.reorganizationHistory.some(
-        r => r.at === event.at && r.triggerPhaseId === event.triggerPhaseId && r.targetPhaseId === event.targetPhaseId,
-      )
-      return {
-        state: alreadyRecorded
-          ? baseState
-          : {
-              ...baseState,
-              reorganizationHistory: [
-                ...baseState.reorganizationHistory,
-                {
-                  at: event.at,
-                  rule: event.rule,
-                  triggerPhaseId: event.triggerPhaseId,
-                  targetPhaseId: event.targetPhaseId,
-                  action: event.action,
-                  reason: event.reason,
-                },
-              ],
-            },
-        commands: [],
-        auditEvents: [],
-      }
+      // Derived audit event (like phase_started / barrier_revealed); re-derived deterministically during replay.
+      return { state: baseState, commands: [], auditEvents: [] }
     }
 
     case 'run_canceled': {

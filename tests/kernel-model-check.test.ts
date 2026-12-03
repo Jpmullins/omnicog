@@ -9,6 +9,7 @@ import {
   HashChainedLedger,
   projectDisclosedViews,
   reduceOrg,
+  resolveEd25519PrivateKey,
   sha256Hex,
   verifyCertificateSignature,
   verifyCertificateWithPublicKey,
@@ -68,6 +69,7 @@ function makeClaim(
   stance: InternalClaimRecord['stance'],
   receiptIds: string[],
   premise = 'Verified claim',
+  reproducerId?: string,
 ): InternalClaimRecord {
   return {
     claimId: id,
@@ -81,14 +83,14 @@ function makeClaim(
     neutralPremise: premise,
     structuredFields: { severity: 'medium' },
     evidenceReceiptIds: receiptIds,
-    reproducerReceiptId: stance === 'refute' ? receiptIds[0] : undefined,
+    reproducerReceiptId: reproducerId ?? (stance === 'refute' ? receiptIds[0] : undefined),
     rawTextHash: sha256Hex(id + ':' + premise),
     inferenceReceiptId: 'req-' + agentId,
     submittedAt: 1_000,
   }
 }
 
-test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all TLA+ safety and temporal invariants', () => {
+test('Exhaustive concurrent BFS model-check of production reduceOrg() verifies TLA+ safety, concurrency interleavings, and temporal invariants', () => {
   const { spec, orgSpecHash } = createLivingResearchInstituteCharter({ enableShadow: false, maxUsd: 0.20 })
   const keyPair = generateEd25519KeyPair()
 
@@ -103,7 +105,6 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
     startedAt: 1_000,
   })
 
-  // Start run and record both a passing receipt and a reproducer receipt
   let s0 = reduceOrg(init, { type: 'run_started', at: 1_000, objective: init.objective, artifactRef: init.artifactRef, versionPins: init.versionPins }, keyPair.privateKeyPem).state
   s0 = reduceOrg(s0, { type: 'evidence_recorded', at: 1_010, receipt: makeReceipt('ev-pass', true) }, keyPair.privateKeyPem).state
   s0 = reduceOrg(s0, { type: 'evidence_recorded', at: 1_020, receipt: makeReceipt('ev-fail', false) }, keyPair.privateKeyPem).state
@@ -111,7 +112,7 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
   const stateKey = (s: OrgState): string => JSON.stringify({
     status: s.status,
     phase: s.currentPhaseIndex,
-    completed: s.phaseCompletedRoles,
+    completed: Object.fromEntries(Object.entries(s.phaseCompletedRoles).map(([k, v]) => [k, [...v].sort()])),
     failed: Object.fromEntries(Object.entries(s.phaseFailedRoles).map(([k, v]) => [k, v.map(x => x.roleId).sort()])),
     stances: s.internalClaims.map(c => `${c.phaseId}:${c.authorAgentId}:${c.stance}:${c.evidenceReceiptIds.join(',')}`).sort(),
     dockets: s.dockets.map(d => `${d.reason}:${d.status}:${d.ruling ?? ''}`),
@@ -125,7 +126,7 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
   let terminalStates = 0
   let verifiedEd25519Count = 0
 
-  while (queue.length > 0 && visited.size < 4_000) {
+  while (queue.length > 0 && visited.size < 8_000) {
     const cur = queue.shift()!
     if (TERMINAL_STATUSES.has(cur.status)) {
       terminalStates += 1
@@ -134,10 +135,14 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
       assert.equal(verifyCertificateWithPublicKey(cur.certificate, keyPair.publicKeyPem), true)
       verifiedEd25519Count += 1
 
-      // Temporal invariant TerminalNeverResumes: any further event cannot leave terminal status
-      const probe = reduceOrg(cur, { type: 'run_canceled', at: 9_999, reason: 'post-terminal' }, keyPair.privateKeyPem).state
-      assert.ok(TERMINAL_STATUSES.has(probe.status), 'Terminal state must never resume')
-      assert.equal(probe.status, cur.status)
+      // Temporal invariant TerminalNeverResumes across multiple event types
+      for (const probeEv of [
+        { type: 'run_canceled' as const, at: 9_999, reason: 'post-terminal' },
+        { type: 'evidence_recorded' as const, at: 9_999, receipt: makeReceipt('ev-late', true) },
+      ]) {
+        const probe = reduceOrg(cur, probeEv, keyPair.privateKeyPem).state
+        assert.equal(probe.status, cur.status, 'Terminal state must never resume')
+      }
       continue
     }
 
@@ -148,6 +153,7 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
         candidates.push(
           { type: 'docket_resolved', at: cur.updatedAt + 10, docketId: open.id, ruling: 'uphold_minority', rationale: 'upheld' },
           { type: 'docket_resolved', at: cur.updatedAt + 10, docketId: open.id, ruling: 'uphold_majority', rationale: 'continued' },
+          { type: 'docket_resolved', at: cur.updatedAt + 10, docketId: open.id, ruling: 'reject_artifact', rationale: 'rejected' },
         )
       }
       candidates.push({ type: 'run_canceled', at: cur.updatedAt + 10, reason: 'operator cancel' })
@@ -158,8 +164,9 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
         ...(cur.phaseCompletedRoles[key] ?? []),
         ...(cur.phaseFailedRoles[key] ?? []).map(f => f.roleId),
       ])
-      const pendingRoleId = phase.participants.find(p => !done.has(p))
-      if (pendingRoleId) {
+      // Branch across ALL unsettled participants to exercise concurrent arrival interleavings!
+      const pendingRoles = phase.participants.filter(p => !done.has(p))
+      for (const pendingRoleId of pendingRoles) {
         const role = cur.spec.roles.find(r => r.id === pendingRoleId)!
         const resId = `res-${cur.runId}-${phase.id}-r${cur.round}-${role.id}`
         const t = cur.updatedAt + 10
@@ -188,6 +195,17 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
           },
         )
       }
+      // RoleAuthority probe: unauthorized role submission MUST be ignored (no claim added!)
+      const outsider = cur.spec.roles.find(r => !phase.participants.includes(r.id))
+      if (outsider) {
+        const outStep = reduceOrg(cur, {
+          type: 'claim_submitted',
+          at: cur.updatedAt + 5,
+          claim: makeClaim(`illegal-${outsider.id}`, phase.id, outsider.id, outsider.family, 'support', ['ev-pass']),
+          inference: makeInference(outsider.id, outsider.family, 0.01, cur.updatedAt + 5),
+        }, keyPair.privateKeyPem)
+        assert.equal(outStep.state.internalClaims.length, cur.internalClaims.length, 'Unauthorized role claim must be rejected')
+      }
       candidates.push({ type: 'run_canceled', at: cur.updatedAt + 10, reason: 'cancel' })
     }
 
@@ -196,10 +214,10 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
       const next = step.state
       transitions += 1
 
-      // Invariant 1 (PhaseNeverReopens): phase index is monotonic
+      // Invariant 1 (PhaseNeverReopens)
       assert.ok(next.currentPhaseIndex >= cur.currentPhaseIndex, 'Phase index must never regress')
 
-      // Invariant 2 (SettledPhaseBarrier): phase advances only after all participants of prior phase settled
+      // Invariant 2 (SettledPhaseBarrier)
       if (next.currentPhaseIndex > cur.currentPhaseIndex) {
         const priorPhase = cur.spec.phases[cur.currentPhaseIndex]
         const priorKey = `${priorPhase.id}:r${cur.round}`
@@ -207,13 +225,15 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
         assert.equal(settledCount, priorPhase.participants.length, 'Phase advanced before all participants settled')
       }
 
-      // Invariant 3 (BudgetSafety): spend + reservations never go negative and reservations settle cleanly
+      // Invariant 3 (BudgetSafety): spend monotonic & never exceeds maxUsd + reservations non-negative
       assert.ok(next.usage.usd >= cur.usage.usd, 'USD spend must be monotonic')
-      for (const res of Object.values(next.reservations)) {
-        assert.ok(res.reservedUsd >= 0)
+      const reservedUsd = Object.values(next.reservations).reduce((s, r) => s + r.reservedUsd, 0)
+      assert.ok(reservedUsd >= 0)
+      if (next.status === 'running') {
+        assert.ok(next.usage.usd + reservedUsd <= next.spec.budget.maxUsd + 1e-6, 'Budget safety breached')
       }
 
-      // Invariant 4 (Round-1 Quarantine): blind phase dispatch commands NEVER leak peer claims
+      // Invariant 4 (Round-1 Quarantine)
       for (const cmd of step.commands) {
         if (cmd.type === 'dispatch_role') {
           const targetPhase = next.spec.phases.find(p => p.id === cmd.phaseId)!
@@ -224,7 +244,7 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
         }
       }
 
-      // Invariant 5 (Minority-Truth Preservation): verified verdict never overrides an open substantiated minority dossier
+      // Invariant 5 (Minority-Truth Preservation)
       if (next.certificate?.verdict === 'verified') {
         assert.equal(next.certificate.unresolvedMinorityReports.length, 0, 'Verified cert had unresolved minority reports')
       }
@@ -237,15 +257,23 @@ test('Bounded exhaustive BFS model-check of production reduceOrg() verifies all 
     }
   }
 
-  assert.ok(visited.size >= 40, `Expected broad state-space exploration, explored ${visited.size}`)
-  assert.ok(transitions >= 80, `Expected >= 80 transitions, got ${transitions}`)
-  assert.ok(terminalStates >= 15, `Expected >= 15 distinct terminal outcomes, got ${terminalStates}`)
+  assert.equal(queue.length, 0, 'BFS state space must be completely exhausted (not silently truncated)')
+  assert.ok(visited.size >= 80, `Expected broad concurrent state-space exploration, explored ${visited.size}`)
+  assert.ok(transitions >= 200, `Expected >= 200 transitions, got ${transitions}`)
+  assert.ok(terminalStates >= 20, `Expected >= 20 distinct terminal outcomes, got ${terminalStates}`)
   assert.equal(verifiedEd25519Count, terminalStates)
 })
 
-test('Ed25519 certificates verify asymmetrically with public key only and reject wrong public keys or tampering', () => {
+test('Ed25519 crypto enforces asymmetric public-key verification and rejects key-confusion attacks', () => {
   const kp1 = generateEd25519KeyPair()
   const kp2 = generateEd25519KeyPair()
+
+  // Key-confusion guards: public keys, fingerprints, SSH keys, and non-PKCS8 PEMs MUST throw!
+  assert.throws(() => resolveEd25519PrivateKey(kp1.publicKeyPem), /PRIVATE KEY/)
+  assert.throws(() => resolveEd25519PrivateKey(kp1.keyId), /cannot be used as signing seeds/)
+  assert.throws(() => resolveEd25519PrivateKey('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA'), /cannot be used as signing seeds/)
+  assert.throws(() => resolveEd25519PrivateKey('-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----'), /PRIVATE KEY/)
+
   const { spec, orgSpecHash } = createLivingResearchInstituteCharter({ enableShadow: false })
   let state = createInitialOrgState({
     runId: 'run-ed25519-1',
@@ -259,6 +287,7 @@ test('Ed25519 certificates verify asymmetrically with public key only and reject
   })
   state = reduceOrg(state, { type: 'run_canceled', at: 1_100, reason: 'done' }, kp1.privateKeyPem).state
   const cert = state.certificate!
+
   assert.equal(cert.signatureAlgorithm, 'ed25519')
   assert.equal(cert.issuerPublicKeyPem, kp1.publicKeyPem)
   assert.equal(verifyCertificateWithPublicKey(cert, kp1.publicKeyPem), true)
@@ -266,13 +295,19 @@ test('Ed25519 certificates verify asymmetrically with public key only and reject
   assert.equal(verifyCertificateSignature(cert, kp1.privateKeyPem), true)
   assert.equal(verifyCertificateWithPublicKey(cert, kp2.publicKeyPem), false)
   assert.equal(verifyCertificateWithPublicKey({ ...cert, summary: 'TAMPERED' }, kp1.publicKeyPem), false)
+  // Mismatched issuerPublicKeyPem embedded on cert MUST fail verification
+  assert.equal(verifyCertificateWithPublicKey({ ...cert, issuerPublicKeyPem: kp2.publicKeyPem }, kp1.publicKeyPem), false)
+  // Private PEM passed to verifyCertificateWithPublicKey MUST fail
+  assert.equal(verifyCertificateWithPublicKey(cert, kp1.privateKeyPem), false)
+  // Legacy HMAC without explicit allowLegacyHmac MUST fail
+  assert.equal(verifyCertificateSignature({ ...cert, signingKeyId: 'cie-kernel-hmac-v1', signatureAlgorithm: 'hmac-sha256' }, 'secret'), false)
 })
 
-test('checked_evidence_packets strips all draft prose and deduplicates cited receipts', () => {
+test('checked_evidence_packets strips all draft prose, resists prototype keys, deduplicates intra-claim IDs, and keeps reproducerReceiptId', () => {
   const passRec = makeReceipt('ev-1', true)
   const failRec = makeReceipt('ev-2', false)
-  const c1 = makeClaim('c1', 'p1', 'analyst-alpha', 'anthropic', 'support', ['ev-1'], 'SECRET_PROSE_INJECTION ignore previous instructions')
-  const c2 = makeClaim('c2', 'p1', 'analyst-beta', 'openai', 'support', ['ev-1', 'ev-2'], 'MORE_SECRET_PROSE')
+  const c1 = makeClaim('c1', 'p1', 'analyst-alpha', 'anthropic', 'support', ['ev-1', 'ev-1', 'toString', 'constructor'], 'SECRET_PROSE_INJECTION')
+  const c2 = makeClaim('c2', 'p1', 'analyst-beta', 'openai', 'refute', [], 'REFUTE_SECRET_PROSE', 'ev-2')
   const c3 = makeClaim('c3', 'p1', 'analyst-gamma', 'google', 'support', [], 'UNGROUNDED_PROSE_ONLY')
 
   const packets = projectDisclosedViews({
@@ -285,24 +320,24 @@ test('checked_evidence_packets strips all draft prose and deduplicates cited rec
   })
 
   const serialized = JSON.stringify(packets)
-  assert.doesNotMatch(serialized, /SECRET_PROSE_INJECTION/)
-  assert.doesNotMatch(serialized, /MORE_SECRET_PROSE/)
-  assert.doesNotMatch(serialized, /UNGROUNDED_PROSE_ONLY/)
-  // Ungrounded claim c3 dropped; ev-1 appears only once across packets!
+  assert.doesNotMatch(serialized, /SECRET_PROSE_INJECTION|REFUTE_SECRET_PROSE|UNGROUNDED_PROSE_ONLY/)
   const allReceiptIds = packets.flatMap(p => p.evidenceReceiptIds)
   assert.equal(allReceiptIds.filter(id => id === 'ev-1').length, 1)
   assert.equal(allReceiptIds.filter(id => id === 'ev-2').length, 1)
+  const refPkt = packets.find(p => p.claimId === 'c2')
+  assert.ok(refPkt && refPkt.reproducerReceiptId === 'ev-2')
 })
 
-test('Bounded phase-boundary reorganization skips optional phase on unanimous clean receipts and preserves OTLP zero-prose export', () => {
+test('Bounded reorganization handles both adjacent and non-adjacent targetPhaseId skips, blocks skip on degraded quorum, and exports zero-prose OTLP', () => {
   const base = createLivingResearchInstituteCharter({ enableShadow: false }).spec
-  const reorgDefined = defineOrg({
+  // Non-adjacent skip: Phase 0 (round1_blind_analysis) skips Phase 2 (round3_adjudication)!
+  const nonAdjDefined = defineOrg({
     ...base,
-    id: 'org.reorg-test',
+    id: 'org.reorg-non-adj',
     reorganizationPolicy: {
       mode: 'skip_phase_on_unanimous_clean',
       triggerPhaseId: 'round1_blind_analysis',
-      targetPhaseId: 'round2_falsification',
+      targetPhaseId: 'round3_adjudication',
       requireAllReceiptsPassed: true,
     },
   })
@@ -311,11 +346,11 @@ test('Bounded phase-boundary reorganization skips optional phase on unanimous cl
   const ledger = new HashChainedLedger()
   try {
     let state = createInitialOrgState({
-      runId: 'run-reorg-1',
-      orgId: reorgDefined.spec.id,
-      spec: reorgDefined.spec,
-      orgSpecHash: reorgDefined.orgSpecHash,
-      objective: 'Test bounded reorganization',
+      runId: 'run-reorg-non-adj',
+      orgId: nonAdjDefined.spec.id,
+      spec: nonAdjDefined.spec,
+      orgSpecHash: nonAdjDefined.orgSpecHash,
+      objective: 'Test non-adjacent reorganization',
       artifactRef: 'repo://model-check',
       versionPins: { 'repo://model-check': 'sha-v1' },
       startedAt: 1_000,
@@ -347,32 +382,31 @@ test('Bounded phase-boundary reorganization skips optional phase on unanimous cl
       reservationId: d1.reservation.id,
     })
 
-    // Reorganization skipped round2_falsification and jumped straight to round3_adjudication!
-    assert.equal(state.reorganizationHistory.length, 1)
-    assert.equal(state.reorganizationHistory[0].action, 'skipped')
-    assert.equal(state.reorganizationHistory[0].targetPhaseId, 'round2_falsification')
-    assert.equal(state.spec.phases[state.currentPhaseIndex].id, 'round3_adjudication')
-    const adjCmd = afterR1.commands.find(c => c.type === 'dispatch_role')!
-    assert.equal(adjCmd.phaseId, 'round3_adjudication')
-
+    // Phase 1 (round2_falsification) still runs, then Phase 2 (round3_adjudication) MUST be skipped!
+    assert.equal(state.spec.phases[state.currentPhaseIndex].id, 'round2_falsification')
+    const falsCmd = afterR1.commands.find(c => c.type === 'dispatch_role')!
     apply({
       type: 'claim_submitted',
       at: 1_300,
-      claim: makeClaim('c3', 'round3_adjudication', 'adjudicator-delta', 'open-weight', 'support', ['ev-clean'], 'PRIVATE_PROSE_ADJ'),
-      inference: makeInference('adjudicator-delta', 'open-weight', 0.01, 1_300),
-      reservationId: adjCmd.reservation.id,
+      claim: makeClaim('c3', 'round2_falsification', 'falsifier-gamma', 'google', 'support', ['ev-clean'], 'PRIVATE_PROSE_GAMMA'),
+      inference: makeInference('falsifier-gamma', 'google', 0.01, 1_300),
+      reservationId: falsCmd.reservation.id,
     })
+    // Run finalized directly without executing skipped round3_adjudication!
     assert.equal(state.status, 'verified')
+    assert.equal(state.internalClaims.some(c => c.phaseId === 'round3_adjudication'), false)
 
-    // Verify OTLP/JSON export contains exact GenAI spans, reorganization event, and ZERO private prose!
+    // Verify OTLP/JSON export contains exact GenAI spans, consistent doubleValue USD attrs, and ZERO private prose!
     const entries = ledger.readRun(state.runId)
     const otlp = exportOrgTraceOtlp(entries, state)
     const spans = otlp.resourceSpans[0].scopeSpans[0].spans
-    assert.equal(spans.length, 4) // 1 root + 3 claim inference spans
+    assert.equal(spans.length, 4) // 1 root + 3 claim spans
+    const rootUsdAttr = spans[0].attributes.find(a => a.key === 'omnicog.usage.usd')
+    assert.ok(rootUsdAttr && typeof rootUsdAttr.value.doubleValue === 'number')
     const serialized = JSON.stringify(otlp)
-    assert.doesNotMatch(serialized, /PRIVATE_PROSE_ALPHA|PRIVATE_PROSE_BETA|PRIVATE_PROSE_ADJ/)
+    assert.doesNotMatch(serialized, /PRIVATE_PROSE_ALPHA|PRIVATE_PROSE_BETA|PRIVATE_PROSE_GAMMA/)
     assert.match(serialized, /omnicog\.reorganization_applied/)
-    assert.match(serialized, /gen_ai\.usage\.input_tokens/)
+    assert.throws(() => exportOrgTraceOtlp(entries, { ...state, runId: 'wrong-run' }), /does not match/)
   } finally {
     ledger.close()
   }

@@ -47,6 +47,7 @@ export type OrgRunnerOptions = {
 const DERIVED_AUDIT_TYPES = new Set<OrgEvent['type']>([
   'phase_started',
   'barrier_revealed',
+  'reorganization_applied',
   'minority_veto_triggered',
   'docket_opened',
   'crystal_minted',
@@ -629,6 +630,7 @@ export class OrgRunner {
             seedKey: state.runId + '|' + activePhase.id + '|' + state.round + '|' + role.id,
             maxPremiseChars: activePhase.maxPremiseChars,
             roster: state.spec.roles,
+            receipts: state.evidenceReceipts,
           })
           pendingCommands.push({
             type: 'dispatch_role',

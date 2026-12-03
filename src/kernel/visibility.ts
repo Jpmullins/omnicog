@@ -83,9 +83,18 @@ export function projectDisclosedViews(params: {
     const shuffled = deterministicShuffle(claims, seedKey)
     const packets: DisclosedPeerView[] = []
     for (const claim of shuffled) {
-      const validIds = claim.evidenceReceiptIds.filter(id => id in receiptMap && !seenReceiptIds.has(id))
+      const candidateIds = [
+        ...(claim.reproducerReceiptId ? [claim.reproducerReceiptId] : []),
+        ...claim.evidenceReceiptIds,
+      ]
+      const validIds: string[] = []
+      for (const id of candidateIds) {
+        if (Object.hasOwn(receiptMap, id) && !seenReceiptIds.has(id)) {
+          seenReceiptIds.add(id)
+          validIds.push(id)
+        }
+      }
       if (validIds.length === 0) continue
-      for (const id of validIds) seenReceiptIds.add(id)
       const firstReceipt = receiptMap[validIds[0]]
       const packetLines = validIds.map(id => {
         const r = receiptMap[id]

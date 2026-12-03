@@ -268,6 +268,25 @@ export function eventsToObservation(
         })
         break
 
+      case 'reorganization_applied': {
+        if (ev.action === 'skipped') {
+          const targetPhase = spec.phases.find(p => p.id === ev.targetPhaseId)
+          for (const participantId of targetPhase?.participants ?? []) {
+            pushState(entry.at, participantId, 'retired')
+          }
+        }
+        messages.push({
+          id: 'ev-' + entry.seq,
+          at: entry.at,
+          from: 'institution-kernel',
+          author: 'Coordination Kernel',
+          channel: 'institution',
+          to: 'all',
+          text: `[Reorganization ${ev.action.toUpperCase()}] ${ev.targetPhaseId} (${ev.rule}): ${ev.reason}`,
+        })
+        break
+      }
+
       case 'certificate_issued':
         pushState(entry.at, 'institution-kernel', ev.certificate.verdict === 'verified' ? 'complete' : 'blocked')
         deliverable = {

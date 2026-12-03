@@ -41,15 +41,19 @@ export type OtlpTraceExport = {
   ]
 }
 
-function toAttrs(values: Record<string, string | number | boolean | undefined>): OtlpAttribute[] {
+function toAttrs(
+  values: Record<string, string | number | boolean | undefined>,
+  doubleKeys: ReadonlySet<string> = new Set(),
+): OtlpAttribute[] {
   const out: OtlpAttribute[] = []
   for (const [key, value] of Object.entries(values)) {
     if (value === undefined) continue
     if (typeof value === 'boolean') {
       out.push({ key, value: { boolValue: value } })
     } else if (typeof value === 'number') {
-      if (Number.isInteger(value)) out.push({ key, value: { intValue: String(value) } })
-      else out.push({ key, value: { doubleValue: value } })
+      if (!Number.isFinite(value)) continue
+      if (doubleKeys.has(key) || !Number.isInteger(value)) out.push({ key, value: { doubleValue: value } })
+      else out.push({ key, value: { intValue: String(value) } })
     } else {
       out.push({ key, value: { stringValue: value } })
     }
@@ -57,9 +61,11 @@ function toAttrs(values: Record<string, string | number | boolean | undefined>):
   return out
 }
 
+const DOUBLE_ATTR_KEYS = new Set(['omnicog.cost_usd', 'omnicog.shadow.cost_usd', 'omnicog.usage.usd'])
+
 function toUnixNano(ms: number): string {
-  const clamped = Math.max(0, Math.floor(ms))
-  return (BigInt(clamped) * 1_000_000n).toString()
+  const safeMs = Number.isFinite(ms) ? Math.max(0, Math.trunc(ms)) : 0
+  return (BigInt(safeMs) * 1_000_000n).toString()
 }
 
 /**
@@ -73,6 +79,9 @@ export function exportOrgTraceOtlp(
 ): OtlpTraceExport {
   if (entries.length === 0) {
     throw new Error('Cannot export OTLP trace for an empty ledger.')
+  }
+  if (entries[0].runId !== state.runId) {
+    throw new Error(`Ledger runId "${entries[0].runId}" does not match state runId "${state.runId}".`)
   }
   const chainCheck = verifyLedgerChain(entries)
   if (!chainCheck.valid) {
@@ -117,7 +126,7 @@ export function exportOrgTraceOtlp(
           'omnicog.receipt.output_hash': inf.outputHash,
           'omnicog.cost_usd': Number(inf.costUsd.toFixed(8)),
           'omnicog.evidence.count': ev.claim.evidenceReceiptIds.length,
-        }),
+        }, DOUBLE_ATTR_KEYS),
         status: { code: 1 },
       })
     } else if (ev.type === 'role_failed') {
@@ -133,7 +142,7 @@ export function exportOrgTraceOtlp(
           'omnicog.role': ev.roleId,
           'omnicog.phase': ev.phaseId,
           'omnicog.cost_usd': ev.costUsd !== undefined ? Number(ev.costUsd.toFixed(8)) : undefined,
-        }),
+        }, DOUBLE_ATTR_KEYS),
         status: { code: 2, message: 'role_failed' },
       })
     } else if (ev.type === 'shadow_completed') {
@@ -154,7 +163,7 @@ export function exportOrgTraceOtlp(
           'omnicog.shadow.verdict': sc.verdict,
           'omnicog.shadow.cost_usd': Number(sc.costUsd.toFixed(8)),
           'omnicog.shadow.delta_defects': sc.deltaDefects,
-        }),
+        }, DOUBLE_ATTR_KEYS),
         status: { code: sc.verdict === 'error' ? 2 : 1 },
       })
     } else {
@@ -170,7 +179,7 @@ export function exportOrgTraceOtlp(
           'omnicog.reorganization.target_phase': ev.type === 'reorganization_applied' ? ev.targetPhaseId : undefined,
           'omnicog.evidence.id': ev.type === 'evidence_recorded' ? ev.receipt.id : undefined,
           'omnicog.evidence.passed': ev.type === 'evidence_recorded' ? ev.receipt.passed : undefined,
-          'omnicog.evidence.oracle_flag': ev.type === 'evidence_recorded' ? ev.receipt.oracleIntegrityFlag : undefined,
+          'omnicog.evidence.oracle_tampered': ev.type === 'evidence_recorded' ? Boolean(ev.receipt.oracleIntegrityFlag) : undefined,
           'omnicog.docket.id': ev.type === 'docket_opened' ? ev.item.id : ev.type === 'docket_resolved' ? ev.docketId : undefined,
           'omnicog.docket.ruling': ev.type === 'docket_resolved' ? ev.ruling : undefined,
           'omnicog.certificate.verdict': ev.type === 'certificate_issued' ? ev.certificate.verdict : undefined,
@@ -207,7 +216,7 @@ export function exportOrgTraceOtlp(
       'omnicog.claims.count': state.internalClaims.length,
       'omnicog.receipts.count': Object.keys(state.evidenceReceipts).length,
       'omnicog.reorganizations.count': state.reorganizationHistory.length,
-    }),
+    }, DOUBLE_ATTR_KEYS),
     events: rootEvents,
     status: { code: rootStatusCode },
   }
