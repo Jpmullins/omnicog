@@ -86,13 +86,14 @@ test('Constrained metrology keeps choice meaning matched across probes and count
 test('Direct metrology retains both literal token scores and withholds statistics for missing alternatives', async t => {
   let omitOne = false
   let commonOffset = 0
+  let extreme = false
   t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
     const body = JSON.parse(String(request.body))
     assert.deepEqual(body.structured_outputs, { choice: ['True', 'False'] })
     assert.equal(body.logprobs, true)
     assert.equal(body.top_logprobs, 2)
     const { claim } = JSON.parse(body.messages[1].content)
-    const p = claim === 'one' ? 0.8 : 0.2
+    const p = extreme ? 1 - Number.EPSILON / 2 : claim === 'one' ? 0.8 : 0.2
     const trueScore = { token: 'True', logprob: Math.log(p) + commonOffset }
     const falseScore = { token: 'False', logprob: Math.log(1 - p) + commonOffset }
     const selected = p > 0.5 ? trueScore : falseScore
@@ -141,6 +142,11 @@ test('Direct metrology retains both literal token scores and withholds statistic
   omitOne = true
   commonOffset = -0.002
   assert.equal((await runProbeExperiment(conditionalPlan, {}, signal)).usable, 5)
+  omitOne = false
+  extreme = true
+  const extremeScores = await runProbeExperiment(conditionalPlan, {}, signal)
+  assert.equal(extremeScores.usable, 10)
+  assert.ok(extremeScores.trials.every(trial => trial.choiceLogprobs!.every(score => score <= 0)))
 })
 
 test('Seeded literal metrology repeats the same words and preserves independently metered draws', async t => {

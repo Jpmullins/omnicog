@@ -214,10 +214,12 @@ function readChoiceLogprobs(logprobs: unknown, text: string, choices: readonly s
   const scores = choices.map(token => alternatives.get(token))
   if (!scores.every(score => score !== undefined)) return undefined
   const mass = scores.reduce((sum, score) => sum + Math.exp(score), 0)
-  if (Math.abs(mass - 1) > (policy ? 0.01 : 0.001) || Math.max(...scores) - first.logprob > 0.001) return undefined
+  const highest = Math.max(...scores)
+  if (Math.abs(mass - 1) > (policy ? 0.01 : 0.001) || highest - first.logprob > 0.001) return undefined
   if (!policy) return { choiceLogprobs: scores }
-  const normalization = Math.log(mass)
-  return { choiceLogprobs: scores.map(score => score - normalization), rawChoiceLogprobs: scores }
+  const shifted = scores.map(score => score - highest)
+  const normalization = Math.log(shifted.reduce((sum, score) => sum + Math.exp(score), 0))
+  return { choiceLogprobs: shifted.map(score => score - normalization), rawChoiceLogprobs: scores }
 }
 const claudeMetered = z.object({
   id: meteredId.optional(),
