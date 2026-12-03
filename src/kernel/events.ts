@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary, usageKeys, usageSchema } from './spec.js'
+import { wptCount, wptSourceScope } from './wpt-scope.js'
 
 export const evidenceSchema = z.strictObject({
   id: identifier,
@@ -36,6 +37,7 @@ export const memoryFactSchema = z.discriminatedUnion('predicate', [
     counts: z.strictObject({ runs: z.number().int().min(1).max(1024), errors: sarifResultCount, warnings: sarifResultCount }), ...memoryReferences }),
   memoryFactBase.extend({ predicate: z.literal('npm-node-engine-range'), packageName: npmPackageName, packageVersion: npmPackageVersion,
     nodeRange: npmNodeRange, ...memoryReferences }),
+  memoryFactBase.extend({ predicate: z.literal('wpt-handoff-citation'), scope: wptSourceScope, nonpassing: wptCount, ...memoryReferences }),
 ])
 export type MemoryFact = z.infer<typeof memoryFactSchema>
 

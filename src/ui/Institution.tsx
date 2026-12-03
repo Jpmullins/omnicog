@@ -153,8 +153,12 @@ export function Institution({ history, displayed, position }: { history: Observa
           <summary><strong>{fact.predicate === 'csv-integer-total' ? `${fact.column} total = ${fact.value}`
             : fact.predicate === 'junit-tests' ? `JUnit · ${fact.counts.executed} executed, ${fact.counts.failed} failed`
             : fact.predicate === 'npm-node-engine-range' ? `${fact.packageName}@${fact.packageVersion} · Node.js ${fact.nodeRange}`
+            : fact.predicate === 'wpt-handoff-citation' ? `${fact.scope.browser} · ${fact.nonpassing} nonpassing`
             : `SARIF · ${fact.counts.errors} errors, ${fact.counts.warnings} warnings`}</strong><small>{fact.artifact.ref}</small></summary>
           <dl><dt>Source SHA-256</dt><dd><code>{fact.artifact.sha256}</code></dd>
+            {fact.predicate === 'wpt-handoff-citation' && <><dt>Browser test</dt><dd><code>{fact.scope.path}</code></dd>
+              <dt>Execution</dt><dd><code>{fact.scope.run}</code></dd>
+              <dt>Source revision</dt><dd><code>{fact.scope.revision}</code></dd></>}
             {fact.predicate === 'junit-tests' && <><dt>Approved test policy</dt>
               <dd>{fact.policy.minimumExecuted} minimum executed · {fact.policy.maximumFailed} maximum failed · {fact.counts.skipped} skipped</dd></>}
             {fact.predicate === 'sarif-findings' && <><dt>Approved findings policy</dt>

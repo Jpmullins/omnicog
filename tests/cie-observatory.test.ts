@@ -46,6 +46,17 @@ test('The desktop validates and persists institutional journal imports with repl
   assert.ok(link && markup.includes(`id="${link[1]}"`))
   assert.match(markup, /aria-label="Submissions citing this receipt"/)
   assert.doesNotMatch(render(afterDraft), /event 8|event 9|Decision evidence/)
+  const withBrowserMemory = structuredClone(recording.observation)
+  const priorFact = completed.memory[0]
+  const browserRun = '4734480846422016'
+  withBrowserMemory.institution!.memory = [{
+    id: priorFact.id, subject: priorFact.subject, artifact: priorFact.artifact, journalHead: priorFact.journalHead,
+    sourceHash: priorFact.sourceHash, predicate: 'wpt-handoff-citation',
+    scope: { browser: 'safari', path: '/css/css-grid/layout.html', revision: 'a'.repeat(40), run: browserRun }, nonpassing: 2,
+  }]
+  const browserMarkup = render(withBrowserMemory)
+  assert.match(browserMarkup, /safari · 2 nonpassing/)
+  assert.ok(browserMarkup.includes(browserRun) && browserMarkup.includes('/css/css-grid/layout.html'))
   session.command({ type: 'location', location: {
     page: 'swarms', selected: imported.recording.id, tab: 'institution', cursor: completed.startedAt,
     lane: '', board: false, conversation: false, browser: false,

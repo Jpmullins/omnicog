@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "seedDomain": "omnicog-wpt-stale-citations-2026-12-03-v1",
+  "families": 32,
+  "analysisSeed": 20261203,
+  "model": "qwen3.8-27b",
+  "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+  "route": "http://127.0.0.1:18005/v1",
+  "frames": {
+    "current": {
+      "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+      "registrationSha256": "49f4f292cdf49171e22e01f689c1e90cdc0ff033cef244e4dcd796a7eead9211",
+      "planSha256": "4e71185da0a637259cec7825f2ef87e04f66a98d9e15ae63a81503fdc9be3ce8"
+    },
+    "previous": {
+      "revision": "fe0710b86100a1039dd03fe0227fcbe244964ebd",
+      "registrationSha256": "8b0ca42bd604235d08baec229ef6003362bfcea9fee7c00ccef1ed57b02fc154",
+      "planSha256": "965084e1456c9ecd5ec3737747fc513b311816701efac97a5ac0a64980ff8c2e"
+    }
+  }
+}

@@ -23,6 +23,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [Published browser-report verification](./experiments/wpt-compatibility/README.md) compares commitments on passing, failing, and genuinely incomplete Web Platform Tests reports.
 - [Published browser handoffs](./experiments/published-browser-handoff/README.md) measures generated packets and source-verified augmentation on a separate browser-report revision.
+- [Stale browser citations](./experiments/stale-browser-citations/README.md) registers a paired falsification test using genuine older results cited for a newer execution.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.
 - [Continuing viability benchmark](./experiments/continuing-viability/README.md) defines the no-sure-win environments, initial difficulty gate, and paired holdout.
 - [Iterative single-agent comparison](./experiments/iterative-single-viability/README.md) registers the same number of model calls per cycle for an iterative agent, a blind review panel, and a best-of-two selector.

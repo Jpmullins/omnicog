@@ -1,5 +1,6 @@
 import semver from 'semver'
 import { z } from 'zod'
+import { evaluateWptHandoff, wptHandoffCheck } from '../bench/wpt-verification.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { npmNodeRange, npmPackageName, npmPackageVersion } from '../kernel/events.js'
 import type { EvidenceReceipt } from '../kernel/events.js'
@@ -23,7 +24,7 @@ const npmNodeEngineCheck = z.strictObject({
   expectedRange: npmNodeRange.refine(range => semver.validRange(range) !== null, 'Expected a valid Node.js version range.'),
 })
 const npmManifest = z.object({ name: npmPackageName, version: npmPackageVersion, engines: z.object({ node: z.unknown().optional() }).nullish() })
-export const organizationCheck = z.discriminatedUnion('kind', [csvTotalCheck, junitCheck, sarifCheck, npmNodeEngineCheck])
+export const organizationCheck = z.discriminatedUnion('kind', [csvTotalCheck, junitCheck, sarifCheck, npmNodeEngineCheck, wptHandoffCheck])
 export type OrganizationCheck = z.infer<typeof organizationCheck>
 
 export function evaluateInput(artifact: ArtifactPin, text: string, checks: readonly OrganizationCheck[]) {
@@ -34,6 +35,7 @@ export function evaluateInput(artifact: ArtifactPin, text: string, checks: reado
   let sarif: ReturnType<typeof readSarif> | undefined
   let manifest: z.infer<typeof npmManifest> | undefined
   return checks.map(check => {
+    if (check.kind === 'wpt-handoff-citation') return evaluateWptHandoff(artifact, text, check)
     if (check.kind === 'junit-tests') {
       const counts = junit ??= readJUnit(text)
       const receipt: EvidenceReceipt = { id: check.id, kind: 'test', artifactHash: artifact.sha256,

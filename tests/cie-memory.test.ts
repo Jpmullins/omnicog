@@ -153,6 +153,36 @@ test('Checked npm ranges remain release-specific and source revisions invalidate
   assert.throws(() => memory.remember(scope, previous, { now: 25 }), /Reconcile the source version/)
 })
 
+test('Browser handoff memory separates executions and requires an in-scope count to contest a fact', t => {
+  const memory = new EvidenceMemory(':memory:')
+  t.after(() => memory.close())
+  const source = { path: '/css/css-grid/layout.html', browser: 'chrome', run: '1000000001', revision: 'a'.repeat(40) } as const
+  const alternate = { ...source, run: '1000000002' }
+  const check = { ...source, id: 'citation', kind: 'wpt-handoff-citation' } as const
+  const result = (scope: typeof source | typeof alternate, passed: number, id = 'result') => ({ ...scope, id, result: { s: 'P', c: [passed, 3] } })
+  const packet = (records: unknown[], reference = 'result') => JSON.stringify({ claim: { reference, nonpassing: 0 }, records })
+  const current = checkedJournal('browser-current', 'current.json', packet([result(source, 3)]), check)
+  const accepted = memory.remember(scope, current, { now: 20 })
+  assert.ok(accepted.predicate === 'wpt-handoff-citation')
+  assert.deepEqual(accepted.scope, source)
+  assert.equal(accepted.nonpassing, 0)
+  const other = checkedJournal('browser-other', 'other.json', packet([result(alternate, 3)]), { ...check, ...alternate })
+  const separate = memory.remember(scope, other, { now: 21 })
+  const misplaced = checkedJournal('browser-misplaced', 'misplaced.json', packet([result(alternate, 3), result(source, 3, 'current')]), check)
+  assert.throws(() => memory.remember(scope, misplaced, { now: 22 }), /required verification receipt/)
+  assert.equal(memory.challenge(scope, misplaced, 22), 0)
+  assert.equal(memory.current(scope, 22).length, 2)
+  const corrected = checkedJournal('browser-corrected', 'corrected.json', packet([result(source, 2)]), check)
+  assert.equal(memory.challenge(scope, corrected, 23), 1)
+  assert.equal(canonicalJson(memory.current(scope, 23)), canonicalJson([separate]))
+
+  const absent = packet([result(source, 3)], 'missing')
+  assert.equal(checkInput({ ref: 'packet.json', sha256: contentHash(absent) }, absent, [check])[0].finding, 'inconclusive')
+  const duplicate = packet([result(source, 3), result(source, 2, 'conflict')])
+  assert.throws(() => checkInput({ ref: 'packet.json', sha256: contentHash(duplicate) }, duplicate, [check]), /distinct record IDs and source scopes/)
+  assert.throws(() => checkInput(current.artifact, absent, [check]), /pinned artifact digest/)
+})
+
 test('Signed decisions pin the trusted issuer, journal, artifact and validity window', () => {
   const archive = journal('approved', 'report-a', 42, 42)
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')

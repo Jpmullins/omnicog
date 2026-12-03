@@ -11,7 +11,7 @@ import { adjustPValues } from './panel-statistics.js'
 import { runShadowBaseline } from './shadow-baseline.js'
 import { compareVerification, verificationDataset, verificationTruth } from './verification.js'
 import { openVerificationCheckpoint, runVerificationCall, verificationJudgment } from './verification-call.js'
-import { checkWptCase, wptCheck, wptObjective } from './wpt-verification.js'
+import { checkWptCase, wptCheck, wptHandoffCheck, wptHandoffObjective, wptObjective } from './wpt-verification.js'
 
 const count = z.string().max(40).regex(/^-?(0|[1-9][0-9]*)$/)
 const truth = z.enum(['clean', 'flawed'])
@@ -19,7 +19,7 @@ const csvCase = z.strictObject({
   id: identifier, csv: z.string().min(1).max(8192), column: z.string().trim().min(1).max(120), claimedTotal: count, truth,
 })
 const reportCase = z.strictObject({
-  id: identifier, report: z.string().min(1).max(64 * 1024), check: z.discriminatedUnion('kind', [junitCheck, sarifCheck, wptCheck]), truth: verificationTruth,
+  id: identifier, report: z.string().min(1).max(64 * 1024), check: z.discriminatedUnion('kind', [junitCheck, sarifCheck, wptCheck, wptHandoffCheck]), truth: verificationTruth,
 })
 export const comparisonPlanSchema = z.strictObject({
   version: z.literal(1),
@@ -66,6 +66,12 @@ export function prepareComparisonCase(item: ComparisonPlan['cases'][number]) {
     const artifact = { ref: id + '.wpt.json', sha256: contentHash(report) }
     return { id, truth, artifactText: report, artifact, verification: checkWptCase(artifact, report, check),
       objective: wptObjective(check.path), profile: 'wpt-cross-browser/1' }
+  }
+  if (check.kind === 'wpt-handoff-citation') {
+    const artifact = { ref: id + '.handoff.json', sha256: contentHash(report) }
+    const [verification] = checkInput(artifact, report, [check])
+    return { id, truth, artifactText: report, artifact, verification,
+      objective: wptHandoffObjective(check), profile: 'wpt-handoff-citation/1' }
   }
   const artifact = { ref: id + (check.kind === 'junit-tests' ? '.xml' : '.sarif.json'), sha256: contentHash(report) }
   const [verification] = checkInput(artifact, report, [check])

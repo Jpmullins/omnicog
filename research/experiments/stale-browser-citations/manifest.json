@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "stale-browser-citations",
+      "kind": "compare",
+      "input": "plan.json",
+      "report": "run.json",
+      "checkpoint": "progress.sqlite"
+    }
+  ]
+}

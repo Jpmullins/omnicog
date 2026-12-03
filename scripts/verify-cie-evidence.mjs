@@ -41,6 +41,7 @@ import { createNpmMemoryEpisode, npmReleaseAction, prepareNpmHistory } from '../
 import { makePlan, selectSources } from '../research/experiments/npm-report-cohort/corpus.mjs'
 import { makePublishedHandoffPlan } from '../research/experiments/published-browser-handoff/corpus.mjs'
 import { makePublishedPlan } from '../research/experiments/wpt-compatibility/corpus.mjs'
+import { makeStaleCitationPlan } from '../research/experiments/stale-browser-citations/corpus.mjs'
 import { contentHash, hashJson } from '../build/src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../build/src/kernel/journal.js'
 import { peerView } from '../build/src/kernel/reducer.js'
@@ -1241,6 +1242,40 @@ for (const report of [wptRaw, wptChecked]) {
 }
 assert.deepEqual(wptRun.result.multiplicity.holm, [1, 1, 1, 1, 1, 1])
 
+const staleCitationPlan = await makeStaleCitationPlan()
+assert.deepEqual(staleCitationPlan, await json('stale-browser-citations/plan.json'))
+assert.deepEqual(staleCitationPlan.totalBudget, { inputTokens: 6291456, outputTokens: 196608, inferenceCalls: 768, toolCalls: 128, costMicros: 0 })
+const staleCitationRegistration = await json('stale-browser-citations/registration.json')
+assert.equal(staleCitationRegistration.modelRevision, windSentinelPlans.qwen.modelRevision)
+const staleCitationManifest = await json('stale-browser-citations/manifest.json')
+assert.deepEqual(staleCitationManifest.stages, [
+  { id: 'stale-browser-citations', kind: 'compare', input: 'plan.json', report: 'run.json', checkpoint: 'progress.sqlite' },
+])
+const citationFamilies = new Map()
+for (const item of staleCitationPlan.cases) {
+  const { claim, records } = JSON.parse(item.report)
+  const cited = records.find(row => row.id === claim.reference)
+  assert.equal(cited.path, item.check.path)
+  assert.equal(cited.browser, item.check.browser)
+  const older = item.truth === 'flawed'
+  const from = staleCitationRegistration.frames[older ? 'previous' : 'current']
+  assert.equal(cited.revision, from.revision)
+  assert.equal(cited.run === item.check.run, !older)
+  assert.equal(claim.nonpassing, ['O', 'P'].includes(cited.result.s) ? cited.result.c[1] - cited.result.c[0] : 1)
+  assert.equal(prepareComparisonCase(item).verification.finding, older ? 'contradicts' : 'supports')
+  const key = cited.path.split('/')[2].toLowerCase()
+  const rows = citationFamilies.get(key) ?? []
+  rows.push({ truth: item.truth, records, nonpassing: claim.nonpassing })
+  citationFamilies.set(key, rows)
+}
+assert.equal(citationFamilies.size, 32)
+for (const [first, second, ...rest] of citationFamilies.values()) {
+  assert.equal(rest.length, 0)
+  assert.notEqual(first.truth, second.truth)
+  assert.notEqual(first.nonpassing, second.nonpassing)
+  assert.deepEqual(first.records, second.records)
+}
+
 const reportComparisonPlan = comparisonPlanSchema.parse(await json('paired-verification/report-smoke-plan.json'))
 const reportSmoke = await verifyCheckedReportStudy('paired-verification/report-smoke-run.json.gz', reportComparisonPlan,
   await json('paired-verification/report-smoke-summary.json'))
@@ -2051,6 +2086,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   liveRecoveryCalls: replayedRecoveryCalls,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0), reportSmokeCalls: reportSmoke.measuredCalls,
   wptReportCases: wptPublishedPlan.cases.length, wptReportMeasuredCalls: wptRun.measuredCalls, wptReportUsableCalls: wptRun.usableCalls,
+  staleBrowserCitationCases: staleCitationPlan.cases.length,
   npmCohortCases: npmPlan.cases.length, npmCohortCalls: npmReportRun.measuredCalls, checkedNpmReleases, npmStaleOpportunities,
   npmMemoryCalls: npmMemoryReplay.inferenceCalls, npmMemoryMeasuredCalls: npmMemoryReplay.measuredCalls,
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,

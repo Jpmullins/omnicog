@@ -17,9 +17,10 @@ const claimMetadata = {
   recordedAt: timestamp,
   expiresAt: timestamp.optional(),
 }
-const [csvFact, junitFact, sarifFact, npmFact] = memoryFactSchema.options
+const [csvFact, junitFact, sarifFact, npmFact, wptFact] = memoryFactSchema.options
 const claimSchema = z.discriminatedUnion('predicate', [
   csvFact.extend(claimMetadata), junitFact.extend(claimMetadata), sarifFact.extend(claimMetadata), npmFact.extend(claimMetadata),
+  wptFact.extend(claimMetadata),
 ])
 export type RememberedFact = z.infer<typeof claimSchema>
 type Proof = {
@@ -67,6 +68,7 @@ function npmReleaseIndex({ packageName, packageVersion }: { packageName: string;
 function claimIndex(fact: RememberedFact) {
   if (fact.predicate === 'csv-integer-total') return { column: fact.column, value: fact.value }
   if (fact.predicate === 'npm-node-engine-range') return { column: npmReleaseIndex(fact), value: fact.nodeRange }
+  if (fact.predicate === 'wpt-handoff-citation') return { column: hashJson(fact.scope), value: String(fact.nonpassing) }
   return { column: hashJson(fact.policy), value: 'supports' }
 }
 
@@ -184,8 +186,11 @@ export class EvidenceMemory {
     if (recordedAt < verified.decisionAt || (options.expiresAt !== undefined && options.expiresAt <= recordedAt)) {
       throw new Error('The memory record must follow the decision and have a future expiration.')
     }
+    const observed = verified.observation
+    const factObservation = observed.predicate === 'wpt-handoff-citation'
+      ? { predicate: observed.predicate, scope: observed.scope, nonpassing: observed.nonpassing } : observed
     const body = {
-      organization, subject, ...verified.observation, artifact: verified.artifact, journalHead: proof.expectedHead,
+      organization, subject, ...factObservation, artifact: verified.artifact, journalHead: proof.expectedHead,
       evidenceId: verified.receipt.id, sourceHash: verified.receipt.sourceHash,
     }
     const fact = claimSchema.parse({ ...body, id: hashJson(body), recordedAt, expiresAt: options.expiresAt })
@@ -245,10 +250,13 @@ export class EvidenceMemory {
     if (verified.organization !== organization) throw new Error('The run belongs to a different organization.')
     if (now < verified.decisionAt) throw new Error('The challenge must follow the recorded decision.')
     const { observation, check } = verified
+    if (observation.predicate === 'wpt-handoff-citation' && observation.nonpassing === null) return 0
     const column = observation.predicate === 'csv-integer-total' ? observation.column
-      : observation.predicate === 'npm-node-engine-range' ? npmReleaseIndex(observation) : hashJson(observation.policy)
+      : observation.predicate === 'npm-node-engine-range' ? npmReleaseIndex(observation)
+        : observation.predicate === 'wpt-handoff-citation' ? hashJson(observation.scope) : hashJson(observation.policy)
     const value = check.kind === 'csv-integer-total' ? BigInt(check.expected).toString()
-      : check.kind === 'npm-node-engine-range' ? check.expectedRange : 'supports'
+      : check.kind === 'npm-node-engine-range' ? check.expectedRange
+        : observation.predicate === 'wpt-handoff-citation' ? String(observation.claimedNonpassing) : 'supports'
     return this.transaction(() => {
       const current = this.source(organization, verified.artifact.ref)
       if (current !== undefined && current !== verified.artifact.sha256) throw new Error('Reconcile the source version before importing this result.')

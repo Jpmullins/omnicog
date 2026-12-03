@@ -1,0 +1,876 @@
+{
+  "version": 1,
+  "model": "qwen3.8-27b",
+  "family": "qwen",
+  "route": {
+    "id": "local",
+    "kind": "compatible",
+    "endpoint": "http://127.0.0.1:18005/v1",
+    "inputMicrosPerMillion": 0,
+    "outputMicrosPerMillion": 0,
+    "maxInputTokens": 8192,
+    "maxOutputTokens": 256,
+    "timeoutMs": 120000,
+    "temperature": 0,
+    "thinking": "disabled",
+    "structuredReports": "json-schema"
+  },
+  "totalBudget": {
+    "inputTokens": 6291456,
+    "outputTokens": 196608,
+    "costMicros": 0,
+    "inferenceCalls": 768,
+    "toolCalls": 128
+  },
+  "resamples": 10000,
+  "seed": 20261203,
+  "caseConcurrency": 3,
+  "scenarios": [
+    {
+      "id": "raw",
+      "reviewers": 2,
+      "sharedVerification": false,
+      "bestOf": 2
+    },
+    {
+      "id": "checked",
+      "reviewers": 2,
+      "sharedVerification": true,
+      "bestOf": 2
+    }
+  ],
+  "cases": [
+    {
+      "id": "css-position-ab4c536e57ac",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-position/position-absolute-iframe-print-002.sub.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-relative-010.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-absolute-iframe-print-002.sub.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-relative-010.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-position/position-relative-010.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "cssom-view-17d9bab0f0ab",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/cssom-view/offsetTopLeft-inline.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/cssom-view/offsetTopLeft-inline.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/cssom-view/historical.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/cssom-view/historical.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,2]}}]}",
+      "check": {
+        "path": "/css/cssom-view/offsetTopLeft-inline.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-grid-5a76151b16f6",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-grid/subgrid/line-names-parent-auto-repeat-001.html\",\"browser\":\"firefox\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"5085481143107584\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/firefox-bug-1881495.html\",\"browser\":\"firefox\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"5077831739244544\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/firefox-bug-1881495.html\",\"browser\":\"firefox\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"5085481143107584\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/subgrid/line-names-parent-auto-repeat-001.html\",\"browser\":\"firefox\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"5077831739244544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-grid/firefox-bug-1881495.html",
+        "browser": "firefox",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "5077831739244544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-values-faa20df9a8bc",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-values/random-invalid.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[39,39]}},{\"path\":\"/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-values/random-invalid.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[39,39]}},{\"path\":\"/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-tables-c80ed1bda5f7",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-tables/table-intrinsic-size-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-tables/table-intrinsic-size-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-tables/caption-writing-mode-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/css-tables/caption-writing-mode-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,2]}}]}",
+      "check": {
+        "path": "/css/css-tables/table-intrinsic-size-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-pseudo-b373d528d81b",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-pseudo/marker-font-variant-numeric-default-ref.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/first-line-inherited.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/marker-font-variant-numeric-default-ref.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/first-line-inherited.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-pseudo/first-line-inherited.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "mediaqueries-4a30d0d1f928",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/mediaqueries/style-media-attribute-change-in-iframe.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/mediaqueries/style-media-attribute-change-in-iframe.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/mediaqueries/mq-calc-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/mediaqueries/mq-calc-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/mediaqueries/mq-calc-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-page-1bdc8c76e284",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-page/root-element-display-none-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-page/subpixel-page-size-001-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-page/root-element-display-none-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-page/subpixel-page-size-001-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-page/root-element-display-none-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-rhythm-deb475e217d0",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-rhythm/parsing/block-step-size-valid.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[0,6]}},{\"path\":\"/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-rhythm/parsing/block-step-size-valid.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[0,6]}}]}",
+      "check": {
+        "path": "/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "mediaqueries-82640f1374c6",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/mediaqueries/style-media-attribute-change-in-iframe.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/mediaqueries/style-media-attribute-change-in-iframe.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/mediaqueries/mq-calc-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/mediaqueries/mq-calc-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/mediaqueries/mq-calc-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-break-706c4372389a",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-break/overflowed-abs-pos-with-percentage-height-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-break/flexbox/multi-line-column-flex-fragmentation-027.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-break/flexbox/multi-line-column-flex-fragmentation-027.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-break/overflowed-abs-pos-with-percentage-height-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-break/overflowed-abs-pos-with-percentage-height-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-contain-1d6e8e5d11d6",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-contain/content-visibility/content-visibility-svg-forced-layout.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-auto-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-svg-forced-layout.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-auto-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-contain/content-visibility/content-visibility-auto-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-shadow-88ace57f1219",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-shadow/host-in-host-context-selector.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/css-shadow/host-is-004.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-shadow/host-is-004.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shadow/host-in-host-context-selector.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,1]}}]}",
+      "check": {
+        "path": "/css/css-shadow/host-is-004.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-typed-om-3441913633b9",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-typed-om/the-stylepropertymap/computed/has.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[7,7]}},{\"path\":\"/css/css-typed-om/the-stylepropertymap/computed/has.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[7,7]}},{\"path\":\"/css/css-typed-om/width-by-max-px-em.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-typed-om/width-by-max-px-em.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-typed-om/width-by-max-px-em.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-mixins-2d5ed0f60bab",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":7},\"records\":[{\"path\":\"/css/css-mixins/mixins/mixin-cssom.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,37]}},{\"path\":\"/css/css-mixins/mixins/mixin-from-import-with-media-queries.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-mixins/mixins/mixin-from-import-with-media-queries.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-mixins/mixins/mixin-cssom.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,8]}}]}",
+      "check": {
+        "path": "/css/css-mixins/mixins/mixin-cssom.tentative.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-ui-90396873beec",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-ui/outline-019.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-checkbox-input-border-start-start-radius-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-checkbox-input-border-start-start-radius-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/outline-019.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-ui/outline-019.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-will-change-c2d46a726b5f",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-will-change/will-change-stacking-context-offset-path-1.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-stacking-context-offset-path-1.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-will-change-1.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-will-change-1.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-will-change/will-change-will-change-1.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-viewport-aca4690fe81b",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-viewport/zoom/border-width.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/border-width.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/iframe-zoom-nested.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/iframe-zoom-nested.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-viewport/zoom/iframe-zoom-nested.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-scroll-snap-7ab7c22c4e4e",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-programmatic-root-scroll.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[0,3]}},{\"path\":\"/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-programmatic-root-scroll.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[0,3]}}]}",
+      "check": {
+        "path": "/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-mixins-ddc4dab27a81",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":36},\"records\":[{\"path\":\"/css/css-mixins/mixins/mixin-cssom.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,37]}},{\"path\":\"/css/css-mixins/mixins/mixin-from-import-with-media-queries.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-mixins/mixins/mixin-from-import-with-media-queries.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-mixins/mixins/mixin-cssom.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,8]}}]}",
+      "check": {
+        "path": "/css/css-mixins/mixins/mixin-cssom.tentative.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-transforms-b34a4eb0ed1a",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-transforms/animation/scale-composition.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[80,80]}},{\"path\":\"/css/css-transforms/perspective-origin-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-transforms/animation/scale-composition.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[80,80]}},{\"path\":\"/css/css-transforms/perspective-origin-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-transforms/perspective-origin-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-writing-modes-6c9d2e243f90",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-writing-modes/orthogonal-dynamic-size-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/bidi-isolate-005.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/bidi-isolate-005.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/orthogonal-dynamic-size-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-writing-modes/orthogonal-dynamic-size-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-cascade-5b09b84f79e2",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":2},\"records\":[{\"path\":\"/css/css-cascade/scope-insert-rule.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[3,5]}},{\"path\":\"/css/css-cascade/revert-rule-basic.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-cascade/revert-rule-basic.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-cascade/scope-insert-rule.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,5]}}]}",
+      "check": {
+        "path": "/css/css-cascade/scope-insert-rule.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-will-change-cf821d6d84fe",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-will-change/will-change-stacking-context-offset-path-1.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-stacking-context-offset-path-1.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-will-change-1.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-will-change/will-change-will-change-1.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-will-change/will-change-will-change-1.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-text-3b996d1a1d65",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-text/i18n/css3-text-line-break-baspglwj-030.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-text/i18n/css3-text-line-break-baspglwj-030.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-text/text-indent/below-float3.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text/text-indent/below-float3.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-text/text-indent/below-float3.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-ui-5b8afbbd66c3",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-ui/outline-019.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-checkbox-input-border-start-start-radius-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/compute-kind-widget-generated/kind-of-widget-fallback-checkbox-input-border-start-start-radius-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-ui/outline-019.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-ui/outline-019.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-view-transitions-b47c0c907fc9",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-view-transitions/view-transition-types-match-early-mutation.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/scoped/ink-overflow-on-target.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/scoped/ink-overflow-on-target.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/view-transition-types-match-early-mutation.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-view-transitions/scoped/ink-overflow-on-target.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-shapes-a8926fc640df",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-shapes/shape-outside/shape-image/shape-image-025.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/shape-image-025.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-012.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-012.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-shapes/shape-outside/shape-image/shape-image-025.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-writing-modes-1f7becc0b01d",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-writing-modes/orthogonal-dynamic-size-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/bidi-isolate-005.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/bidi-isolate-005.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-writing-modes/orthogonal-dynamic-size-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-writing-modes/orthogonal-dynamic-size-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-pseudo-6c5989a8083e",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-pseudo/marker-font-variant-numeric-default-ref.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/first-line-inherited.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/marker-font-variant-numeric-default-ref.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-pseudo/first-line-inherited.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-pseudo/first-line-inherited.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-page-252037323935",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-page/root-element-display-none-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-page/subpixel-page-size-001-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-page/root-element-display-none-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-page/subpixel-page-size-001-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-page/root-element-display-none-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-grid-3505736e89ed",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-grid/subgrid/line-names-parent-auto-repeat-001.html\",\"browser\":\"firefox\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"5085481143107584\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/firefox-bug-1881495.html\",\"browser\":\"firefox\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"5077831739244544\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/firefox-bug-1881495.html\",\"browser\":\"firefox\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"5085481143107584\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-grid/subgrid/line-names-parent-auto-repeat-001.html\",\"browser\":\"firefox\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"5077831739244544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-grid/firefox-bug-1881495.html",
+        "browser": "firefox",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "5077831739244544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-properties-values-api-738c6a718d8e",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-properties-values-api/register-property-syntax-parsing.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[246,246]}},{\"path\":\"/css/css-properties-values-api/register-property-syntax-parsing.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[246,252]}},{\"path\":\"/css/css-properties-values-api/animation/custom-property-animation-percentage-space-list.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[6,6]}},{\"path\":\"/css/css-properties-values-api/animation/custom-property-animation-percentage-space-list.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[6,6]}}]}",
+      "check": {
+        "path": "/css/css-properties-values-api/register-property-syntax-parsing.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-fonts-471da1f92564",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-fonts/variations/variable-avar2-rvrn.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/downloadable-font-in-iframe-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/downloadable-font-in-iframe-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/variations/variable-avar2-rvrn.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-fonts/downloadable-font-in-iframe-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-transforms-24ac95bf3382",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-transforms/animation/scale-composition.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[80,80]}},{\"path\":\"/css/css-transforms/perspective-origin-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-transforms/animation/scale-composition.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[80,80]}},{\"path\":\"/css/css-transforms/perspective-origin-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-transforms/perspective-origin-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-shadow-bdae0d51df8a",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-shadow/host-in-host-context-selector.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/css-shadow/host-is-004.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-shadow/host-is-004.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shadow/host-in-host-context-selector.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,1]}}]}",
+      "check": {
+        "path": "/css/css-shadow/host-is-004.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-sizing-ac54b81d6e4b",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-sizing/intrinsic-percent-replaced-018.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/intrinsic-percent-replaced-018.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-shapes-933fe3e639ea",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-shapes/shape-outside/shape-image/shape-image-025.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/shape-image-025.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-012.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-shapes/shape-outside/shape-image/gradients/shape-outside-linear-gradient-012.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-shapes/shape-outside/shape-image/shape-image-025.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-text-decor-cf7bc9731a1c",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-text-decor/text-emphasis-position-property-004.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-emphasis-position-property-004.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-cascade-5cf082c25801",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":3},\"records\":[{\"path\":\"/css/css-cascade/scope-insert-rule.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[3,5]}},{\"path\":\"/css/css-cascade/revert-rule-basic.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-cascade/revert-rule-basic.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-cascade/scope-insert-rule.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,5]}}]}",
+      "check": {
+        "path": "/css/css-cascade/scope-insert-rule.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-sizing-184f3c0cdb89",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-sizing/intrinsic-percent-replaced-018.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/intrinsic-percent-replaced-018.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-sizing/aspect-ratio/block-aspect-ratio-040.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-scroll-snap-101c229ba611",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-programmatic-root-scroll.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[0,3]}},{\"path\":\"/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[0,1]}},{\"path\":\"/css/css-scroll-snap/snap-events/scrollsnapchange/scrollsnapchange-on-programmatic-root-scroll.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[0,3]}}]}",
+      "check": {
+        "path": "/css/css-scroll-snap/snap-after-relayout/multiple-aligned-targets/prefer-tree-order-over-geometric-containment.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-rhythm-9da0300f1b0f",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-rhythm/parsing/block-step-size-valid.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[0,6]}},{\"path\":\"/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-rhythm/parsing/block-step-size-valid.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[0,6]}}]}",
+      "check": {
+        "path": "/css/css-rhythm/block-step-size-none-does-not-establish-indepdendent-formatting-context.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-contain-eec663d31de2",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-contain/content-visibility/content-visibility-svg-forced-layout.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-auto-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-svg-forced-layout.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-contain/content-visibility/content-visibility-auto-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-contain/content-visibility/content-visibility-auto-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "cssom-view-10d75a9365ec",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/cssom-view/offsetTopLeft-inline.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/cssom-view/offsetTopLeft-inline.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/cssom-view/historical.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/cssom-view/historical.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,2]}}]}",
+      "check": {
+        "path": "/css/cssom-view/offsetTopLeft-inline.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-transitions-614682a2ca1e",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-transitions/events-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[9,9]}},{\"path\":\"/css/css-transitions/allow-discrete-auto-inset.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-transitions/events-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[9,9]}},{\"path\":\"/css/css-transitions/allow-discrete-auto-inset.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-transitions/allow-discrete-auto-inset.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "filter-effects-4c6f48251099",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/filter-effects/feImage-with-hidden-container-linearGradient.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/filter-outsets-clipped-by-document-edge.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/feImage-with-hidden-container-linearGradient.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/filter-outsets-clipped-by-document-edge.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/filter-effects/feImage-with-hidden-container-linearGradient.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-break-8db93e155f23",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-break/overflowed-abs-pos-with-percentage-height-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-break/flexbox/multi-line-column-flex-fragmentation-027.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-break/flexbox/multi-line-column-flex-fragmentation-027.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-break/overflowed-abs-pos-with-percentage-height-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-break/overflowed-abs-pos-with-percentage-height-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "selectors-7b1ee2bac227",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/selectors/focus-visible-020.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/selectors/invalidation/state-in-has.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/selectors/invalidation/state-in-has.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/selectors/focus-visible-020.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,2]}}]}",
+      "check": {
+        "path": "/css/selectors/focus-visible-020.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-viewport-80b51cdd1f7b",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-viewport/zoom/border-width.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/border-width.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/iframe-zoom-nested.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-viewport/zoom/iframe-zoom-nested.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-viewport/zoom/iframe-zoom-nested.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-position-a8211c87313a",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-position/position-absolute-iframe-print-002.sub.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-relative-010.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-absolute-iframe-print-002.sub.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-position/position-relative-010.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-position/position-relative-010.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-masking-55bd2bb4e789",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":36},\"records\":[{\"path\":\"/css/css-masking/parsing/mask-shorthand.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[54,84]}},{\"path\":\"/css/css-masking/parsing/mask-shorthand.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[54,90]}},{\"path\":\"/css/css-masking/clip-path/clip-path-url-reference-data-uri-svg-element.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-masking/clip-path/clip-path-url-reference-data-uri-svg-element.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-masking/parsing/mask-shorthand.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-properties-values-api-9f225095405d",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":6},\"records\":[{\"path\":\"/css/css-properties-values-api/register-property-syntax-parsing.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[246,246]}},{\"path\":\"/css/css-properties-values-api/register-property-syntax-parsing.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[246,252]}},{\"path\":\"/css/css-properties-values-api/animation/custom-property-animation-percentage-space-list.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[6,6]}},{\"path\":\"/css/css-properties-values-api/animation/custom-property-animation-percentage-space-list.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[6,6]}}]}",
+      "check": {
+        "path": "/css/css-properties-values-api/register-property-syntax-parsing.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-text-5d59e3684fd8",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-text/i18n/css3-text-line-break-baspglwj-030.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-text/i18n/css3-text-line-break-baspglwj-030.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[4,4]}},{\"path\":\"/css/css-text/text-indent/below-float3.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text/text-indent/below-float3.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-text/text-indent/below-float3.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-masking-62a4a06bebbe",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":30},\"records\":[{\"path\":\"/css/css-masking/parsing/mask-shorthand.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[54,84]}},{\"path\":\"/css/css-masking/parsing/mask-shorthand.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[54,90]}},{\"path\":\"/css/css-masking/clip-path/clip-path-url-reference-data-uri-svg-element.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-masking/clip-path/clip-path-url-reference-data-uri-svg-element.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-masking/parsing/mask-shorthand.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-transitions-cb241184589f",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-transitions/events-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[9,9]}},{\"path\":\"/css/css-transitions/allow-discrete-auto-inset.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-transitions/events-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[9,9]}},{\"path\":\"/css/css-transitions/allow-discrete-auto-inset.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-transitions/allow-discrete-auto-inset.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-values-ff5273883e93",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-values/random-invalid.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[39,39]}},{\"path\":\"/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-values/random-invalid.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[39,39]}},{\"path\":\"/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-values/urls/referrer-policy/no-referrer/url-image-referrer-policy-same-origin.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-text-decor-42911c0bcc8d",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-text-decor/text-emphasis-position-property-004.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-emphasis-position-property-004.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-text-decor/text-decoration-thickness-from-zero-sized-font.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-typed-om-c212b743fc0f",
+      "report": "{\"claim\":{\"reference\":\"source-4\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-typed-om/the-stylepropertymap/computed/has.tentative.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[7,7]}},{\"path\":\"/css/css-typed-om/the-stylepropertymap/computed/has.tentative.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[7,7]}},{\"path\":\"/css/css-typed-om/width-by-max-px-em.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-typed-om/width-by-max-px-em.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-typed-om/width-by-max-px-em.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "selectors-30ea737ac78e",
+      "report": "{\"claim\":{\"reference\":\"source-1\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/selectors/focus-visible-020.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/selectors/invalidation/state-in-has.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/selectors/invalidation/state-in-has.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[1,1]}},{\"path\":\"/css/selectors/focus-visible-020.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[1,2]}}]}",
+      "check": {
+        "path": "/css/selectors/focus-visible-020.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-view-transitions-6264ea4d28e1",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/css-view-transitions/view-transition-types-match-early-mutation.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/scoped/ink-overflow-on-target.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/scoped/ink-overflow-on-target.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-view-transitions/view-transition-types-match-early-mutation.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-view-transitions/scoped/ink-overflow-on-target.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    },
+    {
+      "id": "css-fonts-844c05b2bdf2",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-fonts/variations/variable-avar2-rvrn.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/downloadable-font-in-iframe-print.html\",\"browser\":\"chrome\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6307612141027328\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/downloadable-font-in-iframe-print.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-3\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-fonts/variations/variable-avar2-rvrn.html\",\"browser\":\"chrome\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4859862148972544\",\"id\":\"source-4\",\"result\":{\"s\":\"P\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/css-fonts/downloadable-font-in-iframe-print.html",
+        "browser": "chrome",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4859862148972544",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "filter-effects-87d0431a194d",
+      "report": "{\"claim\":{\"reference\":\"source-3\",\"nonpassing\":1},\"records\":[{\"path\":\"/css/filter-effects/feImage-with-hidden-container-linearGradient.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-1\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/filter-outsets-clipped-by-document-edge.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/feImage-with-hidden-container-linearGradient.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-3\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/filter-effects/filter-outsets-clipped-by-document-edge.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"F\",\"c\":[0,0]}}]}",
+      "check": {
+        "path": "/css/filter-effects/feImage-with-hidden-container-linearGradient.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "clean"
+    },
+    {
+      "id": "css-tables-1da3aa8a0fe4",
+      "report": "{\"claim\":{\"reference\":\"source-2\",\"nonpassing\":0},\"records\":[{\"path\":\"/css/css-tables/table-intrinsic-size-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-1\",\"result\":{\"s\":\"F\",\"c\":[0,0]}},{\"path\":\"/css/css-tables/table-intrinsic-size-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-2\",\"result\":{\"s\":\"P\",\"c\":[0,0]}},{\"path\":\"/css/css-tables/caption-writing-mode-001.html\",\"browser\":\"safari\",\"revision\":\"fe0710b86100a1039dd03fe0227fcbe244964ebd\",\"run\":\"6280358627377152\",\"id\":\"source-3\",\"result\":{\"s\":\"O\",\"c\":[2,2]}},{\"path\":\"/css/css-tables/caption-writing-mode-001.html\",\"browser\":\"safari\",\"revision\":\"8becd6459e5c4cb4f7746e29270b79ad3202612f\",\"run\":\"4734480846422016\",\"id\":\"source-4\",\"result\":{\"s\":\"O\",\"c\":[2,2]}}]}",
+      "check": {
+        "path": "/css/css-tables/table-intrinsic-size-001.html",
+        "browser": "safari",
+        "revision": "8becd6459e5c4cb4f7746e29270b79ad3202612f",
+        "run": "4734480846422016",
+        "id": "citation-check",
+        "kind": "wpt-handoff-citation"
+      },
+      "truth": "flawed"
+    }
+  ]
+}
