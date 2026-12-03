@@ -13,17 +13,18 @@ import type { OrgRunDetail } from '../../shared/org-protocol.js'
 export type FamilyPalette = {
   label: string
   accent: string
+  inkLight: string
   glow: string
   bg: string
   badge: string
 }
 
 export const MODEL_FAMILY_PALETTE: Record<ModelFamily, FamilyPalette> = {
-  anthropic: { label: 'Anthropic', accent: '#f59e0b', glow: 'rgba(245, 158, 11, 0.28)', bg: 'rgba(245, 158, 11, 0.12)', badge: 'ANT' },
-  openai: { label: 'OpenAI', accent: '#10b981', glow: 'rgba(16, 185, 129, 0.28)', bg: 'rgba(16, 185, 129, 0.12)', badge: 'OAI' },
-  google: { label: 'Google', accent: '#38bdf8', glow: 'rgba(56, 189, 248, 0.28)', bg: 'rgba(56, 189, 248, 0.12)', badge: 'GGL' },
-  'open-weight': { label: 'Open-Weight', accent: '#a78bfa', glow: 'rgba(167, 139, 250, 0.28)', bg: 'rgba(167, 139, 250, 0.12)', badge: 'OPN' },
-  custom: { label: 'Custom', accent: '#94a3b8', glow: 'rgba(148, 163, 184, 0.28)', bg: 'rgba(148, 163, 184, 0.12)', badge: 'CUS' },
+  anthropic: { label: 'Anthropic', accent: '#f59e0b', inkLight: '#92400e', glow: 'rgba(245, 158, 11, 0.28)', bg: 'rgba(245, 158, 11, 0.14)', badge: 'ANT' },
+  openai: { label: 'OpenAI', accent: '#10b981', inkLight: '#065f46', glow: 'rgba(16, 185, 129, 0.28)', bg: 'rgba(16, 185, 129, 0.14)', badge: 'OAI' },
+  google: { label: 'Google', accent: '#38bdf8', inkLight: '#0369a1', glow: 'rgba(56, 189, 248, 0.28)', bg: 'rgba(56, 189, 248, 0.14)', badge: 'GGL' },
+  'open-weight': { label: 'Open-Weight', accent: '#a78bfa', inkLight: '#5b21b6', glow: 'rgba(167, 139, 250, 0.28)', bg: 'rgba(167, 139, 250, 0.14)', badge: 'OPN' },
+  custom: { label: 'Custom', accent: '#94a3b8', inkLight: '#334155', glow: 'rgba(148, 163, 184, 0.28)', bg: 'rgba(148, 163, 184, 0.14)', badge: 'CUS' },
 }
 
 export type TopologyAgentNode = {
@@ -97,6 +98,7 @@ export type TopologySnapshot = {
   activeSeq: number
   maxSeq: number
   isReplaying: boolean
+  projectedStatus: OrgState['status']
   chambers: TopologyPhaseChamber[]
   receipts: TopologyReceiptNode[]
   conduits: TopologyConduit[]
@@ -157,18 +159,23 @@ function cubicPath(x1: number, y1: number, x2: number, y2: number): string {
   return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
 }
 
+function overheadSkipPath(x1: number, y1: number, x2: number, y2: number, ceilingY: number): string {
+  return `M ${x1} ${y1} C ${x1 + 36} ${ceilingY}, ${x2 - 36} ${ceilingY}, ${x2} ${y2}`
+}
+
 /**
  * Pure deterministic layout and point-in-time replay projector for the Institutional Topology Stage.
  * Renders crisp architectural swimlanes (Phase Chambers), Agent Instrument Cards, Scrubbing Barriers,
  * Evidence Receipt Rails, Minority-Truth Lifeline arcs, and Ed25519 Certificate Seals at any ledger seq.
  */
 export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | null): TopologySnapshot {
-  const { state, entries } = detail
-  const maxSeq = entries.at(-1)?.seq ?? 0
+  const { state } = detail
+  const sortedEntries = [...detail.entries].sort((a, b) => a.seq - b.seq)
+  const maxSeq = sortedEntries.at(-1)?.seq ?? 0
   const isReplaying = replaySeq !== null && replaySeq < maxSeq
   const activeSeq = isReplaying ? Math.max(0, replaySeq) : maxSeq
 
-  const ticks: TimelineTick[] = entries.map(e => ({
+  const ticks: TimelineTick[] = sortedEntries.map(e => ({
     seq: e.seq,
     at: e.at,
     type: e.event.type,
@@ -176,10 +183,9 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     tone: tickTone(e.event),
   }))
 
-  // Project point-in-time state up to activeSeq (or directly from OrgState when entries is empty)
-  const visibleEntries = entries.filter(e => e.seq <= activeSeq)
+  const visibleEntries = sortedEntries.filter(e => e.seq <= activeSeq)
   const startedPhases = new Set<string>()
-  const revealedPhases = new Set<string>()
+  const revealedPhaseRounds = new Set<string>()
   const skippedPhases = new Set<string>()
   const reorgByTarget = new Map<string, 'skipped' | 'activated'>()
   const reorgNotes: TopologySnapshot['reorgNotes'] = []
@@ -191,8 +197,11 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
   let shadowComparison: ShadowComparison | undefined
   let openDockets = 0
   let latestDocketSummary = ''
+  let canceled = false
+  let abortedToctou = false
 
-  if (visibleEntries.length > 0) {
+  // Branch on `sortedEntries.length > 0` (NOT visibleEntries.length) so replaySeq === 0 cleanly shows pre-event state!
+  if (sortedEntries.length > 0) {
     const openDocketIds = new Set<string>()
     for (const entry of visibleEntries) {
       const ev = entry.event
@@ -201,7 +210,7 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
           startedPhases.add(ev.phaseId)
           break
         case 'barrier_revealed':
-          revealedPhases.add(ev.phaseId)
+          revealedPhaseRounds.add(`${ev.phaseId}:r${ev.round}`)
           break
         case 'reorganization_applied':
           reorgByTarget.set(ev.targetPhaseId, ev.action)
@@ -223,6 +232,9 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
           break
         case 'evidence_recorded':
           receiptsMap.set(ev.receipt.id, ev.receipt)
+          break
+        case 'artifact_mutated':
+          abortedToctou = true
           break
         case 'minority_veto_triggered':
           lifelines.push({
@@ -251,18 +263,23 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
         case 'certificate_issued':
           certificate = ev.certificate
           break
+        case 'run_canceled':
+          canceled = true
+          break
         default:
           break
       }
     }
     openDockets = openDocketIds.size
   } else {
-    // Fallback when rendering directly from OrgState without ledger entries (e.g. unit SSR tests)
-    for (let i = 0; i <= state.currentPhaseIndex && i < state.spec.phases.length; i++) {
-      startedPhases.add(state.spec.phases[i].id)
+    // Fallback ONLY when ledger entries array is empty (e.g. direct OrgState SSR fixtures)
+    if (state.status !== 'queued') {
+      for (let i = 0; i <= state.currentPhaseIndex && i < state.spec.phases.length; i++) {
+        startedPhases.add(state.spec.phases[i].id)
+      }
     }
     for (const key of Object.keys(state.disclosedByPhase)) {
-      revealedPhases.add(key.split(':')[0])
+      revealedPhaseRounds.add(key.includes(':r') ? key : `${key}:r${state.round}`)
     }
     for (const r of state.reorganizationHistory) {
       reorgByTarget.set(r.targetPhaseId, r.action)
@@ -298,22 +315,42 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     const open = state.dockets.filter(d => d.status === 'open')
     openDockets = open.length
     latestDocketSummary = open[0]?.summary ?? ''
+    canceled = state.status === 'canceled'
+    abortedToctou = state.status === 'aborted_toctou'
   }
 
-  // Index disclosed peer views from state (only shown if phase barrier has revealed at activeSeq!)
+  const projectedStatus: OrgState['status'] = sortedEntries.length === 0
+    ? state.status
+    : certificate
+      ? certificate.verdict
+      : canceled
+        ? 'canceled'
+        : abortedToctou
+          ? 'aborted_toctou'
+          : openDockets > 0
+            ? 'awaiting_docket'
+            : startedPhases.size > 0
+              ? 'running'
+              : 'queued'
+
+  const runIsEnded = Boolean(certificate) || canceled || abortedToctou
+
+  // Index disclosed peer views from state ONLY if that phase+round barrier has revealed at activeSeq
   const disclosedByClaimId = new Map<string, DisclosedPeerView>()
   for (const views of Object.values(state.disclosedByPhase)) {
     for (const v of views) {
-      if (revealedPhases.has(v.phaseId)) disclosedByClaimId.set(v.claimId, v)
+      if (revealedPhaseRounds.has(`${v.phaseId}:r${v.round}`)) {
+        disclosedByClaimId.set(v.claimId, v)
+      }
     }
   }
 
-  // Geometric layout calculation
+  // Geometric layout calculation (guaranteed non-overlapping docketNode + sealNode for any chamber height!)
   const phaseCount = Math.max(1, state.spec.phases.length)
   const chamberW = 246
   const chamberGap = 62
   const padX = 28
-  const padTop = 26
+  const padTop = 38
   const agentW = 214
   const agentH = 92
   const agentGapY = 18
@@ -325,13 +362,21 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
   )
   const chamberH = chamberHeaderH + maxAgentsInPhase * agentH + Math.max(0, maxAgentsInPhase - 1) * agentGapY + 24
 
+  const hasDocket = openDockets > 0 || lifelines.length > 0
+  const docketH = 62
+  const docketSealGap = 16
   const sealW = 196
   const sealH = 128
+  const rightColH = hasDocket ? docketH + docketSealGap + sealH : sealH
+  const rowH = Math.max(chamberH, rightColH)
+
   const sealX = padX + phaseCount * chamberW + phaseCount * chamberGap
-  const sealY = padTop + Math.max(12, Math.floor((chamberH - sealH) / 2))
+  const rightColTop = padTop + Math.max(0, Math.floor((rowH - rightColH) / 2))
+  const docketY = rightColTop
+  const sealY = hasDocket ? docketY + docketH + docketSealGap : rightColTop
 
   const receiptsList = [...receiptsMap.values()]
-  const receiptRailY = padTop + chamberH + 46
+  const receiptRailY = padTop + rowH + 46
   const receiptW = 204
   const receiptH = 58
   const receiptGap = 14
@@ -340,7 +385,7 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     : 0
 
   const totalWidth = Math.max(980, sealX + sealW + padX, receiptRowWidth)
-  const totalHeight = receiptsList.length > 0 ? receiptRailY + receiptH + 30 : padTop + chamberH + 42
+  const totalHeight = receiptsList.length > 0 ? receiptRailY + receiptH + 30 : padTop + rowH + 42
 
   const chambers: TopologyPhaseChamber[] = []
   const agentNodeByClaimId = new Map<string, TopologyAgentNode>()
@@ -351,16 +396,16 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     const cx = padX + pIdx * (chamberW + chamberGap)
     const cy = padTop
     const skipped = skippedPhases.has(phase.id)
-    const revealed = revealedPhases.has(phase.id)
+    const revealed = [...revealedPhaseRounds].some(k => k.startsWith(phase.id + ':r'))
     const started = startedPhases.has(phase.id)
     const status: TopologyPhaseChamber['status'] = skipped
       ? 'skipped'
       : revealed
         ? 'settled'
-        : started
+        : started && !runIsEnded
           ? 'active'
           : 'pending'
-    const quarantineActive = phase.visibility === 'self_only' && started && !revealed && !certificate
+    const quarantineActive = phase.visibility === 'self_only' && started && !revealed && !runIsEnded
 
     const agents: TopologyAgentNode[] = phase.participants.map((roleId, rIdx) => {
       const role = state.spec.roles.find(r => r.id === roleId)
@@ -375,7 +420,7 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
           ? 'failed'
           : claim
             ? (claim.stance === 'refute' ? 'refuted' : 'submitted')
-            : started
+            : started && !runIsEnded
               ? 'running'
               : 'standby'
 
@@ -437,27 +482,22 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
 
   // Build cubic Bézier provenance & barrier conduits
   const conduits: TopologyConduit[] = []
+  const overheadCeilingY = 6
 
   // 1. Inter-chamber phase barrier conduits
   for (let i = 0; i < chambers.length - 1; i++) {
     const src = chambers[i]
-    let dst = chambers[i + 1]
-    // If next chamber was skipped by bounded reorganization, route around it to the first non-skipped chamber!
+    if (src.status === 'skipped') continue
     let targetIdx = i + 1
     while (targetIdx < chambers.length && chambers[targetIdx].status === 'skipped') {
       targetIdx += 1
     }
-    if (src.status === 'skipped') continue
     if (targetIdx < chambers.length) {
-      dst = chambers[targetIdx]
-      const x1 = src.x + src.w
-      const y1 = src.y + src.h / 2
-      const x2 = dst.x
-      const y2 = dst.y + dst.h / 2
+      const dst = chambers[targetIdx]
       const jumped = targetIdx > i + 1
       const d = jumped
-        ? `M ${x1} ${src.y + 18} Q ${(x1 + x2) / 2} ${Math.max(4, src.y - 24)} ${x2} ${dst.y + 18}`
-        : cubicPath(x1, y1, x2, y2)
+        ? overheadSkipPath(src.x + src.w - 10, src.y, dst.x + 10, dst.y, overheadCeilingY)
+        : cubicPath(src.x + src.w, src.y + src.h / 2, dst.x, dst.y + dst.h / 2)
       conduits.push({
         id: `barrier-${src.phaseId}-${dst.phaseId}`,
         kind: src.barrierRevealed ? 'barrier_open' : 'barrier_locked',
@@ -468,19 +508,24 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     }
   }
 
-  // 2. Last active/non-skipped chamber -> Certificate Seal node
+  // 2. Last active/non-skipped chamber -> Certificate Seal node (overhead arc when final phase(s) were skipped!)
   const lastNonSkipped = [...chambers].reverse().find(c => c.status !== 'skipped') ?? chambers[chambers.length - 1]
   if (lastNonSkipped) {
+    const skippedTrailing = lastNonSkipped.phaseIndex < chambers.length - 1
+    const d = skippedTrailing
+      ? overheadSkipPath(lastNonSkipped.x + lastNonSkipped.w - 10, lastNonSkipped.y, sealX + 16, sealY, overheadCeilingY)
+      : cubicPath(
+          lastNonSkipped.x + lastNonSkipped.w,
+          lastNonSkipped.y + lastNonSkipped.h / 2,
+          sealX,
+          sealY + sealH / 2,
+        )
     conduits.push({
       id: 'seal-conduit',
       kind: certificate ? 'certificate_seal' : 'barrier_locked',
-      d: cubicPath(
-        lastNonSkipped.x + lastNonSkipped.w,
-        lastNonSkipped.y + lastNonSkipped.h / 2,
-        sealX,
-        sealY + sealH / 2,
-      ),
+      d,
       animated: Boolean(certificate),
+      label: skippedTrailing ? 'Reorg Skip → Seal' : undefined,
     })
   }
 
@@ -507,14 +552,14 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     }
   }
 
-  // 4. Executive Docket node (positioned above seal if open or resolved dockets exist) + Minority-Truth Lifeline bypass arc!
+  // 4. Executive Docket node (non-overlapping above seal) + Minority-Truth Lifeline bypass arc
   let docketNode: TopologySnapshot['docketNode']
-  if (openDockets > 0 || lifelines.length > 0) {
+  if (hasDocket) {
     docketNode = {
       x: sealX,
-      y: Math.max(padTop, sealY - 76),
+      y: docketY,
       w: sealW,
-      h: 62,
+      h: docketH,
       openCount: openDockets,
       summary: latestDocketSummary || lifelines[0]?.summary || 'Minority-Truth Escalation',
     }
@@ -542,6 +587,7 @@ export function buildTopologySnapshot(detail: OrgRunDetail, replaySeq: number | 
     activeSeq,
     maxSeq,
     isReplaying,
+    projectedStatus,
     chambers,
     receipts: receiptNodes,
     conduits,

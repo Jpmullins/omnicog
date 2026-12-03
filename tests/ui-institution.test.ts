@@ -330,22 +330,50 @@ test('Stage C Retina Vector Topology model replays Quarantine Curtain, Minority-
     const entries = ledger.readRun(state.runId)
     const detail = { state, entries, ledgerValid: true, executionMode: 'simulated_demo' as const }
 
+    // At replaySeq === 0: MUST NOT leak final claims, receipts, or certificate!
+    const zeroSnap = buildTopologySnapshot(detail, 0)
+    assert.equal(zeroSnap.isReplaying, true)
+    assert.equal(zeroSnap.projectedStatus, 'queued')
+    assert.equal(zeroSnap.receipts.length, 0)
+    assert.equal(zeroSnap.lifelines.length, 0)
+    assert.equal(zeroSnap.chambers[0].quarantineActive, false)
+
     // At startSeq: Round-1 Quarantine Curtain MUST be active!
     const earlySnap = buildTopologySnapshot(detail, startSeq)
     assert.equal(earlySnap.isReplaying, true)
+    assert.equal(earlySnap.projectedStatus, 'running')
     assert.equal(earlySnap.chambers[0].quarantineActive, true)
     assert.equal(earlySnap.lifelines.length, 0)
 
-    // At live head: Round-1 revealed, Minority-Truth Lifeline conduit + Docket node present!
+    // At live head: Round-1 revealed, Minority-Truth Lifeline conduit + non-overlapping Docket node present!
     const headSnap = buildTopologySnapshot(detail, null)
     assert.equal(headSnap.isReplaying, false)
+    assert.equal(headSnap.projectedStatus, 'awaiting_docket')
     assert.equal(headSnap.chambers[0].quarantineActive, false)
     assert.equal(headSnap.chambers[0].barrierRevealed, true)
     assert.equal(headSnap.lifelines.length, 1)
     assert.ok(headSnap.conduits.some(c => c.kind === 'minority_lifeline'))
     assert.ok(headSnap.docketNode && headSnap.docketNode.openCount === 1)
+    assert.ok(headSnap.docketNode.y + headSnap.docketNode.h < headSnap.sealNode.y, 'docketNode must not overlap sealNode')
+
+    // Single-agent-per-phase charter with open docket MUST ALSO have zero overlap between docketNode and sealNode!
+    const singleAgentSpec = {
+      ...spec,
+      phases: spec.phases.map(p => ({ ...p, participants: [p.participants[0]] })),
+    }
+    const singleSnap = buildTopologySnapshot({ ...detail, state: { ...state, spec: singleAgentSpec } }, null)
+    assert.ok(singleSnap.docketNode)
+    assert.ok(singleSnap.docketNode.y + singleSnap.docketNode.h < singleSnap.sealNode.y, 'Single-agent docketNode must not overlap sealNode')
+
+    // Tampered ledger with certificateCheck=undefined MUST render crimson warning (#fb7185) and NEVER green SIGNATURE + CHAIN OK!
+    const tamperedStageHtml = renderToStaticMarkup(createElement(InstitutionalTopologyStage, {
+      detail: { ...detail, ledgerValid: false },
+    }))
+    assert.match(tamperedStageHtml, /fill="#fb7185"[^>]*>CHAIN TAMPERED/)
+    assert.doesNotMatch(tamperedStageHtml, /SIGNATURE \+ CHAIN OK/)
 
     const stageHtml = renderToStaticMarkup(createElement(InstitutionalTopologyStage, { detail }))
+    assert.match(stageHtml, /role="group"/)
     assert.match(stageHtml, /EXECUTIVE DOCKET OPEN/)
     assert.match(stageHtml, /Replay ledger sequence/)
     assert.match(stageHtml, /ANT/)

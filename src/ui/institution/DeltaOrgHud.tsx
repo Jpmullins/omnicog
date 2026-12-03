@@ -53,7 +53,7 @@ export function DeltaOrgHud({ state }: { state: OrgState }) {
                 className="cie-badge"
                 style={{
                   background: MODEL_FAMILY_PALETTE[fam].bg,
-                  color: MODEL_FAMILY_PALETTE[fam].accent,
+                  color: MODEL_FAMILY_PALETTE[fam].inkLight,
                   border: `1px solid ${MODEL_FAMILY_PALETTE[fam].accent}`,
                 }}
               >

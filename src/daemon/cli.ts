@@ -86,13 +86,15 @@ async function board(id: string, watch: boolean): Promise<void> {
       const sub = args[0]
       if (sub === 'backup') {
         const { parseArgs } = await import('node:util')
+        const { resolve } = await import('node:path')
         const parsed = parseArgs({ args: args.slice(1), strict: true, allowPositionals: true })
         if (parsed.positionals.length !== 2) throw new Error('Usage: omnicog org backup <storeDir> <destinationDir>')
         const { backupOrgStore } = await import('./org-backup.js')
-        const res = await backupOrgStore(parsed.positionals[0], parsed.positionals[1])
+        const res = await backupOrgStore(resolve(parsed.positionals[0]), resolve(parsed.positionals[1]))
         console.log(JSON.stringify(res, null, 2))
       } else if (sub === 'restore') {
         const { parseArgs } = await import('node:util')
+        const { resolve } = await import('node:path')
         const parsed = parseArgs({
           args: args.slice(1),
           strict: true,
@@ -107,7 +109,7 @@ async function board(id: string, watch: boolean): Promise<void> {
           throw new Error('--manifest-sha256 must be a 64-character hex SHA-256 digest.')
         }
         const { restoreOrgStore } = await import('./org-backup.js')
-        const res = await restoreOrgStore(parsed.positionals[0], parsed.positionals[1], { expectedManifestSha256 })
+        const res = await restoreOrgStore(resolve(parsed.positionals[0]), resolve(parsed.positionals[1]), { expectedManifestSha256 })
         console.log(JSON.stringify(res, null, 2))
       } else if (sub === 'public-key') {
         if (args.length !== 1) throw new Error('Usage: omnicog org public-key')

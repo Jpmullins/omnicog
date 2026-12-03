@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   AlertOctagon,
   CheckCircle2,
@@ -32,7 +32,7 @@ function statusBadgeMeta(status: TopologyAgentNode['status']): { label: string; 
     case 'refuted': return { label: 'REFUTED', color: '#fb7185', bg: 'rgba(251, 113, 133, 0.18)' }
     case 'failed': return { label: 'FAULT', color: '#f97316', bg: 'rgba(249, 115, 22, 0.18)' }
     case 'skipped': return { label: 'SKIPPED', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' }
-    default: return { label: 'STANDBY', color: '#64748b', bg: 'rgba(100, 116, 139, 0.14)' }
+    default: return { label: 'STANDBY', color: '#94a3b8', bg: 'rgba(148, 163, 184, 0.14)' }
   }
 }
 
@@ -43,26 +43,47 @@ export function InstitutionalTopologyStage({
   detail: OrgRunDetail
   certificateCheck?: OrgCertificateVerification
 }) {
+  const uid = useId().replace(/:/g, '')
+  const gridId = `cie-dot-grid-${uid}`
+  const hatchId = `cie-quarantine-hatch-${uid}`
+  const lifelineGradId = `cie-lifeline-grad-${uid}`
+  const sealGradId = `cie-seal-grad-${uid}`
+
   const [replaySeq, setReplaySeq] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [selection, setSelection] = useState<Selection>(null)
 
   const snap = useMemo(() => buildTopologySnapshot(detail, replaySeq), [detail, replaySeq])
+  const maxSeqRef = useRef(snap.maxSeq)
+  maxSeqRef.current = snap.maxSeq
 
+  // Reset replay/selection cleanly if runId switches without remounting
   useEffect(() => {
-    if (!playing || snap.maxSeq <= 1) return
+    setReplaySeq(null)
+    setPlaying(false)
+    setSelection(null)
+  }, [detail.state.runId])
+
+  // Pure playback interval (never calls setPlaying inside setReplaySeq updater; never restarts on live growth!)
+  useEffect(() => {
+    if (!playing) return
     const timer = setInterval(() => {
       setReplaySeq(cur => {
+        const cap = maxSeqRef.current
+        if (cap <= 1) return null
         const next = (cur ?? 0) + 1
-        if (next >= snap.maxSeq) {
-          setPlaying(false)
-          return null
-        }
-        return next
+        return next >= cap ? null : next
       })
     }, 650)
     return () => clearInterval(timer)
-  }, [playing, snap.maxSeq])
+  }, [playing])
+
+  // Stop playback cleanly once cursor reaches live head
+  useEffect(() => {
+    if (playing && (replaySeq === null || replaySeq >= snap.maxSeq || snap.maxSeq <= 1)) {
+      setPlaying(false)
+    }
+  }, [playing, replaySeq, snap.maxSeq])
 
   const selectedAgent: TopologyAgentNode | undefined = useMemo(() => {
     if (selection?.kind !== 'agent') return undefined
@@ -78,7 +99,12 @@ export function InstitutionalTopologyStage({
     return snap.receipts.find(r => r.receipt.id === selection.id)
   }, [selection, snap.receipts])
 
-  const certIntegrityOk = !certificateCheck || (certificateCheck.signatureValid && certificateCheck.ledgerValid)
+  // Strict integrity evaluation: NEVER render green on tampered ledger or unverified signature!
+  const chainOk = detail.ledgerValid && (certificateCheck?.ledgerValid ?? true)
+  const sigVerified = certificateCheck ? certificateCheck.signatureValid : null
+  const integrityFailed = !chainOk || sigVerified === false
+  const fullyVerified = chainOk && sigVerified === true
+  const certAlgLabel = snap.certificate?.signatureAlgorithm === 'hmac-sha256' ? 'HMAC' : 'Ed25519'
 
   return (
     <section className="cie-stage-shell" aria-label="Retina Vector Cognitive Observatory">
@@ -113,21 +139,21 @@ export function InstitutionalTopologyStage({
           <svg
             className="cie-stage-svg"
             viewBox={`0 0 ${snap.width} ${snap.height}`}
-            role="img"
+            role="group"
             aria-label={`Institutional topology graph with ${snap.chambers.length} phase chambers and ${snap.receipts.length} evidence receipts`}
           >
             <defs>
-              <pattern id="cie-dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+              <pattern id={gridId} width="20" height="20" patternUnits="userSpaceOnUse">
                 <circle cx="2" cy="2" r="1" fill="rgba(148, 163, 184, 0.16)" />
               </pattern>
-              <pattern id="cie-quarantine-hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+              <pattern id={hatchId} width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
                 <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(16, 185, 129, 0.22)" strokeWidth="2.5" />
               </pattern>
-              <linearGradient id="cie-lifeline-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <linearGradient id={lifelineGradId} x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="#fb7185" />
                 <stop offset="100%" stopColor="#f43f5e" />
               </linearGradient>
-              <linearGradient id="cie-seal-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <linearGradient id={sealGradId} x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stopColor="rgba(16, 185, 129, 0.22)" />
                 <stop offset="100%" stopColor="rgba(56, 189, 248, 0.08)" />
               </linearGradient>
@@ -135,7 +161,7 @@ export function InstitutionalTopologyStage({
 
             {/* Technical dot-matrix backdrop */}
             <rect x="0" y="0" width={snap.width} height={snap.height} fill="#090f15" />
-            <rect x="0" y="0" width={snap.width} height={snap.height} fill="url(#cie-dot-grid)" />
+            <rect x="0" y="0" width={snap.width} height={snap.height} fill={`url(#${gridId})`} />
 
             {/* Phase Chamber Swimlanes */}
             {snap.chambers.map(ch => {
@@ -168,7 +194,7 @@ export function InstitutionalTopologyStage({
                       width={ch.w - 2}
                       height={ch.h - 2}
                       rx="11"
-                      fill="url(#cie-quarantine-hatch)"
+                      fill={`url(#${hatchId})`}
                       opacity="0.65"
                     />
                   )}
@@ -211,7 +237,7 @@ export function InstitutionalTopologyStage({
             {/* Provenance, Barrier, Lifeline & Seal Conduits */}
             {snap.conduits.map(c => {
               const stroke = c.kind === 'minority_lifeline'
-                ? 'url(#cie-lifeline-grad)'
+                ? `url(#${lifelineGradId})`
                 : c.kind === 'evidence_tamper'
                   ? '#ef4444'
                   : c.kind === 'evidence_fail'
@@ -219,7 +245,7 @@ export function InstitutionalTopologyStage({
                     : c.kind === 'evidence_pass'
                       ? 'rgba(52, 211, 153, 0.6)'
                       : c.kind === 'certificate_seal'
-                        ? '#34d399'
+                        ? (integrityFailed ? '#fb7185' : '#34d399')
                         : c.kind === 'barrier_open'
                           ? '#38bdf8'
                           : 'rgba(148, 163, 184, 0.25)'
@@ -237,7 +263,7 @@ export function InstitutionalTopologyStage({
               )
             })}
 
-            {/* Crisp Vector Agent Instrument Tiles (ZERO blurry orbs!) */}
+            {/* Crisp Vector Agent Instrument Tiles */}
             {snap.chambers.flatMap(ch => ch.agents).map(agent => {
               const pal = MODEL_FAMILY_PALETTE[agent.family]
               const st = statusBadgeMeta(agent.status)
@@ -248,6 +274,7 @@ export function InstitutionalTopologyStage({
                   className="cie-svg-interactive"
                   role="button"
                   tabIndex={0}
+                  aria-pressed={isSelected}
                   aria-label={`Inspect agent ${agent.name} (${agent.status})`}
                   onClick={() => setSelection({ kind: 'agent', id: agent.id })}
                   onKeyDown={e => {
@@ -268,22 +295,18 @@ export function InstitutionalTopologyStage({
                     strokeWidth={isSelected ? 2.2 : 1.2}
                     opacity={agent.status === 'skipped' ? 0.45 : 1}
                   />
-                  {/* Left family accent bar */}
                   <rect x={agent.x} y={agent.y} width="5" height={agent.h} rx="2" fill={pal.accent} />
 
-                  {/* Family crest pill */}
                   <rect x={agent.x + 13} y={agent.y + 11} width="36" height="17" rx="4" fill={pal.bg} stroke={pal.accent} strokeWidth="0.7" />
                   <text x={agent.x + 31} y={agent.y + 23} textAnchor="middle" fill={pal.accent} fontSize="9" fontWeight="700" fontFamily="var(--mono)">
                     {pal.badge}
                   </text>
 
-                  {/* Status pill */}
                   <rect x={agent.x + agent.w - 72} y={agent.y + 11} width="62" height="17" rx="8" fill={st.bg} />
                   <text x={agent.x + agent.w - 41} y={agent.y + 23} textAnchor="middle" fill={st.color} fontSize="8.5" fontWeight="700" fontFamily="var(--mono)">
                     {st.label}
                   </text>
 
-                  {/* Agent Name & Model */}
                   <text x={agent.x + 14} y={agent.y + 44} fill="#f1f5f9" fontSize="11.5" fontWeight="700">
                     {agent.name.slice(0, 24)}
                   </text>
@@ -291,7 +314,6 @@ export function InstitutionalTopologyStage({
                     {agent.kind.toUpperCase()} · {agent.model.slice(0, 18)}
                   </text>
 
-                  {/* Telemetry footer bar */}
                   <line x1={agent.x + 12} y1={agent.y + 68} x2={agent.x + agent.w - 10} y2={agent.y + 68} stroke="rgba(148, 163, 184, 0.16)" />
                   <text x={agent.x + 14} y={agent.y + 82} fill="#cbd5e1" fontSize="9.5" fontFamily="var(--mono)">
                     {agent.stance ? agent.stance.toUpperCase() : '—'} · ${agent.costUsd.toFixed(4)}
@@ -303,7 +325,7 @@ export function InstitutionalTopologyStage({
               )
             })}
 
-            {/* Executive Adjudication Docket Node (when Minority-Truth Veto or Oracle Alert fires) */}
+            {/* Executive Adjudication Docket Node */}
             {snap.docketNode && (
               <g className="cie-svg-docket">
                 <rect
@@ -333,6 +355,7 @@ export function InstitutionalTopologyStage({
               className="cie-svg-interactive"
               role="button"
               tabIndex={0}
+              aria-pressed={selection?.kind === 'certificate'}
               aria-label="Inspect Organization Certificate Seal"
               onClick={() => setSelection({ kind: 'certificate' })}
               onKeyDown={e => {
@@ -348,28 +371,36 @@ export function InstitutionalTopologyStage({
                 width={snap.sealNode.w}
                 height={snap.sealNode.h}
                 rx="12"
-                fill={snap.certificate ? 'url(#cie-seal-grad)' : 'rgba(15, 23, 34, 0.72)'}
+                fill={snap.certificate && !integrityFailed ? `url(#${sealGradId})` : 'rgba(15, 23, 34, 0.78)'}
                 stroke={
-                  !snap.certificate
-                    ? 'rgba(148, 163, 184, 0.25)'
-                    : !certIntegrityOk || snap.certificate.verdict === 'rejected'
-                      ? '#fb7185'
-                      : '#10b981'
+                  integrityFailed
+                    ? '#fb7185'
+                    : !snap.certificate
+                      ? 'rgba(148, 163, 184, 0.25)'
+                      : snap.certificate.verdict === 'rejected'
+                        ? '#fb7185'
+                        : '#10b981'
                 }
                 strokeWidth={selection?.kind === 'certificate' ? 2.2 : 1.5}
               />
               <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 24} fill="#94a3b8" fontSize="9.5" fontWeight="700" fontFamily="var(--mono)">
-                {snap.certificate?.signatureAlgorithm === 'ed25519' ? 'ED25519 SEAL' : 'CERT SEAL'}
+                {snap.certificate ? `${certAlgLabel.toUpperCase()} SEAL` : 'CERT SEAL'}
               </text>
               <text
                 x={snap.sealNode.x + 14}
                 y={snap.sealNode.y + 49}
-                fill={snap.certificate ? (snap.certificate.verdict === 'verified' ? '#6ee7b7' : '#fda4af') : '#cbd5e1'}
-                fontSize="16"
+                fill={
+                  integrityFailed
+                    ? '#fda4af'
+                    : snap.certificate
+                      ? (snap.certificate.verdict === 'verified' ? '#6ee7b7' : '#fda4af')
+                      : '#cbd5e1'
+                }
+                fontSize="15"
                 fontWeight="800"
                 fontFamily="var(--mono)"
               >
-                {snap.certificate ? snap.certificate.verdict.toUpperCase() : detail.state.status.toUpperCase()}
+                {snap.projectedStatus.replace(/_/g, ' ').toUpperCase()}
               </text>
               <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 72} fill="#cbd5e1" fontSize="10" fontFamily="var(--mono)">
                 {snap.certificate
@@ -381,10 +412,17 @@ export function InstitutionalTopologyStage({
                   ? `key ${snap.certificate.signingKeyId.slice(0, 18)}`
                   : 'Awaiting settlement'}
               </text>
-              <text x={snap.sealNode.x + 14} y={snap.sealNode.y + 112} fill={certIntegrityOk ? '#34d399' : '#fb7185'} fontSize="9" fontWeight="700" fontFamily="var(--mono)">
+              <text
+                x={snap.sealNode.x + 14}
+                y={snap.sealNode.y + 112}
+                fill={integrityFailed ? '#fb7185' : fullyVerified ? '#34d399' : '#94a3b8'}
+                fontSize="9"
+                fontWeight="700"
+                fontFamily="var(--mono)"
+              >
                 {snap.certificate
-                  ? (certIntegrityOk ? 'SIGNATURE + CHAIN OK' : 'INTEGRITY WARNING')
-                  : (detail.ledgerValid ? 'CHAIN VALID' : 'CHAIN TAMPERED')}
+                  ? (integrityFailed ? 'INTEGRITY WARNING' : fullyVerified ? 'SIGNATURE + CHAIN OK' : 'SIGNED (UNVERIFIED)')
+                  : (chainOk ? 'CHAIN VALID' : 'CHAIN TAMPERED')}
               </text>
             </g>
 
@@ -404,6 +442,7 @@ export function InstitutionalTopologyStage({
                   className="cie-svg-interactive"
                   role="button"
                   tabIndex={0}
+                  aria-pressed={isSelected}
                   aria-label={`Inspect evidence receipt ${r.id}`}
                   onClick={() => setSelection({ kind: 'receipt', id: r.id })}
                   onKeyDown={e => {
@@ -433,7 +472,7 @@ export function InstitutionalTopologyStage({
                   <text x={rn.x + 12} y={rn.y + 36} fill="#94a3b8" fontSize="9" fontFamily="var(--mono)">
                     pin={r.versionPin.slice(0, 14)} · exit={r.exitCode ?? 'n/a'}
                   </text>
-                  <text x={rn.x + 12} y={rn.y + 50} fill="#64748b" fontSize="8.5" fontFamily="var(--mono)">
+                  <text x={rn.x + 12} y={rn.y + 50} fill="#94a3b8" fontSize="8.5" fontFamily="var(--mono)">
                     sha={r.rawOutputHash.slice(0, 16)}…
                   </text>
                 </g>
@@ -451,7 +490,7 @@ export function InstitutionalTopologyStage({
                   ? `Agent · ${selectedAgent.name}`
                   : selectedReceipt
                     ? `Receipt · ${selectedReceipt.receipt.id}`
-                    : 'Ed25519 Certificate Seal'}
+                    : `${certAlgLabel} Certificate Seal`}
               </strong>
               <button type="button" className="cie-icon-close" aria-label="Close inspector" onClick={() => setSelection(null)}>
                 <X size={14} />
@@ -517,8 +556,12 @@ export function InstitutionalTopologyStage({
                       <span className={'cie-badge ' + (snap.certificate.verdict === 'verified' ? 'emerald' : 'crimson')}>
                         {snap.certificate.verdict.toUpperCase()}
                       </span>
-                      <span className={'cie-badge ' + (certIntegrityOk ? 'emerald' : 'crimson')}>
-                        {certIntegrityOk ? <><CheckCircle2 size={12} /> Ed25519 + Chain Verified</> : <><AlertOctagon size={12} /> Integrity Warning</>}
+                      <span className={'cie-badge ' + (integrityFailed ? 'crimson' : fullyVerified ? 'emerald' : 'slate')}>
+                        {integrityFailed
+                          ? <><AlertOctagon size={12} /> Integrity Warning</>
+                          : fullyVerified
+                            ? <><CheckCircle2 size={12} /> {certAlgLabel} + Chain Verified</>
+                            : `${certAlgLabel} Signed (Unverified)`}
                       </span>
                     </div>
                     <p>{snap.certificate.summary}</p>
@@ -558,7 +601,9 @@ export function InstitutionalTopologyStage({
               type="button"
               className="cie-scrubber-btn"
               aria-label={playing ? 'Pause replay' : 'Play replay'}
+              disabled={snap.maxSeq <= 1}
               onClick={() => {
+                if (snap.maxSeq <= 1) return
                 if (!playing && !snap.isReplaying) setReplaySeq(1)
                 setPlaying(p => !p)
               }}
@@ -624,6 +669,7 @@ export function InstitutionalTopologyStage({
             <button
               key={t.seq}
               type="button"
+              aria-pressed={t.seq === snap.activeSeq}
               className={`cie-tick-pill tone-${t.tone}` + (t.seq === snap.activeSeq ? ' active' : '')}
               title={`seq #${t.seq}: ${t.shortLabel}`}
               onClick={() => {

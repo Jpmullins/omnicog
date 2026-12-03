@@ -116,6 +116,7 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   ): Promise<{ ok: true; value: T } | { ok: false }> => {
     setBusy(true)
     setError(undefined)
+    setNotice(undefined)
     try {
       const value = await fn()
       const preferredRunId = getPreferredRunId?.(value)
@@ -237,24 +238,24 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
   }
 
   const handleExportTrace = async (runId: string): Promise<void> => {
-    setNotice(undefined)
     const res = await withBusy(async () => {
       const trace = await invokeOrg<OtlpTraceExport>({ type: 'getTrace', runId })
       download(`${runId}.otlp.json`, JSON.stringify(trace, null, 2), 'application/json')
       return trace
     })
     if (res.ok && mountedRef.current) {
-      setNotice(`Exported zero-prose OTLP/JSON trace for ${runId} (${res.value.resourceSpans[0].scopeSpans[0].spans.length} spans).`)
+      const spanCount = res.value?.resourceSpans?.[0]?.scopeSpans?.[0]?.spans?.length ?? 0
+      setNotice(`Exported zero-prose OTLP/JSON trace for ${runId} (${spanCount} spans).`)
     }
   }
 
   const handleBackupStore = async (): Promise<void> => {
-    setNotice(undefined)
     const res = await withBusy(async () =>
       invokeOrg<{ backupDir: string; manifestSha256: string }>({ type: 'backupStore', payload: {} }),
     )
     if (res.ok && mountedRef.current) {
-      setNotice(`Verified hot SQLite backup saved to ${res.value.backupDir} (manifest SHA-256: ${res.value.manifestSha256.slice(0, 16)}…).`)
+      const shaShort = res.value?.manifestSha256?.slice(0, 16) ?? 'verified'
+      setNotice(`Verified hot SQLite backup saved to ${res.value?.backupDir ?? 'org-backups'} (manifest SHA-256: ${shaShort}…).`)
     }
   }
 
@@ -312,7 +313,12 @@ export function SuiteWorkbench({ desktop }: { desktop?: DesktopBridge }) {
           Running in static browser preview without desktop daemon IPC. Launch Omnicog Desktop to execute live or simulated institutional runs.
         </p>
       )}
-      {notice && <p className="callout" role="status">{notice}</p>}
+      {notice && (
+        <div className="callout" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <span>{notice}</span>
+          <button type="button" className="cie-btn" onClick={() => setNotice(undefined)}>Dismiss</button>
+        </div>
+      )}
       {error && <p className="callout warning" role="alert">{error}</p>}
 
       {snapshot.runs.length > 0 && section === 'observatory' && (
