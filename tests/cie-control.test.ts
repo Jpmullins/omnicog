@@ -4,6 +4,7 @@ import { copyFile, cp, lstat, mkdtemp, open, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import test from 'node:test'
 import { InstitutionControl } from '../src/desktop/institution-control.js'
@@ -39,6 +40,99 @@ const plan = {
     adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
   },
 }
+
+test('A replacement control plane fences a late inference from its former owner', { timeout: 12_000 }, async t => {
+  let releaseOld!: () => void
+  let markOld!: () => void
+  const oldInFlight = new Promise<void>(resolve => { markOld = resolve })
+  const oldReply = new Promise<void>(resolve => { releaseOld = resolve })
+  let calls = 0
+  const model = createServer(async (request, response) => {
+    const parts = []
+    for await (const part of request) parts.push(part)
+    const input = JSON.parse(Buffer.concat(parts).toString())
+    const first = ++calls === 1
+    if (first) { markOld(); await oldReply }
+    const draft = input.messages[0].content.includes('kind "claim"')
+    const submission = draft ? { kind: 'claim', text: first ? 'Late draft' : 'Replacement draft', evidence: ['sum'] }
+      : { kind: 'assessment', verdict: 'approve', text: 'The checked sum is correct.', evidence: ['sum'] }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      id: first ? 'old-reply' : 'replacement-' + calls,
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(submission) } }],
+      usage: { prompt_tokens: 40, completion_tokens: 25 },
+    }))
+  })
+  await new Promise<void>(resolve => model.listen(0, '127.0.0.1', resolve))
+  const bind = model.address()
+  assert.ok(bind && typeof bind !== 'string')
+  const dir = await mkdtemp(join(tmpdir(), 'omnicog-control-takeover-'))
+  const settings = { path: join(dir, 'runs.sqlite'), token, port: 0, workers: 1, credentials: {},
+    routes: controlRoutesSchema.parse([{ id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:' + bind.port + '/v1',
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }]),
+  }
+  const services: Awaited<ReturnType<typeof startOrganizationControl>>[] = []
+  t.after(async () => {
+    releaseOld()
+    await Promise.allSettled(services.map(service => service.close()))
+    model.closeAllConnections()
+    await new Promise<void>(resolve => model.close(() => resolve()))
+    await rm(dir, { recursive: true, force: true })
+  })
+  const first = await startOrganizationControl(settings)
+  services.push(first)
+  await assert.rejects(startOrganizationControl(settings), /Another control plane/)
+
+  const request = (service: typeof first, route: string, init: RequestInit = {}) => fetch(service.url + route, {
+    ...init, headers: { authorization: 'Bearer ' + token, ...init.headers },
+  })
+  const submit = (service: typeof first) => request(service, '/v1/runs', {
+    method: 'POST', body: JSON.stringify(plan), headers: { 'content-type': 'application/json', 'idempotency-key': 'lease-test' },
+  })
+  const submitted = await submit(first)
+  assert.equal(submitted.status, 202)
+  const { id } = await submitted.json()
+  const route = '/v1/runs/' + id
+  await oldInFlight
+  const before = await (await request(first, route)).json()
+  assert.equal(before.status, 'running')
+  assert.match(before.head, /^[0-9a-f]{64}$/)
+
+  const clock = new DatabaseSync(settings.path)
+  try {
+    // Move the fixture's service lease past expiry while its separate run lease is alive.
+    assert.equal(clock.prepare('UPDATE org_executors SET expires_at = 0 WHERE run_id = ?').run('org-control-plane').changes, 1)
+  } finally { clock.close() }
+  const replacement = await startOrganizationControl(settings)
+  services.push(replacement)
+  const recovered = await (await request(replacement, route)).json()
+  assert.equal(recovered.status, 'paused')
+  assert.equal(recovered.head, before.head)
+  const same = await submit(replacement)
+  assert.equal(same.status, 200)
+  assert.equal((await same.json()).id, id)
+
+  releaseOld()
+  await first.closed
+  const fenced = await (await request(replacement, route)).json()
+  assert.equal(fenced.status, 'paused')
+  assert.equal(fenced.head, before.head)
+  const resumed = await request(replacement, route + '/resume', { method: 'POST' })
+  assert.equal(resumed.status, 202)
+  let state = await resumed.json()
+  for (let attempt = 0; state.status !== 'complete' && attempt < 100; attempt++) {
+    await delay(20)
+    state = await (await request(replacement, route)).json()
+  }
+  assert.equal(state.status, 'complete')
+  assert.equal(state.decision.verdict, 'approved')
+  assert.equal(calls, 3)
+  const journalResponse = await request(replacement, route + '/events?head=' + state.head)
+  const archive = [...readJournalLines(await journalResponse.text())].map(parseRecord)
+  assert.equal(replayJournal(archive, state.head).state.spent.inferenceCalls, 3)
+  assert.ok(archive.some(record => record.event.type === 'budget.settled' && record.event.accounting === 'conservative'))
+  const completed = archive.flatMap(record => record.event.type === 'inference.completed' ? [record.event.receipt.providerRequestId] : [])
+  assert.deepEqual(completed, ['replacement-2', 'replacement-3'])
+})
 
 test('Calibration drift uses the upper hypergeometric tail and spends its error budget across looks', () => {
   const policy = { reference: { clean: { count: 3, errors: 0 }, flawed: { count: 60, errors: 0 } },

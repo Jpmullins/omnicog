@@ -9,8 +9,12 @@ import { identifier, timestamp } from '../kernel/spec.js'
 import { inspectCalibrationSnapshot } from './org-calibration.js'
 
 type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number; owner?: string }
+type ControlLease = { run: string; owner: string }
 
 export const orgExecutionLeaseMs = 30_000
+export class ControlLeaseLost extends Error {
+  constructor() { super('This control plane no longer holds the service lease.') }
+}
 
 function indexedRecord(run: string, row: Record<string, SQLOutputValue>): JournalRecord {
   const record = parseRecord(JSON.parse(String(row.record)))
@@ -60,8 +64,8 @@ export class OrgLedger {
   private readonly database: DatabaseSync
   private readonly cache = new Map<string, JournalSnapshot>()
 
-  constructor(path: string) {
-    this.database = new DatabaseSync(path)
+  constructor(source: string | DatabaseSync, private readonly control?: ControlLease) {
+    this.database = typeof source === 'string' ? new DatabaseSync(source) : source
     try {
       this.database.exec(`
         PRAGMA journal_mode = WAL;
@@ -94,21 +98,45 @@ export class OrgLedger {
   }
 
   acquire(run: string, owner: string): boolean {
-    const now = Date.now()
-    return this.database.prepare(`
-      INSERT INTO org_executors VALUES (?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
-        owner = excluded.owner, expires_at = excluded.expires_at WHERE org_executors.expires_at <= ?
-    `).run(identifier.parse(run), identifier.parse(owner), now + orgExecutionLeaseMs, now).changes === 1
+    const acquire = () => {
+      const now = Date.now()
+      return this.database.prepare(`
+        INSERT INTO org_executors VALUES (?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
+          owner = excluded.owner, expires_at = excluded.expires_at WHERE org_executors.expires_at <= ?
+      `).run(identifier.parse(run), identifier.parse(owner), now + orgExecutionLeaseMs, now).changes === 1
+    }
+    return this.control && (run !== this.control.run || owner !== this.control.owner) ? this.write(acquire) : acquire()
   }
 
   renew(run: string, owner: string): boolean {
-    const now = Date.now()
-    return this.database.prepare('UPDATE org_executors SET expires_at = ? WHERE run_id = ? AND owner = ? AND expires_at > ?')
-      .run(now + orgExecutionLeaseMs, run, owner, now).changes === 1
+    const renew = () => {
+      const now = Date.now()
+      return this.database.prepare('UPDATE org_executors SET expires_at = ? WHERE run_id = ? AND owner = ? AND expires_at > ?')
+        .run(now + orgExecutionLeaseMs, run, owner, now).changes === 1
+    }
+    return this.control && (run !== this.control.run || owner !== this.control.owner) ? this.write(renew) : renew()
   }
 
   release(run: string, owner: string): void {
     this.database.prepare('DELETE FROM org_executors WHERE run_id = ? AND owner = ?').run(run, owner)
+  }
+
+  assertControlLease(): void {
+    if (this.control && !this.database.prepare('SELECT 1 FROM org_executors WHERE run_id = ? AND owner = ? AND expires_at > ?')
+      .get(this.control.run, this.control.owner, Date.now())) throw new ControlLeaseLost()
+  }
+
+  write<T>(operation: () => T): T {
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      this.assertControlLease()
+      const result = operation()
+      this.database.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
   }
 
   append(options: AppendOptions): JournalRecord {
@@ -116,8 +144,7 @@ export class OrgLedger {
     const id = identifier.parse(options.command)
     const event = orgEventSchema.parse(options.event)
     const at = timestamp.parse(options.at ?? Date.now())
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
+    const { record, next } = this.write(() => {
       const lease = this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?')
         .get(run, Date.now())
       if (lease?.owner !== options.owner) throw new Error('This writer does not hold the execution lease.')
@@ -127,8 +154,7 @@ export class OrgLedger {
         const { hash, ...payload } = record
         if (hashJson(payload) !== hash || record.run !== run || record.id !== id) throw new Error('The stored command record is corrupt.')
         if (hashJson(record.event) !== hashJson(event)) throw new Error('This command ID was used for a different event.')
-        this.database.exec('COMMIT')
-        return record
+        return { record, next: undefined }
       }
       const snapshot = this.readState(run)
       const head = snapshot?.head
@@ -139,13 +165,10 @@ export class OrgLedger {
       const next = applyRecord(snapshot, record)
       this.database.prepare('INSERT INTO org_events (run_id, sequence, command, hash, record) VALUES (?, ?, ?, ?, ?)')
         .run(run, record.sequence, id, record.hash, canonicalJson(record))
-      this.database.exec('COMMIT')
-      this.remember(run, next)
-      return structuredClone(record)
-    } catch (error) {
-      this.database.exec('ROLLBACK')
-      throw error
-    }
+      return { record, next }
+    })
+    if (next) this.remember(run, next)
+    return structuredClone(record)
   }
 
   load(run: string): JournalSnapshot | undefined {
@@ -166,27 +189,22 @@ export class OrgLedger {
   restore(records: readonly JournalRecord[], expectedHead: string): JournalSnapshot {
     const snapshot = replayJournal(records, expectedHead)
     const { run, sequence } = snapshot.head
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
+    const restored = this.write(() => {
       const current = this.readState(run)
       if (current) {
         const checkpoint = this.database.prepare('SELECT hash FROM org_events WHERE run_id = ? AND sequence = ?').get(run, sequence)
         if (checkpoint?.hash !== expectedHead) throw new Error('The destination run already has different history.')
-        this.database.exec('COMMIT')
-        return structuredClone(current)
+        return current
       }
       if (this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?').get(run, Date.now())) {
         throw new Error('An executor holds the destination run lease.')
       }
       const insert = this.database.prepare('INSERT INTO org_events (run_id, sequence, command, hash, record) VALUES (?, ?, ?, ?, ?)')
       for (const record of records) insert.run(run, record.sequence, record.id, record.hash, canonicalJson(record))
-      this.database.exec('COMMIT')
-      this.remember(run, snapshot)
-      return structuredClone(snapshot)
-    } catch (error) {
-      this.database.exec('ROLLBACK')
-      throw error
-    }
+      return snapshot
+    })
+    this.remember(run, restored)
+    return structuredClone(restored)
   }
 
   private remember(run: string, snapshot: JournalSnapshot) {

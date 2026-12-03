@@ -93,7 +93,8 @@ type AuditRow = Record<string, SQLOutputValue> & { profile: string; truth: Truth
 export class CalibrationStore {
   private readonly profiles: Map<string, RegisteredProfile>
 
-  constructor(private readonly database: DatabaseSync, registry: CalibrationRegistry, signer?: KeyObject) {
+  constructor(private readonly database: DatabaseSync, registry: CalibrationRegistry,
+    private readonly write: <T>(operation: () => T) => T, signer?: KeyObject) {
     this.profiles = new Map(calibrationRegistrySchema.parse(registry).profiles.map((policy): [string, RegisteredProfile] => {
       const key = createPublicKey(policy.publicKey)
       if (key.asymmetricKeyType !== 'ed25519') throw new Error('Calibration profiles require an independent public Ed25519 key.')
@@ -171,13 +172,11 @@ export class CalibrationStore {
     if (payload.profile !== profile.fingerprint || signature.toString('base64url') !== input.signature
       || !verify(null, signingBytes(payload), profile.key, signature)) throw new Error('The calibration audit signature or profile is invalid.')
     const encoded = canonicalJson(input)
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
+    return this.write(() => {
       const existing = this.database.prepare('SELECT receipt, ordinal, error, result FROM org_calibration_audits WHERE profile = ? AND run = ?')
         .get(profile.fingerprint, payload.run)
       if (existing) {
         if (existing.receipt !== encoded) throw new Error('An immutable calibration audit already covers this run.')
-        this.database.exec('COMMIT')
         return { ordinal: Number(existing.ordinal), error: Boolean(existing.error), window: existing.result ? JSON.parse(String(existing.result)) as Window : null }
       }
       const { state, head } = snapshot
@@ -203,12 +202,8 @@ export class CalibrationStore {
       this.database.prepare('INSERT INTO org_calibration_audits VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(profile.fingerprint, payload.truth, ordinal, payload.run, payload.artifactHash, payload.case, encoded,
           Number(error), window === null ? null : canonicalJson(window), Number(window?.triggered ?? false))
-      this.database.exec('COMMIT')
       return { ordinal, error, window }
-    } catch (error) {
-      this.database.exec('ROLLBACK')
-      throw error
-    }
+    })
   }
 }
 

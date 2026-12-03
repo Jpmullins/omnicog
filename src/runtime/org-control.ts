@@ -18,7 +18,7 @@ import { CalibrationStore, calibrationAuditSchema } from './org-calibration.js'
 import type { CalibrationRegistry } from './org-calibration.js'
 import { issueOrganizationCertificate } from './org-certificate.js'
 import { checkInput, organizationCheck } from './org-checks.js'
-import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
+import { ControlLeaseLost, OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { compileReorganization, reorganizationRegistrySchema } from './org-reorganization.js'
 import { measureOrganizationRecovery, recoveryTargetSchema } from './org-recovery.js'
@@ -110,26 +110,14 @@ export async function startOrganizationControl(options: {
     return [entry.id, { initialHash: hashJson(entry.initial), fingerprint: hashJson(plan), plan, roles }] as const
   }))
   if (options.path !== ':memory:') closeSync(openSync(options.path, 'a', 0o600))
-  const ledger = new OrgLedger(options.path)
   const owner = randomUUID()
-  if (!ledger.acquire(serviceLease, owner)) {
-    ledger.close()
-    throw new Error('Another control plane already manages this database.')
-  }
-  let database: DatabaseSync
-  try { database = new DatabaseSync(options.path) }
-  catch (error) {
-    ledger.release(serviceLease, owner)
-    ledger.close()
-    throw error
-  }
+  const database = new DatabaseSync(options.path)
+  const ledger = new OrgLedger(database, { run: serviceLease, owner })
   let memory: EvidenceMemory | undefined
   let calibration: CalibrationStore | undefined
   try {
-    database.exec(`
-      PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = FULL;
-      PRAGMA busy_timeout = 5000;
+    if (!ledger.acquire(serviceLease, owner)) throw new Error('Another control plane already manages this database.')
+    ledger.write(() => database.exec(`
       CREATE TABLE IF NOT EXISTS org_jobs (
         id TEXT PRIMARY KEY,
         request_key TEXT UNIQUE NOT NULL,
@@ -142,12 +130,13 @@ export async function startOrganizationControl(options: {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS org_job_state ON org_jobs (status, received_at);
       CREATE INDEX IF NOT EXISTS org_job_organization ON org_jobs (json_extract(config, '$.spec.id'));
-    `)
+    `))
     if (options.memoryPath) memory = new EvidenceMemory(options.memoryPath)
-    if (options.calibration) calibration = new CalibrationStore(database, options.calibration, options.signer)
+    if (options.calibration) {
+      calibration = ledger.write(() => new CalibrationStore(database, options.calibration!, operation => ledger.write(operation), options.signer))
+    }
   } catch (error) {
     memory?.close()
-    database.close()
     ledger.release(serviceLease, owner)
     ledger.close()
     throw error
@@ -212,7 +201,7 @@ export async function startOrganizationControl(options: {
     return 'operator-' + hashJson({ organization: grant.organization, operator, key })
   }
   function set(id: string, status: JobStatus, error: string | null = null) {
-    database.prepare('UPDATE org_jobs SET status = ?, last_error = ?, intent = NULL WHERE id = ?').run(status, error, id)
+    ledger.write(() => database.prepare('UPDATE org_jobs SET status = ?, last_error = ?, intent = NULL WHERE id = ?').run(status, error, id))
   }
   function publicState(job: Job) {
     const snapshot = ledger.load(job.id)
@@ -253,8 +242,8 @@ export async function startOrganizationControl(options: {
         try { set(row.id, cancelJournal(row.id)) }
         catch (error) {
           if (!(error instanceof RequestError) || error.status !== 409) throw error
-          database.prepare("UPDATE org_jobs SET status = 'paused', last_error = ? WHERE id = ?")
-            .run('Cancellation is pending. Retry after the run lease expires.', row.id)
+          ledger.write(() => database.prepare("UPDATE org_jobs SET status = 'paused', last_error = ? WHERE id = ?")
+            .run('Cancellation is pending. Retry after the run lease expires.', row.id))
         }
       }
       else {
@@ -264,14 +253,12 @@ export async function startOrganizationControl(options: {
     }
   } catch (error) {
     memory?.close()
-    database.close()
     ledger.release(serviceLease, owner)
     ledger.close()
     throw error
   }
 
-  function pump() {
-    if (!ready || stopping) return
+  function schedule() {
     while (running.size < options.workers) {
       const entry = database.prepare("SELECT id, status, config, config_hash, intent, last_error FROM org_jobs WHERE status = 'queued' ORDER BY received_at, rowid LIMIT 1").get()
       if (!entry) return
@@ -298,18 +285,33 @@ export async function startOrganizationControl(options: {
           memory: memorySnapshot, resume: Boolean(ledger.load(job.id)), signal: signal.signal })
         if (find(job.id).intent === 'cancel') set(job.id, cancelJournal(job.id))
         else set(job.id, result.state.status)
-      }).catch(() => {
+      }).catch(error => {
+        if (error instanceof ControlLeaseLost) throw error
         const pending = find(job.id).intent
         if (pending === 'cancel') {
           try { set(job.id, cancelJournal(job.id)) }
-          catch { set(job.id, 'failed', 'The run could not be canceled. Check its journal and lease.') }
+          catch (failure) {
+            if (failure instanceof ControlLeaseLost) throw failure
+            set(job.id, 'failed', 'The run could not be canceled. Check its journal and lease.')
+          }
         } else if (signal.signal.aborted) set(job.id, 'paused')
         else set(job.id, 'failed', 'Execution could not finish. Check model routes and the run journal.')
+      }).catch(() => {
+        // A failure to persist the final state leaves the next owner to reconcile the journal.
+        void close().catch(() => undefined)
       }).finally(() => {
         running.delete(job.id)
         pump()
       })
       running.set(job.id, { signal, task })
+    }
+  }
+  function pump() {
+    if (!ready || stopping) return
+    try { schedule() }
+    catch (error) {
+      if (!(error instanceof ControlLeaseLost)) throw error
+      void close().catch(() => undefined)
     }
   }
 
@@ -329,6 +331,10 @@ export async function startOrganizationControl(options: {
     next()
   })
   app.use(express.json({ limit: '1mb', strict: true }))
+  app.use((_request, _response, next) => {
+    ledger.assertControlLease()
+    next()
+  })
 
   app.get('/v1/health', (request, response) => {
     if (authenticated.has(request)) throw new RequestError(403, 'Service health requires the administrator credential.')
@@ -375,6 +381,7 @@ export async function startOrganizationControl(options: {
     try {
       response.json({ audit: store.record(profile, audit, snapshot, Date.now()), status: store.status(profile) })
     } catch (error) {
+      if (error instanceof ControlLeaseLost) throw error
       throw new RequestError(409, error instanceof Error ? error.message : 'The calibration audit could not be recorded.')
     }
   })
@@ -406,9 +413,6 @@ export async function startOrganizationControl(options: {
       response.status(200).json(publicState(find(String(prior.id))))
       return
     }
-    guardCalibration(config)
-    const queued = database.prepare("SELECT count(*) AS count FROM org_jobs WHERE status IN ('queued','running')").get()
-    if (Number(queued?.count) >= 64) throw new RequestError(503, 'The run queue is full.')
     let memorySnapshot: MemoryFact[] | undefined
     if (config.memorySubject !== undefined) {
       if (!memory) throw new RequestError(503, 'The service has no evidence memory database.')
@@ -416,8 +420,13 @@ export async function startOrganizationControl(options: {
     }
     const configHash = configurationDigest(config, registered, memorySnapshot)
     const id = randomUUID()
-    database.prepare("INSERT INTO org_jobs VALUES (?,?,?,?,'queued',NULL,NULL,?)")
-      .run(id, key, configHash, canonicalJson({ ...config, memorySnapshot }), Date.now())
+    ledger.write(() => {
+      guardCalibration(config)
+      const queued = database.prepare("SELECT count(*) AS count FROM org_jobs WHERE status IN ('queued','running')").get()
+      if (Number(queued?.count) >= 64) throw new RequestError(503, 'The run queue is full.')
+      database.prepare("INSERT INTO org_jobs VALUES (?,?,?,?,'queued',NULL,NULL,?)")
+        .run(id, key, configHash, canonicalJson({ ...config, memorySnapshot }), Date.now())
+    })
     response.status(202).json(publicState(find(id)))
     queueMicrotask(pump)
   })
@@ -469,6 +478,7 @@ export async function startOrganizationControl(options: {
       const { snapshot } = resolveOrganizationDocket(ledger, run.id, input, key)
       set(run.id, snapshot.state.status)
     } catch (error) {
+      if (error instanceof ControlLeaseLost) throw error
       throw new RequestError(409, error instanceof Error ? error.message : 'The ruling could not be recorded.')
     }
     response.json(publicState(find(run.id)))
@@ -483,6 +493,7 @@ export async function startOrganizationControl(options: {
     try {
       head = steerOrganization(ledger, run.id, input, key).record.hash
     } catch (error) {
+      if (error instanceof ControlLeaseLost) throw error
       throw new RequestError(409, error instanceof Error ? error.message : 'The guidance could not be recorded.')
     }
     response.json({ ...publicState(run), steeringHead: head })
@@ -500,7 +511,7 @@ export async function startOrganizationControl(options: {
       queueMicrotask(pump)
     } else if (job.status === 'running') {
       if (job.intent === 'cancel' && action === 'pause') throw new RequestError(409, 'Cancellation is already pending.')
-      database.prepare('UPDATE org_jobs SET intent = ? WHERE id = ?').run(action, job.id)
+      ledger.write(() => database.prepare('UPDATE org_jobs SET intent = ? WHERE id = ?').run(action, job.id))
       running.get(job.id)?.signal.abort()
     } else if (action === 'pause' && job.status === 'queued') set(job.id, 'paused')
     else if (action === 'cancel' && ['queued', 'paused', 'awaiting-adjudication', 'failed'].includes(job.status)) set(job.id, cancelJournal(job.id))
@@ -509,6 +520,11 @@ export async function startOrganizationControl(options: {
   })
   app.use((_request, _response, next) => next(new RequestError(404, 'Unknown control-plane endpoint.')))
   app.use((error: unknown, _request: Request, response: Response, _next: NextFunction) => {
+    if (error instanceof ControlLeaseLost) {
+      response.status(503).json({ error: error.message })
+      void close().catch(() => undefined)
+      return
+    }
     const status = error instanceof RequestError ? error.status : error instanceof z.ZodError || error instanceof SyntaxError ? 400
       : typeof error === 'object' && error && 'status' in error && error.status === 413 ? 413 : 500
     response.status(status).json({ error: error instanceof RequestError ? error.message
@@ -523,22 +539,23 @@ export async function startOrganizationControl(options: {
   })
   void closed.catch(() => undefined)
   const renew = setInterval(() => {
-    try { if (!ledger.renew(serviceLease, owner)) void close().catch(() => undefined) }
-    catch { void close().catch(() => undefined) }
+    try { if (ledger.renew(serviceLease, owner)) return }
+    catch { /* The service cannot assume it still owns the lease. */ }
+    clearInterval(renew)
+    void close().catch(() => undefined)
   }, orgExecutionLeaseMs / 4)
   renew.unref()
   function close() {
     if (stopping) return stopping
     ready = false
-    clearInterval(renew)
     stopping = (async () => {
       for (const entry of running.values()) entry.signal.abort()
       await Promise.allSettled([...running.values()].map(entry => entry.task))
       if (server.listening) {
         await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
       }
+      clearInterval(renew)
       memory?.close()
-      database.close()
       ledger.release(serviceLease, owner)
       ledger.close()
     })()
