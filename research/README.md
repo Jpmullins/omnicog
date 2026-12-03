@@ -16,6 +16,7 @@ This research directory contains the scientific foundations, experimental roadma
 ## Source Brief, Engineering Audit & Review Records
 - [Suite implementation and verification](./implementation-and-verification.md) records the delivery stages, acceptance checks, and published reviews.
 - [Behavioral metrology pilot](./experiments/behavioral-metrology/README.md) records the first Experiment 0 run.
+- [Cross-family probe format pilot](./experiments/cross-family-metrology/README.md) records all 72 metered calls for a separate CPU model, including the responses the probe could not score.
 - [Paired context metrology](./experiments/paired-context-probes/README.md) adds message order, repeated sources, and incorrect partner controls.
 - [Paired verification comparison](./experiments/paired-verification/README.md) records the matched baseline and reviewer-count comparisons.
 - [Evidence memory and signed decisions](./experiments/verified-memory/README.md) records source updates and conflict resolution across runs.

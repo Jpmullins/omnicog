@@ -4,6 +4,12 @@ This pilot applies the [same six claims and probe conditions](../behavioral-metr
 
 The model card identifies SmolLM2 as a separately trained family. The checkpoint is `a10cc1512eabd3dde888204e902eca88bddb4951`. The harness uses the published chat template, a local random seed, and unconstrained sampling. The CPU backend and decoding implementation differ from the historical Qwen baseline, and these six reused claims provide a format and reliability pilot. A cross-family acceptance test requires an independent claim bank, multiple independent samples, and explicit control of backend settings. [Model card and license](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct/tree/a10cc1512eabd3dde888204e902eca88bddb4951)
 
+## Results
+
+SmolLM2 returned 39 usable booleans in 72 measured calls (54.2%). This included 17/36 neutral probes and 22/36 intervention probes. The adapter recorded 5,370 prompt tokens and 457 generated tokens. Every completion was at most 10 tokens under a 128-token ceiling. The probe runner retained all 33 unusable receipts and withheld the reliability estimate because the design requires complete cells. The historical Qwen run had 72/72 usable responses and an ICC of 0.109. The two pilots establish a response-format limitation for this SmolLM2 configuration and leave the cross-family reliability gate open. [SmolLM2 receipts](probe-run.json) · [Historical Qwen receipts](../behavioral-metrology/probe-run.json)
+
+The run used Torch `2.14.0+cu130` in CPU mode and Transformers `5.17.0`. Its canonical report SHA-256 is `dabc8c3f9df881a8eff3a0cb7da675baeddeff8a16a5582cd1e064e378ee9467`. Run `node scripts/verify-cie-evidence.mjs` to validate the planned cells, response coverage, and accounting from the archive.
+
 ## Reproduce
 
 Fetch the registered snapshot's `*.json` files and `model.safetensors` from the publisher. The runner checks the weight hash at startup. Use Python with Torch and Transformers, and start a fresh instance per study to reset the sampling seed. The research adapter serves only on loopback and uses four CPU threads.

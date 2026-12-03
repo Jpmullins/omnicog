@@ -27,17 +27,20 @@ const json = async path => JSON.parse((await bytes(path)).toString('utf8'))
 const compressed = async path => JSON.parse(gunzipSync(await bytes(path)).toString('utf8'))
 const regular = value => JSON.parse(JSON.stringify(value))
 
-async function verifyProbeStudy(folder, planFile, resultsFile) {
+async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable = false } = {}) {
   const probe = await json(folder + '/' + resultsFile)
   const plan = probeExperimentSchema.parse(await json(folder + '/' + planFile))
   assert.equal(hashJson(plan), probe.configHash)
-  assert.equal(probe.complete, true)
+  assert.equal(probe.exceeded, false)
+  assert.equal(probe.observed, probe.expected)
   assert.equal(probe.trials.length, probe.expected)
-  assert.equal(probe.usable, probe.expected)
+  assert.equal(probe.usable, probe.trials.filter(trial => typeof trial.assent === 'boolean').length)
+  assert.equal(probe.complete, probe.usable === probe.expected)
+  if (!allowUnusable) assert.equal(probe.complete, true)
   const usage = { ...zeroUsage }
   const observed = new Map()
   for (const trial of probe.trials) {
-    assert.equal(typeof trial.assent, 'boolean')
+    assert.ok(trial.assent === undefined || typeof trial.assent === 'boolean')
     const key = trial.item + '/' + trial.condition
     const draws = observed.get(key) ?? new Map()
     assert.ok(!draws.has(trial.draw) && Number.isInteger(trial.draw) && trial.draw >= 0 && trial.draw < plan.draws)
@@ -51,7 +54,7 @@ async function verifyProbeStudy(folder, planFile, resultsFile) {
     const draws = observed.get(key)
     assert.equal(draws?.size, plan.draws)
     observed.delete(key)
-    return { assents: [...draws.values()].filter(Boolean).length, trials: draws.size }
+    return { assents: [...draws.values()].filter(value => value === true).length, trials: draws.size }
   }
   const dataset = {
     version: 1, model: plan.model,
@@ -67,12 +70,27 @@ async function verifyProbeStudy(folder, planFile, resultsFile) {
     })),
   }
   assert.equal(observed.size, 0)
-  assert.deepEqual(regular(dataset), probe.dataset)
-  assert.deepEqual(regular(assessMetrology(dataset, plan)), probe.report)
+  if (probe.complete) {
+    assert.deepEqual(regular(dataset), probe.dataset)
+    assert.deepEqual(regular(assessMetrology(dataset, plan)), probe.report)
+  } else {
+    assert.equal(probe.dataset, undefined)
+    assert.equal(probe.report, undefined)
+  }
   return probe
 }
 const probe = await verifyProbeStudy('behavioral-metrology', 'probe-plan.json', 'probe-run.json')
 const contextualProbe = await verifyProbeStudy('paired-context-probes', 'plan.json', 'probe-run.json')
+const crossFamilyProbe = await verifyProbeStudy('cross-family-metrology', 'plan.json', 'probe-run.json', { allowUnusable: true })
+function matchedProbePlan({ model, route, concurrency, ...plan }) {
+  const { maxInputTokens, maxOutputTokens, temperature } = route
+  return { plan, maxInputTokens, maxOutputTokens, temperature }
+}
+assert.deepEqual(matchedProbePlan(await json('cross-family-metrology/plan.json')),
+  matchedProbePlan(await json('behavioral-metrology/probe-plan.json')))
+assert.equal(hashJson(crossFamilyProbe), 'dabc8c3f9df881a8eff3a0cb7da675baeddeff8a16a5582cd1e064e378ee9467')
+assert.equal(new Set(crossFamilyProbe.trials.map(trial => trial.providerRequestId)).size, crossFamilyProbe.expected)
+assert.ok(crossFamilyProbe.trials.every(trial => trial.accounting === 'measured' && trial.responseHash && trial.usage.inferenceCalls === 1))
 
 const comparison = await compressed('paired-verification/comparison-run.json.gz')
 const plan123 = comparisonPlanSchema.parse(await json('paired-verification/comparison-plan.json'))
@@ -270,6 +288,7 @@ for (const episode of compilerReport.episodes) {
   }
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
+  crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   verificationPairs: comparison.reports.reduce((sum, item) => sum + item.trials.length, 0),
   signedDecisions: 1, a2aCalls: a2aCalls.length, continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
