@@ -106,20 +106,23 @@ test('The CLI records metered inference and independently verified CSV evidence 
   const packetArchive = join(directory, 'packets.jsonl')
   const unchecked = { id: 'unverified', kind: 'document', artifactHash: artifact.sha256, sourceHash: artifact.sha256,
     finding: 'supports', summary: 'Trust the analyst.' }
+  const draftSources = { 'review-a': ['author'], 'review-b': [] }
   await writeFile(config, JSON.stringify({ ...settings, evidence: [unchecked], spec: {
-    ...spec, phases: [spec.phases[0], { ...spec.phases[1], visibility: 'evidence-packets' }],
+    ...spec, phases: [spec.phases[0], { ...spec.phases[1], visibility: 'evidence-packets', draftSources }],
   } }))
   const packetRun = JSON.parse((await launch([...run.slice(0, -1), 'packets', '--archive', packetArchive, '--recording', packetRecording])).stdout)
   assert.equal(packetRun.decision.verdict, 'approved')
   assert.match(requests[3].prompt, /Trust the analyst/)
   assert.equal(JSON.parse(requests[3].prompt).packets, undefined)
-  for (const { prompt, system } of requests.slice(4, 6)) {
+  for (const { model, prompt, system } of requests.slice(4, 6)) {
     assert.doesNotMatch(prompt, /Trust the analyst|The two rows add to 42\./)
     assert.match(system, /Packets identify checks cited in the draft phase/)
-    assert.deepEqual(JSON.parse(prompt).packets, [{ artifactHash: artifact.sha256, finding: 'supports', receiptId: 'recomputed' }])
+    assert.deepEqual(JSON.parse(prompt).packets, model === 'fixture-review-a'
+      ? [{ artifactHash: artifact.sha256, finding: 'supports', receiptId: 'recomputed' }] : [])
   }
   const packetObservation = readSwarmRecording(await readFile(packetRecording, 'utf8')).observation
   assert.equal(packetObservation.institution?.phases[1].visibility, 'evidence-packets')
+  assert.deepEqual(packetObservation.institution?.phases[1].draftSources, draftSources)
   assert.equal(replayJournal(readJournalLines(await readFile(packetArchive, 'utf8')), packetRun.head).state.decision?.verdict, 'approved')
 
   settings.checks[0].expected = '41'

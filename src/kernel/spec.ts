@@ -39,11 +39,13 @@ const roleSchema = z.strictObject({
 export type OrgRole = z.infer<typeof roleSchema>
 
 export const phaseVisibilitySchema = z.enum(['self-only', 'anonymized-claims', 'evidence-only', 'evidence-packets'])
+export const draftSourcesSchema = z.record(identifier, z.array(identifier).max(1024))
 const phaseSchema = z.strictObject({
   id: identifier,
   kind: z.enum(['draft', 'review', 'falsify']),
   participants: z.array(identifier).min(1).max(1024),
   visibility: phaseVisibilitySchema,
+  draftSources: draftSourcesSchema.optional(),
 })
 export type OrgPhase = z.infer<typeof phaseSchema>
 
@@ -82,6 +84,7 @@ export const orgSpecSchema = z.strictObject({
   if (new Set(spec.phases.map(phase => phase.id)).size !== spec.phases.length) addIssue(['phases'], 'Phase IDs must be unique.')
   const signers = new Set<string>()
   const scheduled = new Set<string>()
+  const draftAuthors = new Set(spec.phases[0]?.participants)
   if (spec.viability?.burn && !spec.budget[spec.viability.burn.unit]) {
     addIssue(['viability', 'burn'], 'A burn limit requires a positive budget in the selected unit.')
   }
@@ -92,6 +95,22 @@ export const orgSpecSchema = z.strictObject({
     const expectedKind = { draft: 'author', review: 'reviewer', falsify: 'falsifier' } as const
     if (new Set(phase.participants).size !== phase.participants.length) {
       addIssue(['phases', index, 'participants'], 'A role may participate only once per phase.')
+    }
+    const { draftSources } = phase
+    if (draftSources) {
+      const path = ['phases', index, 'draftSources']
+      if (index === 0 || (phase.visibility !== 'anonymized-claims' && phase.visibility !== 'evidence-packets')) {
+        addIssue(path, 'Directed draft sources require a post-draft claim or evidence packet view.')
+      }
+      if (Object.keys(draftSources).length !== phase.participants.length
+        || phase.participants.some(id => !Object.hasOwn(draftSources, id))) {
+        addIssue(path, 'Specify the draft sources for every participant in the phase.')
+      }
+      for (const [participant, authors] of Object.entries(draftSources)) {
+        if (new Set(authors).size !== authors.length || authors.some(id => !draftAuthors.has(id))) {
+          addIssue([...path, participant], 'Use distinct author IDs from the blind draft phase.')
+        }
+      }
     }
     for (const id of phase.participants) {
       if (roles.get(id)?.kind !== expectedKind[phase.kind]) {

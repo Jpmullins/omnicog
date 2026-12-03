@@ -11,6 +11,7 @@ const evidenceBoard = 'evidence'
 
 const observedPhases = (spec: OrgSpec): InstitutionObservation['phases'] => spec.phases.map(phase => ({
   id: phase.id, kind: phase.kind, visibility: phase.visibility, participants: phase.participants.length,
+  ...(phase.draftSources && { draftSources: phase.draftSources }),
 }))
 const observeRole = (role: OrgRole, at: number): ObservedAgent => ({
   id: role.id, name: role.name, group: role.kind, state: 'queued', model: role.model,

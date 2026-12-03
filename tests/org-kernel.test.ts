@@ -10,7 +10,10 @@ import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { canReserve, nextViabilityPause, peerView, reduceOrg } from '../src/kernel/reducer.js'
 import type { OrgState } from '../src/kernel/reducer.js'
 import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
+import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
+import { projectOrganization } from '../src/runtime/org-observation.js'
+import { readSwarmRecording, swarmRecording } from '../src/shared/recording.js'
 
 const artifact = { ref: 'benchmark/item-01', sha256: 'a'.repeat(64) }
 const spec = defineOrg({
@@ -107,6 +110,62 @@ test('Checked packets collapse duplicate draft citations without forwarding auth
   const result = reduceOrg(reduceOrg(falsify, assess('counter', 'reject', 'conflict')), close('verify'))
   assert.equal(result.decision?.verdict, 'rejected')
   assert.deepEqual(result.decision?.evidence, ['conflict'])
+})
+
+test('Directed draft sharing restricts claims, private receipts, and checked packets on the verified replay path', t => {
+  const review = { ...spec.phases[1], draftSources: { 'review-a': ['author-b'], 'review-b': [] } }
+  const verify = { ...spec.phases[2], visibility: 'evidence-packets', draftSources: { counter: ['author-a'] } }
+  const directed = { ...spec, budget: { ...spec.budget, toolCalls: 2 }, phases: [spec.phases[0], review, verify] }
+  const charter = defineOrg(directed)
+  const withSources = (draftSources: Record<string, string[]>) => defineOrg({ ...directed, phases: [spec.phases[0], { ...review, draftSources }, verify] })
+  assert.throws(() => withSources({ 'review-a': ['author-a'], counter: [] }), /every participant/)
+  assert.throws(() => withSources({ 'review-a': ['author-a', 'author-a'], 'review-b': [] }), /distinct author IDs/)
+  assert.throws(() => withSources({ 'review-a': ['review-b'], 'review-b': [] }), /blind draft phase/)
+  assert.throws(() => defineOrg({ ...directed, phases: [spec.phases[0], { ...review, visibility: 'evidence-only' }, verify] }), /post-draft claim/)
+
+  const ledger = new OrgLedger(':memory:')
+  t.after(() => ledger.close())
+  let head: string | null = null
+  let command = 0
+  const append = (event: OrgEvent) => {
+    head = ledger.append({ run: 'directed', command: `event-${++command}`, expectedHead: head, at: command, event }).hash
+  }
+  append({ ...opened, spec: charter })
+  append({ type: 'input.checked', receipt: receipt('check-a', 'supports') })
+  append({ type: 'input.checked', receipt: receipt('check-b', 'supports') })
+  append({ type: 'evidence.recorded', role: 'author-a', receipt: receipt('private-a', 'supports') })
+  append({ type: 'evidence.recorded', role: 'author-b', receipt: receipt('private-b', 'supports') })
+  append(claim('author-a', 'private-a', 'check-a'))
+  append(claim('author-b', 'private-b', 'check-b'))
+  append(close('draft'))
+  const cutoff = head!
+
+  const reviewing = ledger.load('directed')!.state
+  assert.deepEqual(peerView(reviewing, 'review-a').claims, [{ slot: 1, text: 'author-b first finding', evidence: ['private-b', 'check-b'] }])
+  assert.deepEqual(peerView(reviewing, 'review-a').evidence.map(entry => entry.id), ['check-a', 'check-b', 'private-b'])
+  assert.deepEqual(peerView(reviewing, 'review-b').claims, [])
+  assert.deepEqual(peerView(reviewing, 'review-b').evidence.map(entry => entry.id), ['check-a', 'check-b'])
+  assert.throws(() => append(assess('review-a', 'approve', 'private-a')), /unavailable evidence/)
+  assert.throws(() => append(assess('review-b', 'approve', 'private-b')), /unavailable evidence/)
+  append(assess('review-a', 'approve', 'private-b'))
+  append(assess('review-b', 'approve', 'check-a'))
+  append(close('review'))
+
+  const records = ledger.records('directed')
+  const stage = replayJournal(records).state
+  const view = peerView(stage, 'counter')
+  assert.deepEqual(view.packets?.map(packet => packet.receiptId), ['check-a'])
+  assert.deepEqual(view.evidence.map(entry => entry.id), ['check-a', 'check-b'])
+  const recording = readSwarmRecording(JSON.stringify(swarmRecording(projectOrganization(records))))
+  assert.deepEqual(recording.observation.institution?.phases[1].draftSources, review.draftSources)
+  assert.deepEqual(recording.observation.institution?.phases[2].draftSources, verify.draftSources)
+
+  const alternative = withSources({ 'review-a': ['author-a'], 'review-b': ['author-b'] })
+  const fork = createOrganizationFork(records, { parentHead: cutoff, child: 'alternate', spec: alternative, rationale: 'Audit the alternative draft routes.' })
+  const forked = verifyOrganizationFork(records, fork, fork.at(-1)!.hash).state
+  assert.deepEqual(peerView(forked, 'review-a').claims.map(entry => entry.evidence), [['private-a', 'check-a']])
+  assert.deepEqual(peerView(forked, 'review-b').claims.map(entry => entry.evidence), [['private-b', 'check-b']])
+  assert.deepEqual(peerView(reviewing, 'review-b').claims, [])
 })
 
 test('Adjudication requires a supported quorum and retains a grounded minority veto', () => {

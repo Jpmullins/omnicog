@@ -328,8 +328,9 @@
 .institution-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; align-items: start; }
 .institution-content { display: grid; gap: 12px; padding: 16px; min-width: 0; overflow-wrap: anywhere; }
 .institution-phases { list-style: none; margin: 0; padding: 0; display: grid; }
-.institution-phases li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-.institution-phases li span { display: grid; gap: 3px; min-width: 0; }
+.institution-phases li { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.institution-phase { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.institution-phase span { display: grid; gap: 3px; min-width: 0; }
 .institution-content small { color: var(--muted); }
 .institution-receipt { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
 .institution-receipt:last-child { border-bottom: 0; padding-bottom: 0; }

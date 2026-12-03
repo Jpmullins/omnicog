@@ -43,6 +43,7 @@ export function Institution({ history, displayed, position }: { history: Observa
   const tokens = (used?.inputTokens ?? 0) + (used?.outputTokens ?? 0)
   const limit = budget.inputTokens + budget.outputTokens
   const visibleReceipts = new Set(evidence.map(receipt => receipt.id))
+  const roleNames = new Map(history.agents.map(agent => [agent.id, agent.name]))
 
   function receiptLinks(ids: string[]) {
     return ids.map((id, index) => <span key={id}>{index > 0 && ', '}{visibleReceipts.has(id)
@@ -91,8 +92,17 @@ export function Institution({ history, displayed, position }: { history: Observa
           {forkedFrom && <p>Forked from <strong>{forkedFrom.run}</strong> after event {forkedFrom.sequence}. {forkedFrom.rationale}</p>}
           <ol className="institution-phases">
             {phases.map(phase => <li key={phase.id}>
-              <span><strong>{phase.id}</strong><small>{visibility[phase.visibility]} · {phase.participants} {phase.participants === 1 ? 'participant' : 'participants'}</small></span>
-              <small>{phase.closedAt !== undefined ? 'Closed' : phase.openedAt !== undefined ? 'Open' : 'Pending'}</small>
+              <div className="institution-phase">
+                <span><strong>{phase.id}</strong><small>{visibility[phase.visibility]} · {phase.participants} {phase.participants === 1 ? 'participant' : 'participants'}</small></span>
+                <small>{phase.closedAt !== undefined ? 'Closed' : phase.openedAt !== undefined ? 'Open' : 'Pending'}</small>
+              </div>
+              {phase.draftSources && <details className="institution-receipt">
+                <summary>Draft sharing</summary>
+                <dl>{Object.entries(phase.draftSources).map(([participant, authors]) => <div key={participant}>
+                  <dt>{roleNames.get(participant) ?? participant}</dt>
+                  <dd>{authors.length ? authors.map(author => roleNames.get(author) ?? author).join(', ') : 'Independent review'}</dd>
+                </div>)}</dl>
+              </details>}
             </li>)}
           </ol>
           {steering?.map(entry => <details key={entry.sequence} className="institution-receipt">
