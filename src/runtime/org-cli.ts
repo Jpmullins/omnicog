@@ -23,7 +23,7 @@ import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { checkInput, organizationCheck } from './org-checks.js'
-import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
+import { compileOrganization, compileRunSpecification, orgCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
@@ -35,7 +35,7 @@ import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
 import { runOrganization } from './org-runner.js'
 import { exportInstitutionTrace } from './org-trace.js'
 
-const runConfig = z.strictObject({
+const pinnedRunConfig = z.strictObject({
   spec: orgSpecSchema,
   artifact: artifactSchema,
   objective: summary,
@@ -44,8 +44,19 @@ const runConfig = z.strictObject({
   routes: z.array(orgRouteSchema).min(1).max(1024),
   concurrency: z.number().int().min(1).max(64).default(4),
 })
+const runConfig = z.union([pinnedRunConfig, pinnedRunConfig.omit({ spec: true }).extend({
+  compilation: z.strictObject({ plan: orgCompilationSchema, planHash: digest }),
+})])
 const archiveLimit = 128 * 1024 * 1024
 const configLimit = 4 * 1024 * 1024
+
+function resolveRunSpecification(config: z.infer<typeof runConfig>) {
+  if ('spec' in config) return { spec: config.spec, compilation: undefined }
+  const { plan, planHash } = config.compilation
+  const configuredRoutes = new Set(config.routes.map(route => route.id))
+  if (plan.availableRoutes.some(route => !configuredRoutes.has(route))) throw new Error('The compilation plan names unavailable routes.')
+  return compileRunSpecification(plan, planHash)
+}
 
 async function readText(path: string, limit: number) {
   const handle = await open(path, 'r')
@@ -97,7 +108,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (command === undefined || command === '--help') {
     console.log([
       'omnicog org run --input config.json --artifact artifact.txt --ledger run.sqlite --run run-id [--resume] [--archive events.jsonl] [--recording run.swarm-recording.json] [--memory memory.sqlite --subject identifier]',
-      'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl]',
+      'omnicog org verify --archive events.jsonl [--head sha256] [--parent parent.jsonl] [--compilation compilation-plan.json]',
       'omnicog org trace --archive events.jsonl --head sha256 --report trace.json',
       'omnicog org project --archive events.jsonl --recording run.swarm-recording.json [--head sha256]',
       'omnicog org probe --input probe-plan.json --report probe-run.json',
@@ -221,7 +232,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     const prefixLength = parent.findIndex(record => record.hash === parentHead) + 1
     if (!prefixLength) throw new Error('The parent archive does not contain the captured head.')
     const { state } = replayJournal(parent.slice(0, prefixLength), parentHead)
-    const config = runConfig.parse(JSON.parse(await readText(configPath, configLimit)))
+    const config = pinnedRunConfig.parse(JSON.parse(await readText(configPath, configLimit)))
     const artifactText = await readText(artifactPath, configLimit)
     if (contentHash(artifactText) !== config.artifact.sha256 || hashJson(config.artifact) !== hashJson(state.artifact)
       || config.objective !== state.objective) throw new Error('The artifact, bytes, and objective are fixed at the fork.')
@@ -266,7 +277,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     } else if (command === 'compile') {
       const result = compileOrganization(orgCompilationSchema.parse(data))
       await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
-      console.log(JSON.stringify({ output, result: result.result, specHash: result.selection?.specHash }))
+      console.log(JSON.stringify({ output, result: result.result, planHash: result.planHash, specHash: result.selection?.specHash }))
     } else if (command !== 'analyze') {
       const controller = new AbortController()
       const interrupt = () => controller.abort()
@@ -315,21 +326,31 @@ export async function runOrgCli(args: string[]): Promise<void> {
     return
   }
   if (command === 'verify' || command === 'project') {
-    const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' }, parent: { type: 'string' } } })
+    const { values } = parseArgs({ args: flags, options: { ...outputOptions, head: { type: 'string' }, parent: { type: 'string' },
+      compilation: { type: 'string' } } })
     if (command === 'verify' && values.recording) throw new Error('Use org project to create an Observatory recording.')
+    if (command === 'project' && values.compilation) throw new Error('Use org verify to verify a compilation plan.')
     const path = resolve(required(values.archive, 'archive'))
     const head = values.head === undefined ? undefined : digest.parse(values.head)
     const records = [...readJournalLines(await readText(path, archiveLimit))].map(parseRecord)
     const snapshot = values.parent ? verifyOrganizationFork(
       [...readJournalLines(await readText(resolve(values.parent), archiveLimit))].map(parseRecord), records, digest.parse(required(head, 'head')),
     ) : replayJournal(records, head)
+    if (values.compilation) {
+      const receipt = snapshot.state.compilation
+      if (!receipt) throw new Error('The journal has no compilation receipt.')
+      const plan = orgCompilationSchema.parse(JSON.parse(await readText(resolve(values.compilation), configLimit)))
+      const { compilation } = compileRunSpecification(plan, receipt.planHash)
+      if (hashJson(compilation) !== hashJson(receipt)) throw new Error('The compiler result differs from the receipt recorded in the journal.')
+    }
     if (command === 'project') {
       const output = resolve(required(values.recording, 'recording'))
       if (output === path) throw new Error('Choose a recording path different from the source journal.')
       await recording(output, records, head)
     }
     console.log(JSON.stringify({ run: snapshot.head.run, head: snapshot.head.hash, status: snapshot.state.status,
-      decision: snapshot.state.decision, docket: snapshot.state.docket, forkedFrom: snapshot.state.forkedFrom }))
+      decision: snapshot.state.decision, docket: snapshot.state.docket, forkedFrom: snapshot.state.forkedFrom,
+      compilation: snapshot.state.compilation }))
     return
   }
   if (command !== 'run') throw new Error('Choose org run, org verify, or org project.')
@@ -349,16 +370,17 @@ export async function runOrgCli(args: string[]): Promise<void> {
   const memoryPath = values.memory && resolve(values.memory)
   if (memoryPath && [input, artifact, archive, recordingOutput].includes(memoryPath)) throw new Error('Choose a distinct memory database path.')
   const config = runConfig.parse(JSON.parse(await readText(input, configLimit)))
+  const { spec, compilation } = resolveRunSpecification(config)
   const artifactText = await readText(artifact, configLimit)
   const ids = [...config.evidence, ...config.checks].map(item => item.id)
   if (new Set(ids).size !== ids.length) throw new Error('Receipt and check IDs must be unique.')
-  if (config.checks.length > config.spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
+  if (config.checks.length > spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
   const checks = checkInput(config.artifact, artifactText, config.checks)
   let memory: readonly MemoryFact[] | undefined
   if (memoryPath && values.subject) {
     const source = new EvidenceMemory(memoryPath)
     try {
-      memory = source.current({ organization: config.spec.id, subject: values.subject })
+      memory = source.current({ organization: spec.id, subject: values.subject })
         .filter(fact => fact.artifact.ref !== config.artifact.ref || fact.artifact.sha256 === config.artifact.sha256)
         .map(({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }) =>
           ({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }))
@@ -366,7 +388,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       source.close()
     }
   }
-  const models = modelRouter(config.routes, config.spec.roles, process.env)
+  const models = modelRouter(config.routes, spec.roles, process.env)
   const ledger = new OrgLedger(database)
   const controller = new AbortController()
   const interrupt = () => controller.abort(new Error('Execution was interrupted.'))
@@ -378,12 +400,12 @@ export async function runOrgCli(args: string[]): Promise<void> {
       if (prior?.state.forkedFrom) memory = prior.state.memory
     }
     const configurationHash = hashJson(memory === undefined ? config : { config, memory })
-    const { head, state } = await runOrganization(ledger, { ...config, run, artifactText, checks, memory, configurationHash,
+    const { head, state } = await runOrganization(ledger, { ...config, spec, compilation, run, artifactText, checks, memory, configurationHash,
       models, resume: values.resume, signal: controller.signal })
     if (archive) await saveOutput(archive, ledger.export(run, head.hash))
     if (recordingOutput) await recording(recordingOutput, ledger.records(run, head.hash), head.hash)
     console.log(JSON.stringify({ run, head: head.hash, status: state.status, decision: state.decision, docket: state.docket,
-      forkedFrom: state.forkedFrom, spent: state.spent }))
+      forkedFrom: state.forkedFrom, compilation: state.compilation, spent: state.spent }))
     if (state.status === 'paused') process.exitCode = 130
     if (state.status === 'budget-breached') process.exitCode = 2
   } finally {

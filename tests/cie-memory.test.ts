@@ -180,6 +180,13 @@ test('A pinned learned policy ranks only affordable, calibrated, available chart
   const selected = compileOrganization(plan)
   assert.equal(selected.selection?.specHash, expensive)
   assert.equal(selected.routing?.learned, true)
+  assert.equal(selected.calibrationAlpha, 0.0125)
+  const borderline = { ...plan, candidates: plan.candidates.map(candidate => ({ ...candidate, calibration: {
+    ...candidate.calibration!, clean: { count: 65, errors: 0 }, flawed: { count: 65, errors: 0 },
+  } })) }
+  assert.equal(compileOrganization({ ...borderline, routing: undefined }).result, 'selected')
+  assert.equal(compileOrganization(borderline).result, 'no-qualified-candidate')
+  assert.throws(() => compileOrganization({ ...plan, candidates: [plan.candidates[0], plan.candidates[0]] }), /single calibration/)
   assert.equal(compileOrganization({ ...plan, budget: spec.budget }).selection?.specHash, cheap)
   assert.equal(compileOrganization({ ...plan, availableRoutes: ['different'] }).result, 'no-qualified-candidate')
   assert.equal(compileOrganization({ ...plan, candidates: [plan.candidates[0], { spec: expanded }] }).selection?.specHash, cheap)

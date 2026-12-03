@@ -23,6 +23,12 @@ export const memoryFactSchema = z.strictObject({
 })
 export type MemoryFact = z.infer<typeof memoryFactSchema>
 
+export const compilationReceiptSchema = z.strictObject({
+  planHash: digest, reportHash: digest, specHash: digest,
+  routing: z.strictObject({ policyHash: digest, context: identifier, learned: z.boolean() }).optional(),
+})
+export type CompilationReceipt = z.infer<typeof compilationReceiptSchema>
+
 const citedEvidence = z.array(identifier).max(64).refine(ids => new Set(ids).size === ids.length, 'Each citation must be unique.')
 const claimSchema = z.strictObject({ kind: z.literal('claim'), text: summary, evidence: citedEvidence })
 const assessmentSchema = z.strictObject({
@@ -65,7 +71,8 @@ const inferenceResult = z.discriminatedUnion('kind', [
 
 export const orgEventSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('run.opened'), spec: orgSpecSchema, artifact: artifactSchema, objective: summary,
-    configurationHash: digest.optional(), memory: z.array(memoryFactSchema).max(256).optional(), forkedFrom: forkOriginSchema.optional() }),
+    configurationHash: digest.optional(), compilation: compilationReceiptSchema.optional(),
+    memory: z.array(memoryFactSchema).max(256).optional(), forkedFrom: forkOriginSchema.optional() }),
   z.strictObject({ type: z.literal('evidence.recorded'), receipt: evidenceSchema, role: identifier.optional() }),
   z.strictObject({ type: z.literal('input.checked'), receipt: evidenceSchema }),
   z.strictObject({ type: z.literal('role.submitted'), role: identifier, submission: submissionSchema }),

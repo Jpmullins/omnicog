@@ -32,7 +32,8 @@ export function createOrganizationFork(parent: readonly JournalRecord[], options
   const forkedFrom = forkOriginSchema.parse({ run: cutoff.run, head: cutoff.hash, sequence: cutoff.sequence, rationale: options.rationale })
   let previous: string | null = null
   const records = prefix.map(record => {
-    const event = record.event.type === 'run.opened' ? { ...record.event, spec, forkedFrom, configurationHash: options.configurationHash } : record.event
+    const event = record.event.type === 'run.opened'
+      ? { ...record.event, spec, forkedFrom, configurationHash: options.configurationHash, compilation: undefined } : record.event
     const next = makeRecord({ version: 1, run: child, id: record.id, sequence: record.sequence, at: record.at, previous, event })
     previous = next.hash
     return next

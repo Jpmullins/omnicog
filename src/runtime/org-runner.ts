@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { modelJson } from '../daemon/providers.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { submissionSchema } from '../kernel/events.js'
-import type { EvidenceReceipt, InferenceReceipt, MemoryFact, OrgEvent } from '../kernel/events.js'
+import type { CompilationReceipt, EvidenceReceipt, InferenceReceipt, MemoryFact, OrgEvent } from '../kernel/events.js'
 import type { JournalSnapshot } from '../kernel/journal.js'
 import { canReserve, peerView } from '../kernel/reducer.js'
 import { digest, usageSchema, zeroUsage } from '../kernel/spec.js'
@@ -34,6 +34,7 @@ export type RunOptions = {
   artifactText: string
   objective: string
   configurationHash?: string
+  compilation?: CompilationReceipt
   memory?: readonly MemoryFact[]
   evidence?: readonly EvidenceReceipt[]
   checks?: readonly EvidenceReceipt[]
@@ -114,13 +115,14 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
       if (!options.resume) throw new Error('This run already exists. Resume it explicitly or choose a new run ID.')
       if (current.state.specHash !== hashJson(options.spec) || hashJson(current.state.artifact) !== hashJson(options.artifact)
         || current.state.objective !== options.objective.trim() || current.state.configurationHash !== options.configurationHash
+        || hashJson(current.state.compilation ?? null) !== hashJson(options.compilation ?? null)
         || hashJson(current.state.memory ?? []) !== hashJson(options.memory ?? [])) {
         throw new Error('The run configuration or artifact differs from its original input.')
       }
     } else {
       if (options.resume) throw new Error('There is no saved run to resume.')
       commit({ type: 'run.opened', spec: options.spec, artifact: options.artifact, objective: options.objective,
-        configurationHash: options.configurationHash, memory: options.memory && [...options.memory] })
+        configurationHash: options.configurationHash, compilation: options.compilation, memory: options.memory && [...options.memory] })
     }
     for (const receipt of options.evidence ?? []) {
       const prior = get().state.evidence.get(receipt.id)

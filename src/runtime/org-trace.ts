@@ -67,6 +67,8 @@ export function exportInstitutionTrace(records: readonly JournalRecord[], expect
     attributes: attributes({
       'omnicog.run.id': head.run, 'omnicog.organization.id': state.spec.id, 'omnicog.run.status': state.status,
       'omnicog.run.verdict': state.decision?.verdict, 'omnicog.journal.head': head.hash, 'omnicog.artifact.sha256': state.artifact.sha256,
+      'omnicog.compilation.plan_hash': state.compilation?.planHash, 'omnicog.compilation.report_hash': state.compilation?.reportHash,
+      'omnicog.compilation.policy_hash': state.compilation?.routing?.policyHash,
       'omnicog.spend.cost_micros': state.spent.costMicros, 'omnicog.spend.inference_calls': state.spent.inferenceCalls,
       'omnicog.spend.tool_calls': state.spent.toolCalls,
     }),

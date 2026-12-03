@@ -1,5 +1,5 @@
 import { hashJson } from './canonical.js'
-import type { DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, Submission } from './events.js'
+import type { CompilationReceipt, DecisionReason, EvidenceReceipt, ForkOrigin, MemoryFact, OrgEvent, Submission } from './events.js'
 import { usageKeys, zeroUsage } from './spec.js'
 import type { ArtifactPin, OrgSpec, Usage } from './spec.js'
 
@@ -22,6 +22,7 @@ export type OrgState = {
   artifact: ArtifactPin
   objective: string
   configurationHash?: string
+  compilation?: CompilationReceipt
   memory?: readonly MemoryFact[]
   forkedFrom?: ForkOrigin
   phase: number
@@ -188,9 +189,13 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
     if (event.memory?.some(fact => fact.artifact.ref === event.artifact.ref && fact.artifact.sha256 !== event.artifact.sha256)) {
       throw new Error('A memory fact refers to an older revision of the run artifact.')
     }
+    const specHash = hashJson(event.spec)
+    if (event.compilation && (event.compilation.specHash !== specHash || event.forkedFrom)) {
+      throw new Error('A compiler receipt must match the specification of an original run.')
+    }
     return {
-      status: 'running', spec: event.spec, specHash: hashJson(event.spec), artifact: event.artifact, objective: event.objective,
-      configurationHash: event.configurationHash, memory: event.memory,
+      status: 'running', spec: event.spec, specHash, artifact: event.artifact, objective: event.objective,
+      configurationHash: event.configurationHash, compilation: event.compilation, memory: event.memory,
       forkedFrom: event.forkedFrom,
       phase: 0, outcomes: [], evidence: new Map(), reservations: new Map(), spent: { ...zeroUsage }, reserved: { ...zeroUsage },
     }
