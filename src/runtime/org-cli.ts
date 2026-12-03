@@ -422,7 +422,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (new Set(paths).size !== paths.length) throw new Error('Choose separate paths for each input and output.')
   if (Boolean(values.memory) !== Boolean(values.subject)) throw new Error('Supply --memory and --subject together.')
   const memoryPath = values.memory && resolve(values.memory)
-  if (memoryPath && [input, artifact, archive, recordingOutput].includes(memoryPath)) throw new Error('Choose a distinct memory database path.')
+  if (memoryPath && [input, artifact, database, archive, recordingOutput].includes(memoryPath)) throw new Error('Choose a distinct memory database path.')
   const config = runConfig.parse(JSON.parse(await readText(input, configLimit)))
   const { spec, compilation } = resolveRunSpecification(config)
   const reorganization = config.reorganization && compileReorganization(spec, config.reorganization, new Set(config.routes.map(route => route.id)))
@@ -432,13 +432,10 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (config.checks.length > spec.budget.toolCalls) throw new Error('The configuration exceeds its tool-call budget.')
   const checks = checkInput(config.artifact, artifactText, config.checks)
   let memory: readonly MemoryFact[] | undefined
-  if (memoryPath && values.subject) {
+  if (!values.resume && memoryPath && values.subject) {
     const source = new EvidenceMemory(memoryPath)
     try {
-      memory = source.current({ organization: spec.id, subject: values.subject })
-        .filter(fact => fact.artifact.ref !== config.artifact.ref || fact.artifact.sha256 === config.artifact.sha256)
-        .map(({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }) =>
-          ({ id, subject, predicate, column, value, artifact, journalHead, sourceHash }))
+      memory = source.snapshot({ organization: spec.id, subject: values.subject }, config.artifact)
     } finally {
       source.close()
     }
@@ -450,10 +447,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', interrupt)
   try {
-    if (values.resume && memory === undefined) {
-      const prior = ledger.load(run)
-      if (prior?.state.forkedFrom) memory = prior.state.memory
-    }
+    if (values.resume) memory = ledger.load(run)?.state.memory
     const configurationHash = hashJson(memory === undefined ? config : { config, memory })
     const { head, state } = await runOrganization(ledger, { ...config, spec, compilation, reorganization, run, artifactText, checks, memory, configurationHash,
       models, resume: values.resume, signal: controller.signal })

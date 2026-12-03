@@ -12,6 +12,7 @@ import { parseRecord, readJournalLines, replayJournal } from '../src/kernel/jour
 import { peerView } from '../src/kernel/reducer.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 import { verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
+import { EvidenceMemory } from '../src/runtime/evidence-memory.js'
 import { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } from '../src/runtime/org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from '../src/runtime/org-fork.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
@@ -36,6 +37,93 @@ const plan = {
     adjudication: { minimumApprovals: 1, minimumFamilies: 1, requireSupportingEvidence: true },
   },
 }
+
+test('A queued run preserves its verified report snapshot across source revisions and service restart', { timeout: 12_000 }, async t => {
+  const providerInputs: { artifact: { ref: string }; memory?: { predicate: string; id: string }[] }[] = []
+  let onBlocked: (() => void) | undefined
+  const model = createServer(async (request, reply) => {
+    const body = []
+    for await (const chunk of request) body.push(chunk)
+    const input = JSON.parse(Buffer.concat(body).toString())
+    providerInputs.push(JSON.parse(input.messages[1].content))
+    if (onBlocked) {
+      onBlocked()
+      onBlocked = undefined
+      return
+    }
+    const report = input.messages[0].content.includes('kind "claim"')
+      ? { kind: 'claim', text: 'The checked evidence supports the claim.', evidence: ['sum'] }
+      : { kind: 'assessment', verdict: 'approve', text: 'The independent check supports the claim.', evidence: ['sum'] }
+    reply.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(report) } }],
+      usage: { prompt_tokens: 40, completion_tokens: 25 },
+    }))
+  })
+  await new Promise<void>(resolve => model.listen(0, '127.0.0.1', resolve))
+  t.after(() => { model.closeAllConnections(); model.close() })
+  const bind = model.address()
+  assert.ok(bind && typeof bind !== 'string')
+  const routes = controlRoutesSchema.parse([{ id: 'local', kind: 'compatible', endpoint: 'http://127.0.0.1:' + bind.port + '/v1',
+    inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 4096, maxOutputTokens: 256 }])
+  const dir = await mkdtemp(join(tmpdir(), 'omnicog-control-memory-'))
+  const memoryPath = join(dir, 'memory.sqlite')
+  const submitToken = 'submit-only-token-that-is-long-enough'
+  const grants = controlGrantsSchema.parse({ version: 1, operators: [{ id: 'submitter', organization: plan.spec.id,
+    credentialEnv: 'OMNICOG_CIE_OPERATOR_SUBMIT', permissions: ['submit'] }] })
+  const settings = { path: join(dir, 'service.sqlite'), memoryPath, routes, grants,
+    credentials: { OMNICOG_CIE_OPERATOR_SUBMIT: submitToken }, token, workers: 1, port: 0 }
+  let service = await startOrganizationControl(settings)
+  t.after(async () => { await service.close(); await rm(dir, { recursive: true, force: true }) })
+  const authorization = 'Bearer ' + token
+  const submit = (configuration: unknown, key: string) => fetch(service.url + '/v1/runs', { method: 'POST',
+    headers: { authorization, 'Content-Type': 'application/json', 'Idempotency-Key': key }, body: JSON.stringify(configuration) })
+  const get = (path: string) => fetch(service.url + path, { headers: { authorization } })
+  const completed = async (id: string) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const state = await (await get('/v1/runs/' + id)).json()
+      if (state.status === 'complete') return state
+      assert.notEqual(state.status, 'failed', state.error)
+      await delay(25)
+    }
+    assert.fail('The run did not complete.')
+  }
+  const report = '<testsuite><testcase/></testsuite>'
+  const artifact = { ref: 'tests.xml', sha256: contentHash(report) }
+  const check = { kind: 'junit-tests', id: 'sum', minimumExecuted: 1, maximumFailed: 0 } as const
+  const original = await (await submit({ ...plan, artifact, artifactText: report, checks: [check] }, 'verify-report')).json()
+  const verified = await completed(original.id)
+  const archive = await get('/v1/runs/' + original.id + '/events?head=' + verified.head)
+  const scope = { organization: plan.spec.id, subject: 'release-tests' }
+  const memory = new EvidenceMemory(memoryPath)
+  t.after(() => memory.close())
+  const fact = memory.remember(scope, { expectedHead: verified.head, records: readJournalLines(await archive.text()), artifactText: report, check })
+
+  const blocked = new Promise<void>(resolve => { onBlocked = resolve })
+  assert.equal((await submit(plan, 'blocking-run')).status, 202)
+  await blocked
+  const next = { ...plan, memorySubject: scope.subject }
+  const unauthorized = await fetch(service.url + '/v1/runs', { method: 'POST', body: JSON.stringify(next),
+    headers: { authorization: 'Bearer ' + submitToken, 'Content-Type': 'application/json', 'Idempotency-Key': 'read-memory' } })
+  assert.equal(unauthorized.status, 403)
+  const queued = await (await submit(next, 'consume-memory')).json()
+  assert.equal(queued.status, 'queued')
+  memory.reviseSource(scope.organization, { ...artifact, sha256: contentHash('new test report') }, artifact.sha256)
+  assert.deepEqual(memory.current(scope), [])
+  assert.equal((await (await submit(next, 'consume-memory')).json()).id, queued.id)
+  await service.close()
+  service = await startOrganizationControl(settings)
+  const done = await completed(queued.id)
+  const recalled = await get('/v1/runs/' + queued.id + '/events?head=' + done.head)
+  const records = [...readJournalLines(await recalled.text())].map(parseRecord)
+  const snapshot = replayJournal(records, done.head)
+  assert.equal(snapshot.state.memory?.[0].id, fact.id)
+  assert.equal(projectOrganization(records, done.head).institution?.memory[0].predicate, 'junit-tests')
+  assert.ok(providerInputs.slice(-2).every(input => input.memory?.[0].id === fact.id))
+
+  const fresh = await (await submit(next, 'consume-current-memory')).json()
+  await completed(fresh.id)
+  assert.ok(providerInputs.slice(-2).every(input => input.memory === undefined))
+})
 
 test('The control API authenticates, deduplicates, signs decisions, and preserves lifecycle and adjudication across restarts', { timeout: 12_000 }, async t => {
   let inference = 0

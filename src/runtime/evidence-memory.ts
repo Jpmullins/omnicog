@@ -1,31 +1,29 @@
 import { DatabaseSync } from 'node:sqlite'
+import type { SQLOutputValue } from 'node:sqlite'
 import { z } from 'zod'
 import { canonicalJson, hashJson } from '../kernel/canonical.js'
+import { memoryFactSchema } from '../kernel/events.js'
+import type { MemoryFact } from '../kernel/events.js'
 import { replayJournal } from '../kernel/journal.js'
 import { artifactSchema, digest, identifier, summary, timestamp } from '../kernel/spec.js'
 import type { ArtifactPin } from '../kernel/spec.js'
-import { checkInput, csvTotalCheck } from './org-checks.js'
+import { evaluateInput, organizationCheck } from './org-checks.js'
+import type { OrganizationCheck } from './org-checks.js'
 
-const claimSchema = z.strictObject({
-  id: digest,
+const claimMetadata = {
   organization: identifier,
-  subject: identifier,
-  predicate: z.literal('csv-integer-total'),
-  column: z.string().min(1).max(120),
-  value: z.string().regex(/^-?[0-9]+$/),
-  artifact: artifactSchema,
-  journalHead: digest,
   evidenceId: identifier,
-  sourceHash: digest,
   recordedAt: timestamp,
   expiresAt: timestamp.optional(),
-})
+}
+const [csvFact, junitFact, sarifFact] = memoryFactSchema.options
+const claimSchema = z.discriminatedUnion('predicate', [csvFact.extend(claimMetadata), junitFact.extend(claimMetadata), sarifFact.extend(claimMetadata)])
 export type RememberedFact = z.infer<typeof claimSchema>
 type Proof = {
   records: Iterable<unknown>
   expectedHead: string
   artifactText: string
-  check: z.infer<typeof csvTotalCheck>
+  check: OrganizationCheck
 }
 
 type Scope = { organization: string; subject: string }
@@ -37,16 +35,33 @@ const auditSchema = z.strictObject({
 function checkedProof(proof: Proof, finding: 'supports' | 'contradicts') {
   const { state, head } = replayJournal(proof.records, digest.parse(proof.expectedHead))
   const wanted = finding === 'supports' ? 'approved' : 'rejected'
-  const check = csvTotalCheck.parse(proof.check)
+  const check = organizationCheck.parse(proof.check)
   if (state.status !== 'complete' || state.decision?.verdict !== wanted || !state.decision.evidence.includes(check.id)) {
     throw new Error('The decision did not adopt the required verification receipt.')
   }
   const record = state.evidence.get(check.id)
-  const [verified] = checkInput(state.artifact, proof.artifactText, [check])
-  if (!record?.checked || verified.finding !== finding || canonicalJson(record.receipt) !== canonicalJson(verified)) {
+  const [{ receipt, observation }] = evaluateInput(state.artifact, proof.artifactText, [check])
+  if (!record?.checked || receipt.finding !== finding || canonicalJson(record.receipt) !== canonicalJson(receipt)) {
     throw new Error('The evidence could not be independently reproduced from the pinned artifact.')
   }
-  return { organization: state.spec.id, artifact: state.artifact, decisionAt: head.at, receipt: record.receipt, check }
+  return { organization: state.spec.id, artifact: state.artifact, decisionAt: head.at, receipt, check, observation }
+}
+
+function claimIndex(fact: RememberedFact) {
+  if (fact.predicate === 'csv-integer-total') return { column: fact.column, value: fact.value }
+  return { column: hashJson(fact.policy), value: 'supports' }
+}
+
+function readClaim(row: Record<string, SQLOutputValue>): RememberedFact {
+  const fact = claimSchema.parse(JSON.parse(String(row.claim)))
+  const { id, recordedAt: _recordedAt, expiresAt, ...body } = fact
+  const { column, value } = claimIndex(fact)
+  if (hashJson(body) !== id || row.id !== id || row.organization !== fact.organization || row.subject !== fact.subject
+    || row.predicate !== fact.predicate || row.column_name !== column || row.value !== value || row.expires !== (expiresAt ?? null)
+    || row.artifact_ref !== fact.artifact.ref || row.artifact_hash !== fact.artifact.sha256) {
+    throw new Error('The stored memory claim does not match its proof digest and index.')
+  }
+  return fact
 }
 
 export class EvidenceMemory {
@@ -76,9 +91,9 @@ export class EvidenceMemory {
           expires INTEGER,
           status TEXT NOT NULL CHECK (status IN ('current','contested','superseded','invalidated')),
           claim TEXT NOT NULL,
+          predicate TEXT NOT NULL DEFAULT 'csv-integer-total',
           PRIMARY KEY (organization, id)
         ) STRICT;
-        CREATE INDEX IF NOT EXISTS org_memory_subject ON org_memory_claims (organization, subject, column_name, status);
         CREATE INDEX IF NOT EXISTS org_memory_source ON org_memory_claims (organization, artifact_ref, artifact_hash);
         CREATE TABLE IF NOT EXISTS org_memory_audit (
           organization TEXT NOT NULL,
@@ -89,6 +104,13 @@ export class EvidenceMemory {
           PRIMARY KEY (organization, sequence)
         ) STRICT;
       `)
+      this.transaction(() => {
+        if (!this.db.prepare('PRAGMA table_info(org_memory_claims)').all().some(column => column.name === 'predicate')) {
+          this.db.exec("ALTER TABLE org_memory_claims ADD COLUMN predicate TEXT NOT NULL DEFAULT 'csv-integer-total'")
+          this.db.exec('DROP INDEX IF EXISTS org_memory_subject')
+        }
+        this.db.exec('CREATE INDEX IF NOT EXISTS org_memory_policy ON org_memory_claims (organization, subject, predicate, column_name, status)')
+      })
     } catch (error) {
       this.db.close()
       throw error
@@ -107,33 +129,33 @@ export class EvidenceMemory {
       throw new Error('The memory record must follow the decision and have a future expiration.')
     }
     const body = {
-      organization, subject, predicate: 'csv-integer-total' as const, column: verified.check.column,
-      value: BigInt(verified.check.expected).toString(), artifact: verified.artifact, journalHead: proof.expectedHead,
+      organization, subject, ...verified.observation, artifact: verified.artifact, journalHead: proof.expectedHead,
       evidenceId: verified.receipt.id, sourceHash: verified.receipt.sourceHash,
     }
     const fact = claimSchema.parse({ ...body, id: hashJson(body), recordedAt, expiresAt: options.expiresAt })
+    const { column, value } = claimIndex(fact)
     return this.transaction(() => {
-      const prior = this.db.prepare('SELECT claim FROM org_memory_claims WHERE organization = ? AND id = ?').get(organization, fact.id)
+      const prior = this.db.prepare('SELECT * FROM org_memory_claims WHERE organization = ? AND id = ?').get(organization, fact.id)
       const source = this.source(organization, fact.artifact.ref)
       if (source !== undefined && source !== fact.artifact.sha256) throw new Error('Reconcile the source version before importing this result.')
-      if (prior) return claimSchema.parse(JSON.parse(String(prior.claim)))
+      if (prior) return readClaim(prior)
       if (source === undefined) this.setSource(organization, fact.artifact)
 
       const conflicts = this.db.prepare(`
-        SELECT id FROM org_memory_claims WHERE organization = ? AND subject = ? AND column_name = ?
+        SELECT id FROM org_memory_claims WHERE organization = ? AND subject = ? AND predicate = ? AND column_name = ?
         AND (status = 'contested' OR (status = 'current' AND value <> ? AND (expires IS NULL OR expires > ?))) ORDER BY id
-      `).all(organization, subject, fact.column, fact.value, recordedAt).map(row => String(row.id))
+      `).all(organization, subject, fact.predicate, column, value, recordedAt).map(row => String(row.id))
       const status = conflicts.length ? 'contested' : 'current'
       this.db.prepare(`
-        INSERT INTO org_memory_claims (organization,id,subject,column_name,value,artifact_ref,artifact_hash,expires,status,claim)
-        VALUES (?,?,?,?,?,?,?,?,?,?)
-      `).run(organization, fact.id, subject, fact.column, fact.value, fact.artifact.ref, fact.artifact.sha256, fact.expiresAt ?? null,
+        INSERT INTO org_memory_claims (organization,id,subject,predicate,column_name,value,artifact_ref,artifact_hash,expires,status,claim)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      `).run(organization, fact.id, subject, fact.predicate, column, value, fact.artifact.ref, fact.artifact.sha256, fact.expiresAt ?? null,
         status, canonicalJson(fact))
       if (conflicts.length) {
         this.db.prepare(`
-          UPDATE org_memory_claims SET status = 'contested' WHERE organization = ? AND subject = ? AND column_name = ?
+          UPDATE org_memory_claims SET status = 'contested' WHERE organization = ? AND subject = ? AND predicate = ? AND column_name = ?
           AND status = 'current' AND (expires IS NULL OR expires > ?)
-        `).run(organization, subject, fact.column, recordedAt)
+        `).run(organization, subject, fact.predicate, column, recordedAt)
       }
       this.audit(organization, recordedAt, 'claim.remembered', { fact, status, conflicts })
       return fact
@@ -166,12 +188,17 @@ export class EvidenceMemory {
     const verified = checkedProof(proof, 'contradicts')
     if (verified.organization !== organization) throw new Error('The run belongs to a different organization.')
     if (now < verified.decisionAt) throw new Error('The challenge must follow the recorded decision.')
+    const { observation, check } = verified
+    const column = observation.predicate === 'csv-integer-total' ? observation.column : hashJson(observation.policy)
+    const value = check.kind === 'csv-integer-total' ? BigInt(check.expected).toString() : 'supports'
     return this.transaction(() => {
+      const current = this.source(organization, verified.artifact.ref)
+      if (current !== undefined && current !== verified.artifact.sha256) throw new Error('Reconcile the source version before importing this result.')
       const affected = this.db.prepare(`
         UPDATE org_memory_claims SET status = 'contested'
-        WHERE organization = ? AND subject = ? AND column_name = ? AND value = ? AND status = 'current'
+        WHERE organization = ? AND subject = ? AND predicate = ? AND column_name = ? AND value = ? AND status = 'current'
         AND (expires IS NULL OR expires > ?) RETURNING id
-      `).all(organization, subject, verified.check.column, BigInt(verified.check.expected).toString(), now)
+      `).all(organization, subject, observation.predicate, column, value, now)
         .map(row => String(row.id)).sort()
       if (affected.length) this.audit(organization, now, 'claim.challenged', {
         subject, artifact: verified.artifact, receipt: verified.receipt.sourceHash, journalHead: proof.expectedHead, affected,
@@ -188,14 +215,16 @@ export class EvidenceMemory {
     timestamp.parse(now)
     this.transaction(() => {
       const row = this.db.prepare(`
-        SELECT column_name FROM org_memory_claims WHERE organization = ? AND subject = ? AND id = ?
+        SELECT * FROM org_memory_claims WHERE organization = ? AND subject = ? AND id = ?
         AND status = 'contested' AND (expires IS NULL OR expires > ?)
       `).get(organization, subject, id, now)
       if (!row) throw new Error('Choose a current contested claim for this subject.')
+      const fact = readClaim(row)
+      const { column } = claimIndex(fact)
       const superseded = this.db.prepare(`
-        UPDATE org_memory_claims SET status = 'superseded' WHERE organization = ? AND subject = ? AND column_name = ?
+        UPDATE org_memory_claims SET status = 'superseded' WHERE organization = ? AND subject = ? AND predicate = ? AND column_name = ?
         AND id <> ? AND status IN ('current','contested') RETURNING id
-      `).all(organization, subject, String(row.column_name), id).map(value => String(value.id)).sort()
+      `).all(organization, subject, fact.predicate, column, id).map(value => String(value.id)).sort()
       this.db.prepare("UPDATE org_memory_claims SET status = 'current' WHERE organization = ? AND id = ?").run(organization, id)
       this.audit(organization, now, 'claim.adjudicated', { id, subject, reason: explanation, superseded })
     })
@@ -203,12 +232,18 @@ export class EvidenceMemory {
 
   current(scope: Scope, now = Date.now()): RememberedFact[] {
     return this.db.prepare(`
-      SELECT m.claim FROM org_memory_claims m JOIN org_memory_sources s ON s.organization = m.organization
+      SELECT m.* FROM org_memory_claims m JOIN org_memory_sources s ON s.organization = m.organization
       AND s.ref = m.artifact_ref AND s.digest = m.artifact_hash
       WHERE m.organization = ? AND m.subject = ? AND m.status = 'current'
       AND (m.expires IS NULL OR m.expires > ?) ORDER BY m.id
     `).all(identifier.parse(scope.organization), identifier.parse(scope.subject), timestamp.parse(now))
-      .map(row => claimSchema.parse(JSON.parse(String(row.claim))))
+      .map(readClaim)
+  }
+
+  snapshot(scope: Scope, artifact: ArtifactPin, now = Date.now()): MemoryFact[] {
+    return this.current(scope, now)
+      .filter(fact => fact.artifact.ref !== artifact.ref || fact.artifact.sha256 === artifact.sha256)
+      .map(({ organization: _organization, evidenceId: _evidenceId, recordedAt: _recordedAt, expiresAt: _expiresAt, ...fact }) => fact)
   }
 
   history(organizationId: string, expectedHead?: string) {

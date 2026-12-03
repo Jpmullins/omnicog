@@ -14,8 +14,9 @@ export const csvTotalCheck = z.strictObject({
   expected: wholeNumber,
 })
 export const organizationCheck = z.discriminatedUnion('kind', [csvTotalCheck, junitCheck, sarifCheck])
+export type OrganizationCheck = z.infer<typeof organizationCheck>
 
-export function checkInput(artifact: ArtifactPin, text: string, checks: z.infer<typeof organizationCheck>[]): EvidenceReceipt[] {
+export function evaluateInput(artifact: ArtifactPin, text: string, checks: readonly OrganizationCheck[]) {
   if (!checks.length) return []
   if (contentHash(text) !== artifact.sha256) throw new Error('The file does not match the pinned artifact digest.')
   let csv: ReturnType<typeof readDataset> | undefined
@@ -24,21 +25,25 @@ export function checkInput(artifact: ArtifactPin, text: string, checks: z.infer<
   return checks.map(check => {
     if (check.kind === 'junit-tests') {
       const counts = junit ??= readJUnit(text)
-      return { id: check.id, kind: 'test', artifactHash: artifact.sha256,
+      const receipt: EvidenceReceipt = { id: check.id, kind: 'test', artifactHash: artifact.sha256,
         sourceHash: hashJson({ check, counts, artifact: artifact.sha256, implementation: 'junit-tests/1' }),
         finding: counts.failed > check.maximumFailed ? 'contradicts' : counts.executed < check.minimumExecuted ? 'inconclusive' : 'supports',
         summary: 'Counted ' + counts.executed + ' executed tests, ' + counts.failed + ' failures, and ' + counts.skipped + ' skipped tests.',
       }
+      return { receipt, observation: { predicate: check.kind, policy: { minimumExecuted: check.minimumExecuted, maximumFailed: check.maximumFailed },
+        counts: { executed: counts.executed, failed: counts.failed, skipped: counts.skipped } } }
     }
     if (check.kind === 'sarif-findings') {
       const counts = sarif ??= readSarif(text)
-      return { id: check.id, kind: 'computation', artifactHash: artifact.sha256,
+      const receipt: EvidenceReceipt = { id: check.id, kind: 'computation', artifactHash: artifact.sha256,
         sourceHash: hashJson({ check, counts, artifact: artifact.sha256, implementation: 'sarif-findings/1' }),
         finding: counts.failedInvocations ? 'inconclusive'
           : counts.errors > check.maximumErrors || counts.warnings > check.maximumWarnings ? 'contradicts' : 'supports',
         summary: 'Counted ' + counts.errors + ' errors and ' + counts.warnings + ' warnings in ' + counts.runs + ' tool runs with '
           + counts.failedInvocations + ' failed invocations.',
       }
+      return { receipt, observation: { predicate: check.kind, policy: { maximumErrors: check.maximumErrors, maximumWarnings: check.maximumWarnings },
+        counts: { runs: counts.runs, errors: counts.errors, warnings: counts.warnings } } }
     }
     const dataset = csv ??= readDataset({ name: 'Organization input', text })
     const column = dataset.columns.indexOf(check.column)
@@ -49,11 +54,16 @@ export function checkInput(artifact: ArtifactPin, text: string, checks: z.infer<
       return sum + BigInt(value.data)
     }, 0n).toString()
     const matches = BigInt(total) === BigInt(check.expected)
-    return { id: check.id, kind: 'computation', artifactHash: artifact.sha256,
+    const receipt: EvidenceReceipt = { id: check.id, kind: 'computation', artifactHash: artifact.sha256,
       sourceHash: hashJson({ check, total, artifact: artifact.sha256, implementation: 'csv-integer-total/1' }),
       finding: matches ? 'supports' : 'contradicts',
       summary: 'Recomputed the total for column ' + check.column + ' across ' + dataset.rows.length + ' rows. Expected '
         + check.expected + ' and obtained ' + total + '.',
     }
+    return { receipt, observation: { predicate: check.kind, column: check.column, value: total } }
   })
+}
+
+export function checkInput(artifact: ArtifactPin, text: string, checks: readonly OrganizationCheck[]): EvidenceReceipt[] {
+  return evaluateInput(artifact, text, checks).map(result => result.receipt)
 }

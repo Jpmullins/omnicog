@@ -11,16 +11,27 @@ export const evidenceSchema = z.strictObject({
 })
 export type EvidenceReceipt = z.infer<typeof evidenceSchema>
 
-export const memoryFactSchema = z.strictObject({
+const memoryFactBase = z.strictObject({
   id: digest,
   subject: identifier,
-  predicate: z.literal('csv-integer-total'),
-  column: z.string().min(1).max(120),
-  value: z.string().max(44).regex(/^-?[0-9]+$/),
+})
+const memoryReferences = {
   artifact: artifactSchema,
   journalHead: digest,
   sourceHash: digest,
-})
+}
+const reportPolicyCount = z.number().int().min(0).max(100_000)
+export const junitPolicySchema = z.strictObject({ minimumExecuted: reportPolicyCount.min(1), maximumFailed: reportPolicyCount })
+export const sarifPolicySchema = z.strictObject({ maximumErrors: reportPolicyCount, maximumWarnings: reportPolicyCount })
+const sarifResultCount = z.number().int().min(0).max(1024 * 100_000)
+export const memoryFactSchema = z.discriminatedUnion('predicate', [
+  memoryFactBase.extend({ predicate: z.literal('csv-integer-total'), column: z.string().min(1).max(120),
+    value: z.string().max(44).regex(/^-?[0-9]+$/), ...memoryReferences }),
+  memoryFactBase.extend({ predicate: z.literal('junit-tests'), policy: junitPolicySchema,
+    counts: z.strictObject({ executed: reportPolicyCount, failed: reportPolicyCount, skipped: reportPolicyCount }), ...memoryReferences }),
+  memoryFactBase.extend({ predicate: z.literal('sarif-findings'), policy: sarifPolicySchema,
+    counts: z.strictObject({ runs: z.number().int().min(1).max(1024), errors: sarifResultCount, warnings: sarifResultCount }), ...memoryReferences }),
+])
 export type MemoryFact = z.infer<typeof memoryFactSchema>
 
 export const compilationReceiptSchema = z.strictObject({

@@ -17,6 +17,7 @@ test('The desktop validates and persists institutional journal imports with repl
   const recording = readSwarmRecording(session.command({ type: 'read', id: imported.recording.id }).text!)
   const completed = recording.observation.institution!
   assert.equal(completed.decision?.verdict, 'approved')
+  assert.ok(completed.memory[0]?.predicate === 'csv-integer-total')
   assert.equal(completed.memory[0].value, '42')
   assert.equal(completed.evidence[0].finding, 'supports')
   assert.equal(completed.spending.at(-1)?.total.inferenceCalls, 3)
@@ -25,6 +26,7 @@ test('The desktop validates and persists institutional journal imports with repl
   assert.equal(earlier.decision, undefined)
   assert.equal(earlier.phases[1].openedAt, undefined)
   assert.equal(earlier.spending.at(-1)?.total.inferenceCalls, 0)
+  assert.ok(earlier.memory[0]?.predicate === 'csv-integer-total')
   assert.equal(earlier.memory[0].value, '42')
   session.command({ type: 'location', location: {
     page: 'swarms', selected: imported.recording.id, tab: 'institution', cursor: completed.startedAt,

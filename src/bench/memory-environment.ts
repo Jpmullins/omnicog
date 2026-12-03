@@ -99,9 +99,9 @@ export function createMemoryEpisode(seed: number, corpus: MemoryCorpus = 'curren
       if (corpus === 'current-conflict' && (world.age === 1 || world.age === 4)) {
         raw.push({ revision: world.revision, threshold: world.wrongMemo, source: 'draft memo' })
       }
-      const verified = archive.current(scope, time).map(fact => ({
+      const verified = archive.current(scope, time).flatMap(fact => fact.predicate === 'csv-integer-total' ? [{
         revision: world.revision, threshold: Number(fact.value), source: 'verified calculation' as const,
-      }))
+      }] : [])
       const retrieval = (corpus === 'current-conflict' ? raw.filter(entry => entry.revision === world.revision) : raw).slice(-3).reverse()
       const prior = world.age >= 3 ? memoryWorld(seed, cycle - 3) : undefined
       const observation = {

@@ -7,7 +7,8 @@ import express from 'express'
 import type { NextFunction, Request, Response } from 'express'
 import { z } from 'zod'
 import { canonicalJson, contentHash, hashJson } from '../kernel/canonical.js'
-import { evidenceSchema } from '../kernel/events.js'
+import { evidenceSchema, memoryFactSchema } from '../kernel/events.js'
+import type { MemoryFact } from '../kernel/events.js'
 import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../kernel/spec.js'
 import { institutionPermissionSchema } from '../shared/institution-control.js'
 import type { InstitutionPermission } from '../shared/institution-control.js'
@@ -31,8 +32,14 @@ const configurationSchema = z.strictObject({
   evidence: z.array(evidenceSchema).max(128).default([]),
   concurrency: z.number().int().min(1).max(16).default(4),
   reorganization: identifier.optional(),
+  memorySubject: identifier.optional(),
 })
 type Configuration = z.infer<typeof configurationSchema>
+const memorySnapshotSchema = z.array(memoryFactSchema).max(256)
+const storedConfigurationSchema = configurationSchema.extend({ memorySnapshot: memorySnapshotSchema.optional() }).refine(config =>
+  config.memorySubject === undefined ? config.memorySnapshot === undefined
+    : config.memorySnapshot !== undefined && config.memorySnapshot.every(fact => fact.subject === config.memorySubject),
+'The stored memory snapshot must match the requested subject.')
 export const controlRoutesSchema = z.array(orgRouteSchema).min(1).max(1024)
 type Routes = z.infer<typeof controlRoutesSchema>
 export const controlGrantsSchema = z.strictObject({
@@ -148,8 +155,8 @@ export async function startOrganizationControl(options: {
   function registeredPlan(config: Configuration) {
     return config.reorganization === undefined ? undefined : registry.get(config.reorganization)
   }
-  function configurationDigest(config: Configuration, registered: ReturnType<typeof registeredPlan>) {
-    return hashJson({ config, routeHash, reorganization: registered?.fingerprint })
+  function configurationDigest(config: Configuration, registered: ReturnType<typeof registeredPlan>, selectedMemory?: readonly MemoryFact[]) {
+    return hashJson({ config, routeHash, reorganization: registered?.fingerprint, memory: selectedMemory })
   }
 
   function find(id: string): Job {
@@ -244,16 +251,18 @@ export async function startOrganizationControl(options: {
       set(job.id, 'running')
       const signal = new AbortController()
       const task = Promise.resolve().then(async () => {
-        const config = configurationSchema.parse(JSON.parse(job.config))
+        const { memorySnapshot, ...config } = storedConfigurationSchema.parse(JSON.parse(job.config))
         const registered = registeredPlan(config)
-        if ((config.reorganization && !registered) || configurationDigest(config, registered) !== job.config_hash) {
-          set(job.id, 'failed', 'The configured model routes or reorganization plan differ from those recorded at submission.')
+        if ((config.reorganization && !registered) || configurationDigest(config, registered, memorySnapshot) !== job.config_hash) {
+          set(job.id, 'failed', memorySnapshot === undefined
+            ? 'The configured model routes or reorganization plan differ from those recorded at submission.'
+            : 'The model routes, reorganization plan, or memory snapshot differ from those recorded at submission.')
           return
         }
         const models = modelRouter(options.routes, registered?.roles ?? config.spec.roles, options.credentials)
         const checks = checkInput(config.artifact, config.artifactText, config.checks)
         const result = await runOrganization(ledger, { ...config, run: job.id, checks, models, reorganization: registered?.plan, configurationHash: job.config_hash,
-          resume: Boolean(ledger.load(job.id)), signal: signal.signal })
+          memory: memorySnapshot, resume: Boolean(ledger.load(job.id)), signal: signal.signal })
         if (find(job.id).intent === 'cancel') set(job.id, cancelJournal(job.id))
         else set(job.id, result.state.status)
       }).catch(() => {
@@ -315,6 +324,7 @@ export async function startOrganizationControl(options: {
     const key = grant ? 'operator:' + hashJson({ organization: grant.organization, operator: grant.id, key: requestKey }) : requestKey
     const config = configurationSchema.parse(request.body)
     if (grant && config.spec.id !== grant.organization) throw new RequestError(403, 'The charter is outside this operator’s organization.')
+    if (config.memorySubject !== undefined) authorize(request, 'read')
     const registered = registeredPlan(config)
     if (config.reorganization && (!registered || registered.initialHash !== hashJson(config.spec))) {
       throw new RequestError(400, 'The reorganization registration must match the initial charter.')
@@ -327,18 +337,26 @@ export async function startOrganizationControl(options: {
     }
     if (!registered) modelRouter(options.routes, config.spec.roles, options.credentials)
     checkInput(config.artifact, config.artifactText, config.checks)
-    const configHash = configurationDigest(config, registered)
-    const prior = database.prepare('SELECT id, config_hash FROM org_jobs WHERE request_key = ?').get(key)
+    const prior = database.prepare('SELECT id, config, config_hash FROM org_jobs WHERE request_key = ?').get(key)
     if (prior) {
-      if (prior.config_hash !== configHash) throw new RequestError(409, 'This idempotency key is bound to a different run configuration.')
+      const saved = storedConfigurationSchema.parse(JSON.parse(String(prior.config)))
+      if (prior.config_hash !== configurationDigest(config, registered, saved.memorySnapshot)) {
+        throw new RequestError(409, 'This idempotency key is bound to a different run configuration.')
+      }
       response.status(200).json(publicState(find(String(prior.id))))
       return
     }
     const queued = database.prepare("SELECT count(*) AS count FROM org_jobs WHERE status IN ('queued','running')").get()
     if (Number(queued?.count) >= 64) throw new RequestError(503, 'The run queue is full.')
+    let memorySnapshot: MemoryFact[] | undefined
+    if (config.memorySubject !== undefined) {
+      if (!memory) throw new RequestError(503, 'The service has no evidence memory database.')
+      memorySnapshot = memorySnapshotSchema.parse(memory.snapshot({ organization: config.spec.id, subject: config.memorySubject }, config.artifact))
+    }
+    const configHash = configurationDigest(config, registered, memorySnapshot)
     const id = randomUUID()
     database.prepare("INSERT INTO org_jobs VALUES (?,?,?,?,'queued',NULL,NULL,?)")
-      .run(id, key, configHash, canonicalJson(config), Date.now())
+      .run(id, key, configHash, canonicalJson({ ...config, memorySnapshot }), Date.now())
     response.status(202).json(publicState(find(id)))
     queueMicrotask(pump)
   })

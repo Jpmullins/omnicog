@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
-import { contentHash, hashJson } from '../src/kernel/canonical.js'
+import { canonicalJson, contentHash, hashJson } from '../src/kernel/canonical.js'
 import type { OrgEvent } from '../src/kernel/events.js'
 import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
 import { EvidenceMemory } from '../src/runtime/evidence-memory.js'
 import { issueOrganizationCertificate, verifyOrganizationCertificate } from '../src/runtime/org-certificate.js'
 import { checkInput } from '../src/runtime/org-checks.js'
+import type { OrganizationCheck } from '../src/runtime/org-checks.js'
 import { compileOrganization, orgCompilationSchema } from '../src/runtime/org-compiler.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
 import { charterPolicyTrainingSchema, fitCharterPolicy } from '../src/runtime/org-policy.js'
@@ -31,18 +34,22 @@ const spec = defineOrg({
 
 function journal(run: string, ref: string, value: number, expected: number) {
   const artifactText = 'sample,value\na,' + value + '\n'
-  const artifact = { ref, sha256: contentHash(artifactText) }
   const check = { id: 'check', kind: 'csv-integer-total' as const, column: 'value', expected: String(expected) }
+  return checkedJournal(run, ref, artifactText, check)
+}
+
+function checkedJournal<Check extends OrganizationCheck>(run: string, ref: string, artifactText: string, check: Check) {
+  const artifact = { ref, sha256: contentHash(artifactText) }
   const [receipt] = checkInput(artifact, artifactText, [check])
   const ledger = new OrgLedger(':memory:')
   try {
     const events: OrgEvent[] = [
       { type: 'run.opened', spec, artifact, objective: 'Verify the total.' },
       { type: 'input.checked', receipt },
-      { type: 'role.submitted', role: 'author', submission: { kind: 'claim', text: 'Recorded the details.', evidence: ['check'] } },
+      { type: 'role.submitted', role: 'author', submission: { kind: 'claim', text: 'Recorded the details.', evidence: [check.id] } },
       { type: 'phase.closed', phase: 'draft' },
       { type: 'role.submitted', role: 'reviewer', submission: { kind: 'assessment', text: 'Verified the result.',
-        evidence: ['check'], verdict: value === expected ? 'approve' : 'reject' } },
+        evidence: [check.id], verdict: receipt.finding === 'supports' ? 'approve' : receipt.finding === 'contradicts' ? 'reject' : 'abstain' } },
       { type: 'phase.closed', phase: 'review' },
     ]
     let previous: string | null = null
@@ -55,6 +62,68 @@ function journal(run: string, ref: string, value: number, expected: number) {
     ledger.close()
   }
 }
+
+test('Report memory retains measured counts and applies challenges only to the matching policy', t => {
+  const memory = new EvidenceMemory(':memory:')
+  t.after(() => memory.close())
+  const junit = { kind: 'junit-tests', id: 'tests', minimumExecuted: 1, maximumFailed: 0 } as const
+  const sarif = { kind: 'sarif-findings', id: 'analysis', maximumErrors: 0, maximumWarnings: 1 } as const
+  const approved = checkedJournal('original-junit', 'tests-a.xml', '<testsuite><testcase/></testsuite>', junit)
+  const larger = checkedJournal('larger-junit', 'tests-b.xml', '<testsuite><testcase/><testcase/><testcase><skipped/></testcase></testsuite>', junit)
+  const alternative = checkedJournal('strict-junit', 'tests-b.xml', larger.artifactText, { ...junit, minimumExecuted: 2 })
+  const report = checkedJournal('approved-sarif', 'findings-a.sarif', '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"fixture"}},"results":[{"level":"warning"}]}]}', sarif)
+  const first = memory.remember(scope, approved, { now: 20 })
+  const second = memory.remember(scope, larger, { now: 21 })
+  const stricter = memory.remember(scope, alternative, { now: 22 })
+  const analysis = memory.remember(scope, report, { now: 23 })
+  assert.ok(second.predicate === 'junit-tests' && analysis.predicate === 'sarif-findings')
+  assert.deepEqual(second.counts, { executed: 2, failed: 0, skipped: 1 })
+  assert.deepEqual(analysis.counts, { runs: 1, errors: 0, warnings: 1 })
+  assert.equal(memory.current(scope, 24).length, 4)
+  assert.throws(() => memory.remember(scope, { ...approved, check: { ...junit, maximumFailed: 1 } }, { now: 24 }), /independently reproduced/)
+  const failed = checkedJournal('failed-junit', 'tests-c.xml', '<testsuite><testcase><failure/></testcase></testsuite>', junit)
+  assert.throws(() => memory.remember(scope, failed, { now: 24 }), /required verification receipt/)
+  assert.equal(memory.challenge(scope, failed, 24), 2)
+  assert.deepEqual(memory.current(scope, 25).map(fact => fact.id).sort(), [analysis.id, stricter.id].sort())
+  memory.resolve(scope, second.id, 'Use the complete test report for this release.', 26)
+  assert.equal(memory.current(scope, 27).some(fact => fact.id === first.id), false)
+  const revised = { ...larger.artifact, sha256: contentHash('updated report') }
+  assert.equal(memory.reviseSource(scope.organization, revised, larger.artifact.sha256, 28), 2)
+  assert.deepEqual(memory.snapshot(scope, revised, 29).map(fact => fact.id), [analysis.id])
+  assert.throws(() => memory.remember(scope, larger, { now: 30 }), /Reconcile the source/)
+})
+
+test('Report imports extend an existing CSV memory database without changing its claims or audit', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'omnicog-report-memory-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const database = join(dir, 'memory.sqlite')
+  const first = new EvidenceMemory(database)
+  const csv = first.remember(scope, journal('legacy', 'totals.csv', 42, 42), { now: 20 })
+  const audit = first.history(scope.organization)
+  first.close()
+  const legacy = new DatabaseSync(database)
+  try {
+    legacy.exec('DROP INDEX org_memory_policy; ALTER TABLE org_memory_claims DROP COLUMN predicate;'
+      + 'CREATE INDEX org_memory_subject ON org_memory_claims (organization, subject, column_name, status)')
+  } finally { legacy.close() }
+
+  const junit = { kind: 'junit-tests', id: 'tests', minimumExecuted: 1, maximumFailed: 0 } as const
+  const report = checkedJournal('recorded-junit', 'results.xml', '<testsuite><testcase/></testsuite>', junit)
+  const paths = { artifact: join(dir, 'results.xml'), archive: join(dir, 'report.jsonl'), check: join(dir, 'check.json') }
+  writeFileSync(paths.artifact, report.artifactText)
+  writeFileSync(paths.archive, report.records.map(record => JSON.stringify(record)).join('\n') + '\n')
+  writeFileSync(paths.check, JSON.stringify(junit))
+  const imported = JSON.parse(execFileSync(process.execPath, [new URL('../src/daemon/cli.js', import.meta.url).pathname,
+    'org', 'memory', 'remember', '--database', database, '--organization', scope.organization, '--subject', scope.subject,
+    '--archive', paths.archive, '--head', report.expectedHead, '--artifact', paths.artifact, '--check-file', paths.check,
+  ], { encoding: 'utf8' }))
+  const restarted = new EvidenceMemory(database)
+  t.after(() => restarted.close())
+  assert.equal(imported.predicate, 'junit-tests')
+  assert.equal(canonicalJson(restarted.current(scope).find(fact => fact.id === csv.id)), canonicalJson(csv))
+  assert.deepEqual(restarted.current(scope).find(fact => fact.id === imported.id), imported)
+  assert.deepEqual(restarted.history(scope.organization).slice(0, 1), audit)
+})
 
 test('Signed decisions pin the trusted issuer, journal, artifact and validity window', () => {
   const archive = journal('approved', 'report-a', 42, 42)
@@ -88,7 +157,9 @@ test('Memory verifies source bytes, survives restart and invalidates outdated ve
   memory.close()
   const restarted = new EvidenceMemory(path)
   t.after(() => restarted.close())
-  assert.equal(restarted.current(scope, 24)[0].value, '42')
+  const [stored] = restarted.current(scope, 24)
+  assert.ok(stored?.predicate === 'csv-integer-total')
+  assert.equal(stored.value, '42')
   assert.throws(() => restarted.remember(scope, revised, { now: 25 }), /Reconcile the source/)
   assert.equal(restarted.reviseSource(scope.organization, revised.artifact, original.artifact.sha256, 25), 1)
   assert.deepEqual(restarted.current(scope, 26), [])
@@ -209,7 +280,9 @@ test('One hundred evolving source revisions never return a superseded verificati
       assert.deepEqual(memory.current(scope, observedAt), [])
     }
     memory.remember(scope, next, { now: observedAt + 1 })
-    assert.deepEqual(memory.current(scope, observedAt + 2).map(fact => fact.value), [String(100 + episode)])
+    const [fact] = memory.current(scope, observedAt + 2)
+    assert.ok(fact?.predicate === 'csv-integer-total')
+    assert.equal(fact.value, String(100 + episode))
     previous = next.artifact.sha256
   }
   assert.equal(memory.history(scope.organization).length, 199)

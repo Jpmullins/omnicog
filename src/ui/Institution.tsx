@@ -106,8 +106,14 @@ export function Institution({ history, displayed, position }: { history: Observa
       <div className="panel-title"><span id="institution-memory"><Archive size={16} /> Inherited evidence</span></div>
       <div className="institution-content">
         {memory.map(fact => <details key={fact.id} className="institution-receipt">
-          <summary><strong>{fact.column} total = {fact.value}</strong><small>{fact.artifact.ref}</small></summary>
+          <summary><strong>{fact.predicate === 'csv-integer-total' ? `${fact.column} total = ${fact.value}`
+            : fact.predicate === 'junit-tests' ? `JUnit · ${fact.counts.executed} executed, ${fact.counts.failed} failed`
+            : `SARIF · ${fact.counts.errors} errors, ${fact.counts.warnings} warnings`}</strong><small>{fact.artifact.ref}</small></summary>
           <dl><dt>Source SHA-256</dt><dd><code>{fact.artifact.sha256}</code></dd>
+            {fact.predicate === 'junit-tests' && <><dt>Approved test policy</dt>
+              <dd>{fact.policy.minimumExecuted} minimum executed · {fact.policy.maximumFailed} maximum failed · {fact.counts.skipped} skipped</dd></>}
+            {fact.predicate === 'sarif-findings' && <><dt>Approved findings policy</dt>
+              <dd>{fact.policy.maximumErrors} maximum errors · {fact.policy.maximumWarnings} maximum warnings · {fact.counts.runs} tool runs</dd></>}
             <dt>Verifying journal head</dt><dd><code>{fact.journalHead}</code></dd></dl>
         </details>)}
       </div>

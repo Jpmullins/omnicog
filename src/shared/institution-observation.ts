@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { decisionReasonSchema, degradedQuorumSchema, docketRulingSchema, forkOriginSchema, operatorGuidanceSchema, viabilitySignalsSchema } from '../kernel/events.js'
+import { decisionReasonSchema, degradedQuorumSchema, docketRulingSchema, forkOriginSchema, memoryFactSchema, operatorGuidanceSchema, viabilitySignalsSchema } from '../kernel/events.js'
 import { degradedQuorumPolicySchema } from '../kernel/spec.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
@@ -31,10 +31,7 @@ export const institutionObservationSchema = z.strictObject({
   budget: counts,
   charterHistory: z.array(z.strictObject({ until: timestamp, specHash: digest, approvalRule, phases, budget: counts })).max(64).optional(),
   spending: z.array(z.strictObject({ at: timestamp, total: counts })).max(200_000),
-  memory: z.array(z.strictObject({
-    id: digest, subject: id, predicate: z.literal('csv-integer-total'), column: z.string().min(1).max(120), value: z.string().min(1).max(44),
-    artifact, journalHead: digest, sourceHash: digest,
-  })).max(256),
+  memory: z.array(memoryFactSchema).max(256),
   evidence: z.array(z.strictObject({
     id, at: timestamp, kind: z.enum(['document', 'computation', 'test', 'human-review']),
     finding: z.enum(['supports', 'contradicts', 'inconclusive']),

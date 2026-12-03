@@ -1,13 +1,14 @@
 import { SaxesParser } from 'saxes'
 import { z } from 'zod'
+import { junitPolicySchema, sarifPolicySchema } from '../kernel/events.js'
 import { identifier } from '../kernel/spec.js'
 
-const findingsCount = z.number().int().min(0).max(100_000)
-export const junitCheck = z.strictObject({
-  id: identifier, kind: z.literal('junit-tests'), minimumExecuted: findingsCount.min(1), maximumFailed: findingsCount.default(0),
+export const junitCheck = junitPolicySchema.extend({
+  id: identifier, kind: z.literal('junit-tests'), maximumFailed: junitPolicySchema.shape.maximumFailed.default(0),
 })
-export const sarifCheck = z.strictObject({
-  id: identifier, kind: z.literal('sarif-findings'), maximumErrors: findingsCount.default(0), maximumWarnings: findingsCount.default(0),
+export const sarifCheck = sarifPolicySchema.extend({
+  id: identifier, kind: z.literal('sarif-findings'), maximumErrors: sarifPolicySchema.shape.maximumErrors.default(0),
+  maximumWarnings: sarifPolicySchema.shape.maximumWarnings.default(0),
 })
 
 const sarifReport = z.object({

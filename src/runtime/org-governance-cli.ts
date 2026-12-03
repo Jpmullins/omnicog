@@ -5,7 +5,7 @@ import { parseRecord, readJournalLines } from '../kernel/journal.js'
 import { digest, identifier } from '../kernel/spec.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { issueOrganizationCertificate, verifyOrganizationCertificate } from './org-certificate.js'
-import { csvTotalCheck } from './org-checks.js'
+import { csvTotalCheck, organizationCheck } from './org-checks.js'
 
 type Files = {
   read: (path: string, limit: number) => Promise<string>
@@ -59,6 +59,7 @@ export async function memoryCommand(args: string[], files: Files) {
   const { values } = parseArgs({ args: flags, options: {
     database: { type: 'string' }, organization: { type: 'string' }, subject: { type: 'string' },
     archive: { type: 'string' }, head: { type: 'string' }, artifact: { type: 'string' }, check: { type: 'string' },
+    'check-file': { type: 'string' },
     column: { type: 'string' }, expected: { type: 'string' }, 'expires-in-hours': { type: 'string' },
     ref: { type: 'string' }, previous: { type: 'string' }, sha256: { type: 'string' },
     claim: { type: 'string' }, reason: { type: 'string' },
@@ -66,16 +67,16 @@ export async function memoryCommand(args: string[], files: Files) {
   const allowed: Record<string, string[]> = {
     list: ['subject'],
     history: ['head'],
-    remember: ['subject', 'archive', 'head', 'artifact', 'check', 'column', 'expected', 'expires-in-hours'],
-    challenge: ['subject', 'archive', 'head', 'artifact', 'check', 'column', 'expected'],
+    remember: ['subject', 'archive', 'head', 'artifact', 'check', 'column', 'expected', 'check-file', 'expires-in-hours'],
+    challenge: ['subject', 'archive', 'head', 'artifact', 'check', 'column', 'expected', 'check-file'],
     'revise-source': ['ref', 'previous', 'sha256'],
     resolve: ['subject', 'claim', 'reason'],
   }
   const extra = Object.keys(values).find(option => !['database', 'organization', ...allowed[operation]].includes(option))
   if (extra) throw new Error('The ' + operation + ' operation does not accept --' + extra + '.')
   const path = resolve(required(values.database, 'database'))
-  if (proof && [values.artifact, values.archive].some(value => value && resolve(value) === path)) {
-    throw new Error('Use a memory database separate from the journal and artifact.')
+  if (proof && [values.artifact, values.archive, values['check-file']].some(value => value && resolve(value) === path)) {
+    throw new Error('Use a memory database separate from the proof files.')
   }
   const organization = identifier.parse(required(values.organization, 'organization'))
   const scope = { organization, subject: values.subject ?? '' }
@@ -93,7 +94,11 @@ export async function memoryCommand(args: string[], files: Files) {
       memory.resolve(scope, claim, required(values.reason, 'reason'))
       console.log(JSON.stringify({ resolved: claim }))
     } else {
-      const check = csvTotalCheck.parse({
+      const checkFile = values['check-file'] === undefined ? undefined : resolve(values['check-file'])
+      if (checkFile !== undefined && (values.check !== undefined || values.column !== undefined || values.expected !== undefined)) {
+        throw new Error('Supply either --check-file or the CSV proof flags.')
+      }
+      const check = checkFile !== undefined ? organizationCheck.parse(JSON.parse(await files.read(checkFile, inputBytes))) : csvTotalCheck.parse({
         id: required(values.check, 'check'), kind: 'csv-integer-total',
         column: required(values.column, 'column'), expected: required(values.expected, 'expected'),
       })
