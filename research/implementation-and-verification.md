@@ -21,6 +21,8 @@ The [decision and evidence tracker](deliverables/G-decision-and-evidence-tracker
 
 The [continuing viability benchmark](experiments/continuing-viability/README.md) defines the acceptance workloads. They have no zero-risk winning policy. To qualify, each workload must produce weak single-agent performance in both initial feedback cycles on a prespecified calibration set. Holdout analysis keeps the full trajectory, with particular attention to preventable loss, recovery, and resource use.
 
+The [TLA+ coordination model](formal/README.md) complements the executable reducer checks. It specifies bounded admission, phase closure, and outage-aware decisions and includes counterexamples for omitted protections.
+
 ## Antigravity implementation integration
 
 Antigravity's five implementation commits continue the original research foundation. This branch integrates their capabilities into the production journal so archived Omnicog runs still replay and operators have one execution path. The source includes the kernel and charter templates, runtime and telemetry, and statistical tests for Experiments 0–3. [Source implementation history](https://github.com/Jpmullins/omnicog/compare/8bf66b5...e1538bf)
