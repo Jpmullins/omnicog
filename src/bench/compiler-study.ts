@@ -5,7 +5,9 @@ import {
   compareWithInformedControl, environmentKind, initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from './continuing-environments.js'
 import type { ControlAction, EnvironmentKind, EnvironmentOptions } from './continuing-environments.js'
-import { bootstrapMean, jeffreys, logOdds, mean } from './statistics.js'
+import { scoreReading as score } from './continuing-signals.js'
+import type { ContinuingObservation as Observation } from './continuing-signals.js'
+import { bootstrapMean, mean } from './statistics.js'
 
 const seed = z.number().int().min(0).max(0xffffffff)
 const seeds = z.array(seed).min(20).max(256)
@@ -22,17 +24,10 @@ export const compilerStudySchema = z.strictObject({
   return plan.development !== plan.holdout && plan.minimumEpisodes <= plan.developmentSeeds.length && new Set(seeds).size === seeds.length
 }, 'Use disjoint seeds, different development and holdout families, and enough development episodes.')
 type Study = z.infer<typeof compilerStudySchema>
-type Observation = ReturnType<typeof observeEnvironment>
 
 // These IDs describe simulated controllers whose cost is a reading allowance.
 const controllers = [1, 2, 3].map(readings => ({ readings, hash: hashJson({ version: 1, readings, controller: 'calibrated-readings' }) }))
 const featureProfile = hashJson({ version: 1, context: 'primary-prediction-relative-to-latest-visible-feedback' })
-
-function score(observation: Observation, source: number) {
-  const matches = observation.delayedFeedback.filter(entry => (entry.readings[source].code === 'north') === (entry.preferred === 'a')).length
-  const weight = observation.delayedFeedback.length ? logOdds(jeffreys(matches, observation.delayedFeedback.length)) : 1
-  return observation.observations[source].code === 'north' ? weight : -weight
-}
 
 function context(observation: Observation) {
   if (observation.delayedFeedback.length < 3) return 'cold'

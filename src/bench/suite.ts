@@ -8,12 +8,13 @@ import { charterPolicyTrainingSchema, fitCharterPolicy } from '../runtime/org-po
 import { comparisonPlanSchema, runComparison } from './comparison-runner.js'
 import { compilerStudySchema, runCompilerStudy } from './compiler-study.js'
 import { continuingExperimentSchema, runContinuingExperiment } from './continuing-runner.js'
+import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from './kernel-reorganization-study.js'
 import { memoryExperimentSchema, runMemoryExperiment } from './memory-runner.js'
 import { analyzePanel, panelStudySchema } from './panel-statistics.js'
 import { probeExperimentSchema, runProbeExperiment } from './probe-runner.js'
 import { analyzeScaling, scalingStudySchema } from './scaling-analysis.js'
 
-const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'panel', 'scaling', 'compile', 'fit-compiler', 'compiler-study'])
+const stageKind = z.enum(['probe', 'compare', 'viability', 'compare-memory', 'panel', 'scaling', 'compile', 'fit-compiler', 'compiler-study', 'reorganization-study'])
 type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
 export const suiteManifest = z.strictObject({
@@ -61,6 +62,10 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     case 'compiler-study': {
       const plan = compilerStudySchema.parse(input)
       return async () => runCompilerStudy(plan)
+    }
+    case 'reorganization-study': {
+      const plan = kernelReorganizationStudySchema.parse(input)
+      return async () => runKernelReorganizationStudy(plan)
     }
   }
 }

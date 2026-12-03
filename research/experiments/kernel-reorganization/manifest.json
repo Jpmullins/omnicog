@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "stages": [
+    {
+      "id": "kernel-reorganization",
+      "kind": "reorganization-study",
+      "input": "plan.json",
+      "report": "run.json"
+    }
+  ]
+}
