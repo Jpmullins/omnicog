@@ -1,0 +1,81 @@
+import { SaxesParser } from 'saxes'
+import { z } from 'zod'
+import { identifier } from '../kernel/spec.js'
+
+const findingsCount = z.number().int().min(0).max(100_000)
+export const junitCheck = z.strictObject({
+  id: identifier, kind: z.literal('junit-tests'), minimumExecuted: findingsCount.min(1), maximumFailed: findingsCount.default(0),
+})
+export const sarifCheck = z.strictObject({
+  id: identifier, kind: z.literal('sarif-findings'), maximumErrors: findingsCount.default(0), maximumWarnings: findingsCount.default(0),
+})
+
+const sarifReport = z.object({
+  version: z.literal('2.1.0'),
+  runs: z.array(z.object({
+    tool: z.object({ driver: z.object({ name: z.string().trim().min(1).max(256) }) }),
+    invocations: z.array(z.object({ executionSuccessful: z.boolean() })).max(1024).default([]),
+    results: z.array(z.object({ level: z.enum(['none', 'note', 'warning', 'error']).default('warning') })).max(100_000).default([]),
+  })).min(1).max(1024),
+})
+
+/** Inspect actual testcase outcomes rather than trusting reported aggregate counters. */
+export function readJUnit(text: string) {
+  const parser = new SaxesParser({ xmlns: false })
+  const totals = { tests: 0, failures: 0, errors: 0, skipped: 0 }
+  const tags: { name: string; before?: typeof totals }[] = []
+  let active: { failed: boolean; errored: boolean; skipped: boolean } | undefined
+  parser.on('doctype', () => { throw new Error('JUnit evidence cannot contain a document type.') })
+  parser.on('opentag', tag => {
+    if (tags.length >= 128) throw new Error('The JUnit report exceeds the nesting limit.')
+    const parent = tags.at(-1)?.name
+    if (!parent && tag.name !== 'testsuite' && tag.name !== 'testsuites') throw new Error('Expected a JUnit report root.')
+    if ((tag.name === 'testsuites' && parent) || (tag.name === 'testsuite' && parent && parent !== 'testsuite' && parent !== 'testsuites')) {
+      throw new Error('Unexpected JUnit suite nesting.')
+    }
+    if (tag.name === 'testcase') {
+      if (active || (parent !== 'testsuite' && parent !== 'testsuites')) throw new Error('A JUnit testcase must belong to a report suite.')
+      active = { failed: false, errored: false, skipped: false }
+    } else if (parent === 'testcase' && active) {
+      if (tag.name === 'failure') active.failed = true
+      if (tag.name === 'error') active.errored = true
+      if (tag.name === 'skipped') active.skipped = true
+    }
+    tags.push({ name: tag.name, before: tag.name === 'testsuites' || tag.name === 'testsuite' ? { ...totals } : undefined })
+  })
+  parser.on('closetag', tag => {
+    const frame = tags.pop()
+    if (tag.name === 'testcase' && active) {
+      totals.tests++
+      if (Number(active.failed) + Number(active.errored) + Number(active.skipped) > 1) throw new Error('A JUnit testcase has incompatible outcomes.')
+      totals.failures += Number(active.failed)
+      totals.errors += Number(active.errored)
+      totals.skipped += Number(active.skipped)
+      active = undefined
+      if (totals.tests > 100_000) throw new Error('The JUnit report exceeds the testcase limit.')
+    }
+    if (frame?.before) for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
+      const declared = tag.attributes[key]
+      if (declared !== undefined && (!/^\d+$/.test(declared) || Number(declared) !== totals[key] - frame.before[key])) {
+        throw new Error('JUnit suite counters disagree with its testcase records.')
+      }
+    }
+  })
+  parser.write(text).close()
+  return { ...totals, executed: totals.tests - totals.skipped, failed: totals.failures + totals.errors }
+}
+
+export function readSarif(text: string) {
+  const report = sarifReport.parse(JSON.parse(text))
+  let warnings = 0
+  let errors = 0
+  let failedInvocations = 0
+  for (const run of report.runs) {
+    failedInvocations += run.invocations.filter(invocation => !invocation.executionSuccessful).length
+    for (const result of run.results) {
+      errors += Number(result.level === 'error')
+      warnings += Number(result.level === 'warning')
+    }
+  }
+  return { runs: report.runs.length, errors, warnings, failedInvocations }
+}

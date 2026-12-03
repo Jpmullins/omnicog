@@ -22,7 +22,7 @@ import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../k
 import { recordingBytes, swarmRecording } from '../shared/recording.js'
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
-import { checkInput, csvTotalCheck } from './org-checks.js'
+import { checkInput, organizationCheck } from './org-checks.js'
 import { compileOrganization, orgCompilationSchema } from './org-compiler.js'
 import { controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
@@ -38,7 +38,7 @@ const runConfig = z.strictObject({
   artifact: artifactSchema,
   objective: summary,
   evidence: z.array(evidenceSchema).max(1024).default([]),
-  checks: z.array(csvTotalCheck).max(128).default([]),
+  checks: z.array(organizationCheck).max(128).default([]),
   routes: z.array(orgRouteSchema).min(1).max(1024),
   concurrency: z.number().int().min(1).max(64).default(4),
 })

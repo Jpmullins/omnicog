@@ -12,7 +12,7 @@ import { artifactSchema, digest, identifier, orgSpecSchema, summary } from '../k
 import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { issueOrganizationCertificate } from './org-certificate.js'
-import { checkInput, csvTotalCheck } from './org-checks.js'
+import { checkInput, organizationCheck } from './org-checks.js'
 import { OrgLedger, orgExecutionLeaseMs } from './org-ledger.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { runOrganization } from './org-runner.js'
@@ -22,7 +22,7 @@ const configurationSchema = z.strictObject({
   artifact: artifactSchema,
   artifactText: z.string().min(1).max(512 * 1024),
   objective: summary,
-  checks: z.array(csvTotalCheck).max(128).default([]),
+  checks: z.array(organizationCheck).max(128).default([]),
   evidence: z.array(evidenceSchema).max(128).default([]),
   concurrency: z.number().int().min(1).max(16).default(4),
 })

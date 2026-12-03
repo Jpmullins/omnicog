@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { copyFile, mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -161,4 +161,12 @@ test('The control API authenticates, deduplicates, signs decisions, and preserve
   assert.equal((await rule('inconclusive', 'different-ruling')).status, 409)
   const certified = await (await fetch(service.url + '/v1/runs/' + dissent.id + '/certificate', { headers: auth })).json()
   assert.equal(verifyOrganizationCertificate(certified, { key: publicKey, now: Date.now(), expectedHead: resolved.head }).decision.verdict, 'rejected')
+  await service.close()
+  const restoredPath = join(dir, 'restored.sqlite')
+  await copyFile(settings.path, restoredPath)
+  service = await startOrganizationControl({ ...settings, path: restoredPath })
+  const restored = await until(dissent.id, 'complete')
+  assert.equal(restored.head, resolved.head)
+  const restoredJournal = await fetch(service.url + '/v1/runs/' + dissent.id + '/events?head=' + restored.head, { headers: auth })
+  assert.equal(replayJournal(readJournalLines(await restoredJournal.text()), restored.head).state.decision?.reason, 'human-adjudication')
 })

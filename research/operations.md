@@ -13,6 +13,8 @@ node build/src/daemon/cli.js org serve \
 
 Send JSON containing the organization `spec`, pinned `artifact`, full `artifactText`, and `objective` to `POST /v1/runs`. Optional fields are `checks`, prior `evidence`, and role `concurrency`. Use `Authorization: Bearer <token>` on all requests. Set an `Idempotency-Key` header on submission and reuse it after a transport failure. The status endpoint reports the job ID, current state, journal head, completed decision, and resource use as they become available.
 
+Checks can verify a `csv-integer-total`, a JUnit report with `junit-tests`, or a SARIF report with `sarif-findings`. JUnit checks require `minimumExecuted` and accept `maximumFailed` (default zero). SARIF checks accept `maximumErrors` and `maximumWarnings` (both default zero). Pin the report bytes as the artifact. The runtime recomputes counts from the report and records a receipt for that artifact. The report producer’s provenance and the completeness of the underlying test coverage remain separate prerequisites.
+
 | Method and path | Purpose |
 | :--- | :--- |
 | `GET /v1/runs/{id}` | Read status and capture the journal head. |
