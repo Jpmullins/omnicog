@@ -1,7 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowDownToLine, ArrowRight, BookOpen, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock3, CloudOff,
+  ArrowDownToLine, ArrowRight, BookOpen, Building2, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock3, CloudOff,
   DraftingCompass, FileText, FolderOpen, GitBranch, Globe2, Layers3, LayoutTemplate, Network, PanelRight, Pencil, Play, Plus,
   MessageSquare, Plug, Puzzle, Radio, Search, SlidersHorizontal, Square, Workflow as WorkflowIcon, X,
 } from 'lucide-react'
@@ -34,6 +34,7 @@ import type { McpConnector } from './McpApps.js'
 import { CodeChanges } from './CodeChanges.js'
 import { SwarmSetupDialog, SwarmSetups } from './SwarmSetups.js'
 import type { SetupAction } from './SwarmSetups.js'
+import { SuiteWorkbench } from './institution/SuiteWorkbench.js'
 import { observationAt, observeRun } from '../shared/observation.js'
 import { readSwarmRecording, recordingBytes, swarmRecording } from '../shared/recording.js'
 import type { SwarmRecording } from '../shared/recording.js'
@@ -48,6 +49,7 @@ declare global { interface Window { omnicog?: DesktopBridge } }
 const initial: Snapshot = { runs: [sample], providers: [], templates: starterTemplates, workspaces: [], workers: [] }
 const mainNav = [
   { id: 'swarms', title: 'Swarms', icon: Network },
+  { id: 'institutions', title: 'Institutions', icon: Building2 },
   { id: 'live', title: 'Live swarms', icon: Radio },
   { id: 'templates', title: 'Templates', icon: Layers3 },
   { id: 'repositories', title: 'Repositories', icon: GitBranch },
@@ -706,6 +708,7 @@ function App({ startup }: { startup: WorkbenchStartup }) {
           'Review the attached GitHub pull request changes for correctness, regressions, and test coverage. Cite files and changed lines in the supplied patches. State the scope of the review, report supported findings, and identify any questions the patch leaves open.', { sources: [source] },
         )} />}
         {page === 'apps' && <McpAppsPage connector={mcpConnector} />}
+        {page === 'institutions' && <SuiteWorkbench desktop={desktop} />}
         <LiveSources live={live} visible={page === 'live'} desktop={desktop} providers={data.providers} saved={data.workspaces} command={command} connect={() => navigate('connections')} />
       </div>
       </main>

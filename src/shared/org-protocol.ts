@@ -123,6 +123,22 @@ export const recordEvidenceRequestSchema = z.strictObject({
 })
 export type RecordEvidenceRequest = z.infer<typeof recordEvidenceRequestSchema>
 
+export const orgBridgeCommandSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('snapshot') }),
+  z.strictObject({ type: z.literal('createOrg'), payload: createOrgRequestSchema }),
+  z.strictObject({ type: z.literal('updateCharter'), orgId: orgIdParamSchema, payload: updateCharterRequestSchema }),
+  z.strictObject({ type: z.literal('startRun'), orgId: orgIdParamSchema, payload: startOrgRunRequestSchema }),
+  z.strictObject({ type: z.literal('getRun'), runId: runIdParamSchema }),
+  z.strictObject({ type: z.literal('getObservation'), runId: runIdParamSchema }),
+  z.strictObject({ type: z.literal('getCertificate'), runId: runIdParamSchema }),
+  z.strictObject({ type: z.literal('resolveDocket'), runId: runIdParamSchema, docketId: docketIdParamSchema, payload: resolveDocketRequestSchema }),
+  z.strictObject({ type: z.literal('cancelRun'), runId: runIdParamSchema, payload: cancelOrgRunRequestSchema }),
+  z.strictObject({ type: z.literal('injectChaos'), runId: runIdParamSchema, payload: injectChaosRequestSchema }),
+  z.strictObject({ type: z.literal('forkRun'), runId: runIdParamSchema, payload: forkOrgRunRequestSchema }),
+  z.strictObject({ type: z.literal('invalidateCrystals'), orgId: orgIdParamSchema, payload: invalidateCrystalsRequestSchema }),
+])
+export type OrgBridgeCommand = z.infer<typeof orgBridgeCommandSchema>
+
 export type OrgRecord = {
   id: string
   spec: OrgSpec

@@ -35,6 +35,7 @@ import { startSshWorker } from './ssh-worker.js'
 import type { SshWorkerSession } from './ssh-worker.js'
 import { mcpShareCommand, swarmViewGrant } from '../shared/mcp-swarm.js'
 import type { McpShareConnection, SwarmViewGrant } from '../shared/mcp-swarm.js'
+import { orgBridgeCommandSchema } from '../shared/org-protocol.js'
 import { flatRosterTimeout, swarmPlanningTimeout, swarmSizeTimeout, swarmTeamLimits } from '../shared/topology.js'
 import { pluginDetailsUrl, writeMarketplace } from './plugin-export.js'
 import type { PluginRuntime } from './plugin-export.js'
@@ -449,6 +450,24 @@ if (process.argv.includes('--omnicog-mcp')) {
   ipcMain.handle('omnicog:ag-ui', (event, value: unknown) => {
     fromApp(event)
     return daemon<{ connection?: AgUiConnection }>('/ag-ui-connection', agUiCommandSchema.parse(value))
+  })
+  ipcMain.handle('omnicog:orgs', (event, value: unknown) => {
+    fromApp(event)
+    const cmd = orgBridgeCommandSchema.parse(value)
+    switch (cmd.type) {
+      case 'snapshot': return daemon('/orgs/snapshot')
+      case 'createOrg': return daemon('/orgs', cmd.payload)
+      case 'updateCharter': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/charter', cmd.payload)
+      case 'startRun': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/runs', cmd.payload)
+      case 'getRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId))
+      case 'getObservation': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/observation')
+      case 'getCertificate': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/certificate')
+      case 'resolveDocket': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/docket/' + encodeURIComponent(cmd.docketId) + '/resolve', cmd.payload)
+      case 'cancelRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/cancel', cmd.payload)
+      case 'injectChaos': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/chaos', cmd.payload)
+      case 'forkRun': return daemon('/orgs/runs/' + encodeURIComponent(cmd.runId) + '/fork', cmd.payload)
+      case 'invalidateCrystals': return daemon('/orgs/' + encodeURIComponent(cmd.orgId) + '/crystals/invalidate', cmd.payload)
+    }
   })
   ipcMain.handle('omnicog:choose-coding-repository', async event => {
     fromApp(event)

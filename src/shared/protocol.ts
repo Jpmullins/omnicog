@@ -23,6 +23,7 @@ import type { AssignmentModels, LaneModel, ProviderReceipt } from './assignment-
 import { swarmLaneLayout, swarmSetupName } from './swarm-setup.js'
 import type { SwarmSetup } from './swarm-setup.js'
 import type { WorkbenchCommand, WorkbenchReply } from './workbench-session.js'
+import type { OrgBridgeCommand } from './org-protocol.js'
 
 export const providerSchema = z.object({
   id: z.string().min(1).max(100),
@@ -313,4 +314,5 @@ export type DesktopBridge = {
   agUi(command: AgUiCommand): Promise<{ connection?: AgUiConnection }>
   connectWorker(worker: WorkerConfig, token: string): Promise<Result>
   sshWorker(command: SshWorkerCommand): Promise<Result>
+  orgs?(command: OrgBridgeCommand): Promise<unknown>
 }

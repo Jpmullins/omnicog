@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 const id = z.string().min(1).max(512)
-export const workbenchPage = z.enum(['swarms', 'live', 'templates', 'repositories', 'apps', 'connections'])
+export const workbenchPage = z.enum(['swarms', 'institutions', 'live', 'templates', 'repositories', 'apps', 'connections'])
 export const swarmView = z.enum(['observe', 'workspaces', 'room', 'graph', 'timeline', 'artifacts', 'sources', 'changes'])
 
 const cursor = z.number().min(-8_640_000_000_000_000).max(8_640_000_000_000_000).nullable()

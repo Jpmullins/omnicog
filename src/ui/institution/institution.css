@@ -1,0 +1,276 @@
+.cie-workbench {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 28px;
+}
+
+.cie-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.cie-header h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.cie-subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cie-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.cie-tab.active {
+  background: var(--green);
+  color: #fff;
+}
+
+.cie-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  font-family: var(--mono);
+  background: var(--tint);
+  color: var(--ink);
+}
+
+.cie-badge.emerald { background: #dff3e4; color: #164e32; }
+.cie-badge.amber { background: #fef1d6; color: #8c4f05; border: 1px solid #f5c96e; }
+.cie-badge.crimson { background: #fde6e7; color: #9c1f29; border: 1px solid #f5a6ad; }
+.cie-badge.slate { background: #e8edf2; color: #354756; }
+
+.cie-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+
+.cie-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.cie-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.cie-card-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 0.96rem;
+}
+
+.cie-quarantine-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.cie-quarantine-banner.active {
+  background: repeating-linear-gradient(
+    -45deg,
+    #f2f7f3,
+    #f2f7f3 10px,
+    #e5f0e7 10px,
+    #e5f0e7 20px
+  );
+  border: 1px dashed var(--green);
+  color: var(--green-strong);
+}
+
+.cie-quarantine-banner.revealed {
+  background: var(--tint);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+
+.cie-lifeline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #fff3f3;
+  border: 1px solid #e58e96;
+  color: #8b1c26;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.cie-map-stage {
+  position: relative;
+  height: 360px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #141f1a;
+}
+
+.cie-hud-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.cie-metric-box {
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 11px 13px;
+  display: grid;
+  gap: 6px;
+}
+
+.cie-metric-label {
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.cie-metric-value {
+  font-family: var(--mono);
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.cie-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.cie-progress-fill {
+  height: 100%;
+  background: var(--green);
+}
+
+.cie-xray-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+}
+
+.cie-crystal-card {
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  display: grid;
+  gap: 6px;
+}
+
+.cie-crystal-card.amber_cracked {
+  border-color: #eab349;
+  background: #fffaf0;
+}
+
+.cie-crystal-card.tombstoned {
+  opacity: 0.65;
+  border-style: dashed;
+}
+
+.cie-form-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.cie-form-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cie-form-grid input,
+.cie-form-grid select,
+.cie-form-grid textarea {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.cie-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.cie-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 0.85rem;
+  background: var(--tint);
+  color: var(--ink);
+}
+
+.cie-btn.primary { background: var(--green); color: #fff; }
+.cie-btn.danger { background: #b52432; color: #fff; }
+.cie-btn.warn { background: #b8670a; color: #fff; }
+
+.cie-mono {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.cie-list {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}

@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('omnicog', {
     return () => ipcRenderer.removeListener('omnicog:mcp-apps-state', handler)
   },
   agUi: (command: unknown) => ipcRenderer.invoke('omnicog:ag-ui', command),
+  orgs: (command: unknown) => ipcRenderer.invoke('omnicog:orgs', command),
   chooseCodingRepository: () => ipcRenderer.invoke('omnicog:choose-coding-repository'),
   watchState: (listener: () => void) => {
     const wrapped = () => listener()
