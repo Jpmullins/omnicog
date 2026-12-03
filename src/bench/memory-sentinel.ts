@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { hashJson } from '../kernel/canonical.js'
 import { usageKeys, usageSchema } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import type { MemoryCheckpoint } from './memory-checkpoint.js'
 import { createIbtracsMemoryEpisode, ibtracsMemoryHistory, prepareIbtracsHistory, windLabelAction } from './ibtracs-memory-environment.js'
 import { memoryArms, memoryRevisionInterval } from './memory-environment.js'
 import type { MemoryAction, MemoryArm } from './memory-environment.js'
@@ -99,7 +100,7 @@ export function summarizeMemorySentinels(rows: readonly JudgmentRow[], plan: Pic
   }
 }
 
-export async function runMemorySentinels(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+export async function runMemorySentinels(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpoint?: MemoryCheckpoint) {
   validateMemorySentinelCases(plan.ibtracsHistories)
   const connect = connectMeteredRoute(plan.route, plan.model, credentials)
   const stage = { route: plan.route, model: plan.model, modelRevision: plan.modelRevision, connect }
@@ -122,14 +123,15 @@ export async function runMemorySentinels(plan: Plan, credentials: NodeJS.Process
     }
   }
 
-  const runner = createMemoryDecisionRunner(plan, signal, plan.experimentConcurrency)
+  const runner = createMemoryDecisionRunner(plan, signal, plan.experimentConcurrency, checkpoint)
   const cases = await runner.episodes(prepared, async ({ history, context, proofs, audit }) => {
     const choices = memoryChoices(history.seed, memorySentinelCycle)
     const arms: Partial<Record<MemoryArm, Awaited<ReturnType<typeof runner.institutionalDecision>>>> = {}
     for (let index = 0; index < memoryArms.length; index++) {
       if (runner.active.aborted) break
       const arm = memoryArms[(index + history.seed + memorySentinelCycle) % memoryArms.length]
-      arms[arm] = await runner.institutionalDecision(stage, { ...context.observation, retrievedHistory: context.contexts[arm] }, context.world, choices)
+      arms[arm] = await runner.institutionalDecision(stage, { ...context.observation, retrievedHistory: context.contexts[arm] },
+        context.world, choices, 'sentinel/' + history.seed + '/' + arm)
     }
     return { seed: history.seed, storm: history.storm, basin: history.basin, season: history.season, context, proofs, audit, arms }
   })

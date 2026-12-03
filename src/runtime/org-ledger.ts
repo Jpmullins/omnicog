@@ -7,11 +7,12 @@ import { applyRecord, makeRecord, parseRecord, replayJournal } from '../kernel/j
 import type { JournalRecord, JournalSnapshot } from '../kernel/journal.js'
 import { identifier, timestamp } from '../kernel/spec.js'
 import { inspectCalibrationSnapshot } from './org-calibration.js'
+import { OrganizationLeases, sqliteWrite } from './org-lease.js'
+import type { OrganizationLease } from './org-lease.js'
 
 type AppendOptions = { run: string; command: string; expectedHead: string | null; event: unknown; at?: number; owner?: string }
-type ControlLease = { run: string; owner: string }
 
-export const orgExecutionLeaseMs = 30_000
+export { orgExecutionLeaseMs } from './org-lease.js'
 export class ControlLeaseLost extends Error {
   constructor() { super('This control plane no longer holds the service lease.') }
 }
@@ -63,8 +64,9 @@ export function inspectLedgerSnapshot(database: DatabaseSync) {
 export class OrgLedger {
   private readonly database: DatabaseSync
   private readonly cache = new Map<string, JournalSnapshot>()
+  private readonly leases: OrganizationLeases
 
-  constructor(source: string | DatabaseSync, private readonly control?: ControlLease) {
+  constructor(source: string | DatabaseSync, private readonly control?: OrganizationLease) {
     this.database = typeof source === 'string' ? new DatabaseSync(source) : source
     try {
       this.database.exec(`
@@ -80,12 +82,8 @@ export class OrgLedger {
           PRIMARY KEY (run_id, sequence),
           UNIQUE (run_id, command)
         ) STRICT;
-        CREATE TABLE IF NOT EXISTS org_executors (
-          run_id TEXT PRIMARY KEY,
-          owner TEXT NOT NULL,
-          expires_at INTEGER NOT NULL
-        ) STRICT;
       `)
+      this.leases = new OrganizationLeases(this.database)
     } catch (error) {
       this.database.close()
       throw error
@@ -98,45 +96,28 @@ export class OrgLedger {
   }
 
   acquire(run: string, owner: string): boolean {
-    const acquire = () => {
-      const now = Date.now()
-      return this.database.prepare(`
-        INSERT INTO org_executors VALUES (?, ?, ?) ON CONFLICT(run_id) DO UPDATE SET
-          owner = excluded.owner, expires_at = excluded.expires_at WHERE org_executors.expires_at <= ?
-      `).run(identifier.parse(run), identifier.parse(owner), now + orgExecutionLeaseMs, now).changes === 1
-    }
+    const acquire = () => this.leases.acquire({ run, owner })
     return this.control && (run !== this.control.run || owner !== this.control.owner) ? this.write(acquire) : acquire()
   }
 
   renew(run: string, owner: string): boolean {
-    const renew = () => {
-      const now = Date.now()
-      return this.database.prepare('UPDATE org_executors SET expires_at = ? WHERE run_id = ? AND owner = ? AND expires_at > ?')
-        .run(now + orgExecutionLeaseMs, run, owner, now).changes === 1
-    }
+    const renew = () => this.leases.renew({ run, owner })
     return this.control && (run !== this.control.run || owner !== this.control.owner) ? this.write(renew) : renew()
   }
 
   release(run: string, owner: string): void {
-    this.database.prepare('DELETE FROM org_executors WHERE run_id = ? AND owner = ?').run(run, owner)
+    this.leases.release({ run, owner })
   }
 
   assertControlLease(): void {
-    if (this.control && !this.database.prepare('SELECT 1 FROM org_executors WHERE run_id = ? AND owner = ? AND expires_at > ?')
-      .get(this.control.run, this.control.owner, Date.now())) throw new ControlLeaseLost()
+    if (this.control && this.leases.owner(this.control.run) !== this.control.owner) throw new ControlLeaseLost()
   }
 
   write<T>(operation: () => T): T {
-    this.database.exec('BEGIN IMMEDIATE')
-    try {
+    return sqliteWrite(this.database, () => {
       this.assertControlLease()
-      const result = operation()
-      this.database.exec('COMMIT')
-      return result
-    } catch (error) {
-      this.database.exec('ROLLBACK')
-      throw error
-    }
+      return operation()
+    })
   }
 
   append(options: AppendOptions): JournalRecord {
@@ -145,9 +126,7 @@ export class OrgLedger {
     const event = orgEventSchema.parse(options.event)
     const at = timestamp.parse(options.at ?? Date.now())
     const { record, next } = this.write(() => {
-      const lease = this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?')
-        .get(run, Date.now())
-      if (lease?.owner !== options.owner) throw new Error('This writer does not hold the execution lease.')
+      if (this.leases.owner(run) !== options.owner) throw new Error('This writer does not hold the execution lease.')
       const existing = this.database.prepare('SELECT record FROM org_events WHERE run_id = ? AND command = ?').get(run, id)
       if (existing) {
         const record = parseRecord(JSON.parse(String(existing.record)))
@@ -196,7 +175,7 @@ export class OrgLedger {
         if (checkpoint?.hash !== expectedHead) throw new Error('The destination run already has different history.')
         return current
       }
-      if (this.database.prepare('SELECT owner FROM org_executors WHERE run_id = ? AND expires_at > ?').get(run, Date.now())) {
+      if (this.leases.owner(run)) {
         throw new Error('An executor holds the destination run lease.')
       }
       const insert = this.database.prepare('INSERT INTO org_events (run_id, sequence, command, hash, record) VALUES (?, ?, ?, ?, ?)')

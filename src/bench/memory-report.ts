@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict'
 import { z } from 'zod'
 import { contentHash, hashJson } from '../kernel/canonical.js'
-import { digest, identifier, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
+import { digest, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import { describeMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
 import type { OrgRoute } from '../runtime/org-models.js'
 import { actions, assessMemoryAction, memoryArms } from './memory-environment.js'
 import type { MemoryAction } from './memory-environment.js'
+import { memoryCallReceiptSchema as receiptSchema } from './memory-receipt.js'
+import type { MemoryCallReceipt as Receipt } from './memory-receipt.js'
 import {
   memoryChoices, memoryCorpusFor, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule,
   memoryStudySummary, prepareMemoryEpisodes,
@@ -14,12 +16,6 @@ import {
   memorySentinelContext, memorySentinelCycle, memorySentinelSchema, summarizeMemorySentinels, validateMemorySentinelCases,
 } from './memory-sentinel.js'
 
-const receiptSchema = z.strictObject({
-  usage: usageSchema, measured: z.boolean(), requestHash: digest, responseHash: digest.optional(),
-  providerRequestId: z.string().optional(),
-  judgment: z.strictObject({ action: z.enum(actions), reason: z.string().trim().min(1).max(240).optional() }).optional(),
-  assignment: z.strictObject({ route: identifier, model: z.string(), revision: z.string().regex(/^[a-f0-9]{40}$/) }).optional(),
-})
 const panel = z.strictObject({ drafts: z.tuple([receiptSchema, receiptSchema]), decision: receiptSchema, score: z.unknown() })
 const arms = z.strictObject({ verified: panel, retrieval: panel, disabled: panel })
 const evidence = { proofs: z.array(z.unknown()).max(17), audit: z.array(z.unknown()).max(34) }
@@ -46,7 +42,6 @@ const sentinelReport = envelope.extend({
   })).max(384),
 })
 const receiptChoice = new Map((['A', 'B', 'C', ...actions] as const).map(choice => [contentHash(choice), choice]))
-type Receipt = z.infer<typeof receiptSchema>
 type Plan = z.infer<typeof memoryExperimentSchema> | z.infer<typeof memorySentinelSchema>
 type Schedule = { model: string; modelRevision?: string; route: OrgRoute }
 type Stage = Schedule & { descriptor: ReturnType<typeof describeMeteredRoute> }

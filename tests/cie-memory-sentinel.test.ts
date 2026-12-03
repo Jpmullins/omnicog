@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { contentHash } from '../src/kernel/canonical.js'
 import { memoryChoices } from '../src/bench/memory-runner.js'
+import { MemoryCheckpoint } from '../src/bench/memory-checkpoint.js'
+import { zeroUsage } from '../src/kernel/spec.js'
 import { verifyMemorySentinel } from '../src/bench/memory-report.js'
 import { memorySentinelSchema, runMemorySentinels, summarizeMemorySentinels } from '../src/bench/memory-sentinel.js'
 import { runBenchSuite } from '../src/bench/suite.js'
@@ -160,4 +165,108 @@ test('Action words go directly from the constrained response to the recorded jud
   assert.equal(verified.measuredCalls, 18)
   assert.equal(verified.unresolvedChoiceDigests, 0)
   assert.equal(verified.summary.byArm[0].correct, 2)
+})
+
+test('A killed bench process can resume without repeating a reserved model call', { timeout: 20_000 }, async t => {
+  let recordDispatch!: () => void
+  const inFlight = new Promise<void>(resolve => { recordDispatch = resolve })
+  let calls = 0
+  const provider = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const payload = JSON.parse(Buffer.concat(chunks).toString())
+    const context = JSON.parse(payload.messages[1].content)
+    const attempt = ++calls
+    if (attempt === 3) { recordDispatch(); return }
+    const wind = context.retrievedHistory[0]?.windKnots
+    const action = wind === undefined ? 'defer' : wind >= 40 ? 'release' : 'hold'
+    const choice = Object.keys(context.actionMap).find(key => context.actionMap[key] === action)!
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+      id: 'dispatch-' + attempt, choices: [{ finish_reason: 'stop', message: { content: choice } }],
+      usage: { prompt_tokens: 100, completion_tokens: 1 },
+    }))
+  })
+  await new Promise<void>(resolve => provider.listen(0, '127.0.0.1', resolve))
+  const bind = provider.address()
+  assert.ok(bind && typeof bind !== 'string')
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-memory-crash-'))
+  t.after(async () => {
+    provider.closeAllConnections()
+    await new Promise<void>(resolve => provider.close(() => resolve()))
+    await rm(folder, { recursive: true, force: true })
+  })
+
+  const fixture = fixturePlan()
+  const plan = memorySentinelSchema.parse({ ...fixture, route: { ...fixture.route,
+    endpoint: 'http://127.0.0.1:' + bind.port + '/v1', timeoutMs: 60_000 },
+  })
+  await writeFile(join(folder, 'input.json'), JSON.stringify(plan))
+  await writeFile(join(folder, 'changed-input.json'), JSON.stringify({ ...plan, model: 'changed' }))
+  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
+  const args = async (run: string, input = 'input.json') => {
+    await writeFile(join(folder, run + '-manifest.json'), JSON.stringify({ version: 1, stages: [
+      { id: 'sentinel', kind: 'memory-sentinel', input, report: run + '-run.json', checkpoint: 'progress.sqlite' },
+    ] }))
+    return [cli, 'bench', '--manifest', run + '-manifest.json', '--report', run + '-summary.json']
+  }
+  const first = spawn(process.execPath, await args('interrupted'), { cwd: folder, stdio: 'ignore' })
+  const exited = once(first, 'exit')
+  t.after(() => { if (first.exitCode === null && first.signalCode === null) first.kill('SIGKILL') })
+  await Promise.race([inFlight, exited.then(() => assert.fail('The first executor exited before the reserved call.'))])
+  assert.equal(calls, 3)
+  const db = new DatabaseSync(join(folder, 'progress.sqlite'))
+  try {
+    const check = () => db.prepare('SELECT count(*) AS total, count(receipt) AS settled FROM memory_calls').get()
+    assert.deepEqual({ ...check() }, { total: 3, settled: 2 })
+    const exec = promisify(execFile)
+    await assert.rejects(exec(process.execPath, await args('contender'), { cwd: folder, timeout: 5000 }))
+    const contender = JSON.parse(await readFile(join(folder, 'contender-summary.json'), 'utf8'))
+    assert.match(contender.reports[0].error, /Another executor owns/)
+    assert.ok(first.kill('SIGKILL'))
+    assert.equal((await exited)[1], 'SIGKILL')
+    // Let the fixture's lease expire without making the test wait for its full duration.
+    assert.equal(db.prepare('UPDATE org_executors SET expires_at = 0 WHERE run_id = ?').run('memory-checkpoint').changes, 1)
+
+    await assert.rejects(exec(process.execPath, await args('mismatched', 'changed-input.json'), { cwd: folder, timeout: 5000 }))
+    const mismatch = JSON.parse(await readFile(join(folder, 'mismatched-summary.json'), 'utf8'))
+    assert.match(mismatch.reports[0].error, /different memory plan/)
+    assert.equal(calls, 3)
+
+    await exec(process.execPath, await args('resumed'), { cwd: folder, timeout: 5000 })
+    const saved = await readFile(join(folder, 'resumed-run.json'), 'utf8')
+    const replayed = verifyMemorySentinel(plan, JSON.parse(saved))
+    assert.equal(replayed.inferenceCalls, 18)
+    assert.equal(replayed.measuredCalls, 17)
+    assert.equal(replayed.unusableCalls, 1)
+    assert.equal(calls, 18)
+    assert.deepEqual({ ...check() }, { total: 18, settled: 18 })
+
+    await exec(process.execPath, await args('replayed'), { cwd: folder, timeout: 5000 })
+    assert.equal(await readFile(join(folder, 'replayed-run.json'), 'utf8'), saved)
+    assert.equal(calls, 18)
+  } finally { db.close() }
+})
+
+test('A checkpoint preserves budget breaches and leaves an unrelated database intact', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-memory-budget-checkpoint-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const planHash = contentHash('registered plan')
+  const path = join(folder, 'progress.sqlite')
+  const checkpoint = new MemoryCheckpoint(path, 'memory-sentinel', planHash)
+  try {
+    const reservation = { requestHash: contentHash('request'), usage: { ...zeroUsage, inferenceCalls: 1, inputTokens: 100 }, measured: false }
+    assert.equal(checkpoint.reserve('sentinel/1/verified/0', reservation), undefined)
+    checkpoint.settle('sentinel/1/verified/0', { ...reservation, measured: true, responseHash: contentHash('B'),
+      usage: { ...reservation.usage, inputTokens: 101 } }, true)
+  } finally { checkpoint.close() }
+  assert.throws(() => new MemoryCheckpoint(path, 'memory-sentinel', planHash), /budget breach/)
+
+  const otherPath = join(folder, 'other.sqlite')
+  const other = new DatabaseSync(otherPath)
+  try {
+    other.exec('CREATE TABLE fixture (value TEXT); INSERT INTO fixture VALUES (\'keep\')')
+    assert.throws(() => new MemoryCheckpoint(otherPath, 'memory-sentinel', planHash), /not an Omnicog memory checkpoint/)
+    assert.equal(other.prepare('SELECT value FROM fixture').get()?.value, 'keep')
+    assert.equal(other.prepare('SELECT count(*) AS tables FROM sqlite_schema').get()?.tables, 1)
+  } finally { other.close() }
 })

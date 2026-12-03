@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
-import { contentHash } from '../src/kernel/canonical.js'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { contentHash, hashJson } from '../src/kernel/canonical.js'
 import { replayJournal } from '../src/kernel/journal.js'
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory } from '../src/bench/ibtracs-memory-environment.js'
+import { withMemoryCheckpoint } from '../src/bench/memory-checkpoint.js'
 import { assessMemoryAction, createMemoryEpisode, memoryWorld } from '../src/bench/memory-environment.js'
 import { memoryExperimentSchema, memorySchedule, runMemoryExperiment } from '../src/bench/memory-runner.js'
 import { createNpmMemoryEpisode, prepareNpmHistory } from '../src/bench/npm-memory-environment.js'
@@ -187,7 +194,11 @@ test('Matched memory arms share constrained actions and checkpoint assignments t
     { ...rotationPlan.rotations![0], cycle: 9, route: { ...rotationPlan.rotations![0].route, endpoint } },
     { ...rotationPlan.rotations![1], cycle: 16, route },
   ], calibrationSeeds: [1, 2, 3], holdoutSeeds: [4, 5, 6], supersededSourceSeeds: [6], cycles: 24, resamples: 100 })
-  const report = await runMemoryExperiment(plan, {}, new AbortController().signal)
+  const folder = await mkdtemp(join(tmpdir(), 'omnicog-memory-rotation-checkpoint-'))
+  t.after(() => rm(folder, { recursive: true, force: true }))
+  const progress = join(folder, 'progress.sqlite')
+  const report = await withMemoryCheckpoint(progress, 'compare-memory', hashJson(plan), checkpoint =>
+    runMemoryExperiment(plan, {}, new AbortController().signal, checkpoint))
   assert.equal(report.complete, true)
   assert.equal(report.eligible, true)
   assert.equal(calls, 654)
@@ -208,4 +219,11 @@ test('Matched memory arms share constrained actions and checkpoint assignments t
   }
   assert.deepEqual(report.summary?.extended?.sameModelAdaptation?.first, { from: 1, through: 6 })
   assert.deepEqual(report.summary?.extended?.sameModelAdaptation?.last, { from: 19, through: 24 })
+  const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
+  const input = join(folder, 'plan.json')
+  const output = join(folder, 'resumed.json')
+  await writeFile(input, JSON.stringify(plan))
+  await promisify(execFile)(process.execPath, [cli, 'org', 'compare-memory', '--input', input, '--report', output, '--checkpoint', progress], { timeout: 15_000 })
+  assert.equal(hashJson(JSON.parse(await readFile(output, 'utf8'))), hashJson(report))
+  assert.equal(calls, 654)
 })

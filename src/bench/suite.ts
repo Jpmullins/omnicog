@@ -10,6 +10,7 @@ import { compilerStudySchema, runCompilerStudy } from './compiler-study.js'
 import { continuingExperimentSchema, runContinuingExperiment } from './continuing-runner.js'
 import { handoffStudySchema, runHandoffStudy } from './handoff-study.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from './kernel-reorganization-study.js'
+import { withMemoryCheckpoint } from './memory-checkpoint.js'
 import { memoryExperimentSchema, runMemoryExperiment } from './memory-runner.js'
 import { memorySentinelSchema, runMemorySentinels } from './memory-sentinel.js'
 import { analyzePanel, panelStudySchema } from './panel-statistics.js'
@@ -25,10 +26,14 @@ type StageKind = z.infer<typeof stageKind>
 const fileName = z.string().trim().min(1).max(4096).refine(path => !path.includes('\0'))
 export const suiteManifest = z.strictObject({
   version: z.literal(1),
-  stages: z.array(z.strictObject({ id: identifier, kind: stageKind, input: fileName, report: fileName })).min(1).max(24),
+  stages: z.array(z.strictObject({
+    id: identifier, kind: stageKind, input: fileName, report: fileName, checkpoint: fileName.optional(),
+  }).refine(stage => !stage.checkpoint || stage.kind === 'compare-memory' || stage.kind === 'memory-sentinel', {
+    path: ['checkpoint'], message: 'Only memory stages support checkpoints.',
+  })).min(1).max(24),
 })
 
-function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
   switch (kind) {
     case 'probe': {
       const plan = probeExperimentSchema.parse(input)
@@ -44,11 +49,13 @@ function prepare(kind: StageKind, input: unknown, credentials: NodeJS.ProcessEnv
     }
     case 'compare-memory': {
       const plan = memoryExperimentSchema.parse(input)
-      return () => runMemoryExperiment(plan, credentials, signal)
+      return () => withMemoryCheckpoint(checkpointPath, kind, hashJson(plan), checkpoint =>
+        runMemoryExperiment(plan, credentials, signal, checkpoint))
     }
     case 'memory-sentinel': {
       const plan = memorySentinelSchema.parse(input)
-      return () => runMemorySentinels(plan, credentials, signal)
+      return () => withMemoryCheckpoint(checkpointPath, kind, hashJson(plan), checkpoint =>
+        runMemorySentinels(plan, credentials, signal, checkpoint))
     }
     case 'panel': {
       const plan = panelStudySchema.parse(input)
@@ -106,7 +113,8 @@ export async function runBenchSuite(
 ) {
   const manifest = suiteManifest.parse(JSON.parse(await read(manifestPath)))
   const base = dirname(manifestPath)
-  const stages = manifest.stages.map(stage => ({ ...stage, input: resolve(base, stage.input), report: resolve(base, stage.report) }))
+  const stages = manifest.stages.map(stage => ({ ...stage, input: resolve(base, stage.input), report: resolve(base, stage.report),
+    checkpoint: stage.checkpoint && resolve(base, stage.checkpoint) }))
   const inputs = new Set([manifestPath, ...stages.map(stage => stage.input)])
   const outputs = [summaryPath, ...stages.map(stage => stage.report)]
   if (new Set(stages.map(stage => stage.id)).size !== stages.length || new Set(outputs).size !== outputs.length || outputs.some(path => inputs.has(path))) {
@@ -120,9 +128,18 @@ export async function runBenchSuite(
     return resolve(await realpath(dirname(output)), basename(output))
   }))
   if (new Set(destinations).size !== outputs.length) throw new Error('Some reports resolve to the same path.')
+  const checkpoints = stages.flatMap(stage => stage.checkpoint ? [stage.checkpoint] : [])
+  if (checkpoints.length) {
+    const checkpointPaths = await Promise.all(checkpoints.map(async path => resolve(await realpath(dirname(path)), basename(path))))
+    const sources = await Promise.all([...inputs].map(path => realpath(path)))
+    const reserved = new Set([...destinations, ...sources])
+    if (new Set(checkpointPaths).size !== checkpoints.length || checkpointPaths.some(path => reserved.has(path))) {
+      throw new Error('Use separate checkpoint, input, and report paths for the entire suite.')
+    }
+  }
   const prepared = await Promise.all(stages.map(async stage => {
     const input: unknown = JSON.parse(await read(stage.input))
-    return { ...stage, inputHash: hashJson(input), execute: prepare(stage.kind, input, credentials, signal) }
+    return { ...stage, inputHash: hashJson(input), execute: prepare(stage.kind, input, credentials, signal, stage.checkpoint) }
   }))
   const reports: { id: string; kind: StageKind; complete: boolean; inputHash: string; reportHash?: string; report: string; error?: string }[] = []
   for (const stage of prepared) {

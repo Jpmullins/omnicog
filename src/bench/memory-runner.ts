@@ -4,6 +4,8 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
 import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import type { MemoryCheckpoint } from './memory-checkpoint.js'
+import type { MemoryCallReceipt } from './memory-receipt.js'
 import { createIbtracsMemoryEpisode, ibtracsMemoryHistory, prepareIbtracsHistory, windLabelAction } from './ibtracs-memory-environment.js'
 import { actions, assessMemoryAction, createMemoryEpisode, memoryArms, memoryRevisionInterval } from './memory-environment.js'
 import type { MemoryAction, MemoryArm, MemoryCorpus } from './memory-environment.js'
@@ -120,56 +122,81 @@ type Stage = Pick<Plan, 'route' | 'model' | 'modelRevision'> & { connect: RouteC
 type ActionMap = ReturnType<typeof memoryChoices>
 type DecisionContext = Cycle['observation'] & { retrievedHistory: Cycle['contexts'][MemoryArm] }
 
-export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortSignal, concurrency: number) {
+export async function settleMemoryWork<T>(work: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(work)
+  return settled.map(item => {
+    if (item.status === 'rejected') throw item.reason
+    return item.value
+  })
+}
+
+export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortSignal, concurrency: number, checkpoint?: MemoryCheckpoint) {
   const stop = new AbortController()
-  const active = AbortSignal.any([signal, stop.signal])
+  const failed = new AbortController()
+  const active = AbortSignal.any([signal, stop.signal, failed.signal, ...(checkpoint ? [checkpoint.signal] : [])])
   const used = { ...zeroUsage }
 
-  async function infer(stage: Stage, route: RouteConnection, role: Parameters<typeof memoryRequest>[1], content: object, actionMap: ActionMap) {
+  async function infer(stage: Stage, route: RouteConnection, role: Parameters<typeof memoryRequest>[1],
+    content: object, actionMap: ActionMap, slot?: string): Promise<MemoryCallReceipt> {
     const { system, prompt, choices } = memoryRequest(policy, role, content, actionMap)
     const call = route(system, prompt, choices ? { choices } : undefined)
-    let usage = { ...zeroUsage }
+    const assignment = stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined
+    const reservation = { usage: call.limit, measured: false, requestHash: call.requestHash, ...(assignment && { assignment }) }
+    if (active.aborted) return { ...reservation, usage: { ...zeroUsage } }
+    if (checkpoint) {
+      if (!slot) throw new Error('A saved memory call needs a unique slot.')
+      const recorded = checkpoint.reserve(slot, reservation)
+      if (recorded) {
+        add(used, recorded.usage)
+        return recorded
+      }
+    }
+    let usage = call.limit
     let responseHash: string | undefined
     let providerRequestId: string | undefined
     let judgment: Judgment | undefined
     let measured = false
-    if (!active.aborted) {
-      usage = call.limit
-      try {
-        const result = await call.execute(active)
-        const providerUsage = usageSchema.safeParse(result.usage)
-        providerRequestId = result.providerRequestId
-        responseHash = contentHash(result.text)
-        if (providerUsage.success) {
-          usage = providerUsage.data
-          measured = true
-          if (over(usage, call.limit)) stop.abort()
-          else if (result.complete) judgment = parseMemoryJudgment(policy.choiceDecoding, result.text, actionMap)
-        }
-      } catch {
-        // A failed call keeps measured usage or its full reservation.
+    try {
+      const result = await call.execute(active)
+      const providerUsage = usageSchema.safeParse(result.usage)
+      providerRequestId = result.providerRequestId
+      responseHash = contentHash(result.text)
+      if (providerUsage.success) {
+        usage = providerUsage.data
+        measured = true
+        if (over(usage, call.limit)) stop.abort()
+        else if (result.complete) judgment = parseMemoryJudgment(policy.choiceDecoding, result.text, actionMap)
       }
+    } catch {
+      // A failed call keeps measured usage or its full reservation.
     }
-    add(used, usage)
-    return { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
-      ...(stage.modelRevision && { assignment: { route: stage.route.id, model: stage.model, revision: stage.modelRevision } }) }
+    const receipt = { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
+      ...(assignment && { assignment }) }
+    if (checkpoint && slot) checkpoint.settle(slot, receipt, over(usage, call.limit))
+    add(used, receipt.usage)
+    return receipt
   }
 
-  async function institutionalDecision(stage: Stage, context: DecisionContext, world: Cycle['world'], choices: ActionMap) {
-    const drafts = await Promise.all(([0, 1] as const).map(index => infer(stage, stage.connect, index, context, choices)))
+  async function institutionalDecision(stage: Stage, context: DecisionContext, world: Cycle['world'], choices: ActionMap, slot?: string) {
+    const drafts = await settleMemoryWork(([0, 1] as const).map(index => infer(stage, stage.connect, index, context, choices, slot && slot + '/' + index)))
     const decision = await infer(stage, stage.connect, 'adjudicator', {
       ...context, independentJudgments: drafts.flatMap(draft => draft.judgment ? [draft.judgment] : []),
-    }, choices)
+    }, choices, slot && slot + '/adjudicator')
     return { drafts, decision, score: assessMemoryAction(world, decision.judgment?.action ?? 'defer') }
   }
 
   async function episodes<T, Result>(entries: readonly T[], work: (entry: T) => Promise<Result>) {
     let next = 0
     const results = new Array<Result | undefined>(entries.length)
-    await Promise.all(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {
-      while (!active.aborted && next < entries.length) {
-        const index = next++
-        results[index] = await work(entries[index])
+    await settleMemoryWork(Array.from({ length: Math.min(concurrency, entries.length) }, async () => {
+      try {
+        while (!active.aborted && next < entries.length) {
+          const index = next++
+          results[index] = await work(entries[index])
+        }
+      } catch (error) {
+        failed.abort(error)
+        throw error
       }
     }))
     return results.filter((result): result is Result => result !== undefined)
@@ -321,7 +348,7 @@ export function prepareMemoryEpisodes(plan: Plan) {
   }
 }
 
-export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal) {
+export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpoint?: MemoryCheckpoint) {
   const openEpisode = prepareMemoryEpisodes(plan)
   const members = memoryInstitutionSize
   const stages = memorySchedule(plan).map(stage => ({ ...stage, connect: connectMeteredRoute(stage.route, stage.model, credentials) }))
@@ -337,7 +364,7 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   }
   if (over(limit, plan.totalBudget)) throw new Error('The study budget does not cover all preregistered inference calls.')
 
-  const { active, budgetBreach, used, infer, institutionalDecision, episodes } = createMemoryDecisionRunner(plan, signal, plan.experimentConcurrency)
+  const { active, budgetBreach, used, infer, institutionalDecision, episodes } = createMemoryDecisionRunner(plan, signal, plan.experimentConcurrency, checkpoint)
 
   const calibration = await episodes(plan.calibrationSeeds, async seed => {
     const environment = openEpisode(seed)
@@ -345,7 +372,8 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
       const decisions = []
       for (let cycle = 1; cycle <= 2 && !active.aborted; cycle++) {
         const context = environment.next(cycle)
-        const decision = await infer(stages[0], extended, 'single', { ...context.observation, retrievedHistory: [] }, memoryChoices(0, cycle))
+        const decision = await infer(stages[0], extended, 'single', { ...context.observation, retrievedHistory: [] },
+          memoryChoices(0, cycle), 'calibration/' + seed + '/' + cycle)
         decisions.push({ decision, score: assessMemoryAction(context.world, decision.judgment?.action ?? 'defer') })
       }
       return { seed, decisions }
@@ -367,9 +395,10 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
         const arms = {} as Record<MemoryArm, Awaited<ReturnType<typeof institutionalDecision>>>
         const order = memoryArms.map((_, slot) => memoryArms[(slot + seed + cycle) % memoryArms.length])
         const runArm = async (arm: MemoryArm) => {
-          arms[arm] = await institutionalDecision(stage, { ...context.observation, retrievedHistory: context.contexts[arm] }, context.world, choices)
+          arms[arm] = await institutionalDecision(stage, { ...context.observation, retrievedHistory: context.contexts[arm] },
+            context.world, choices, 'holdout/' + seed + '/' + cycle + '/' + arm)
         }
-        if (plan.parallelArms) await Promise.all(order.map(runArm))
+        if (plan.parallelArms) await settleMemoryWork(order.map(runArm))
         else for (const arm of order) await runArm(arm)
         cycles.push({ context, arms })
       }

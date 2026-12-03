@@ -1,6 +1,6 @@
 import { createPrivateKey, randomUUID } from 'node:crypto'
-import { link, open, unlink, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { link, open, realpath, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
 import { contentHash, hashJson } from '../kernel/canonical.js'
@@ -94,7 +94,7 @@ async function recording(path: string, records: JournalRecord[], head?: string) 
   await saveOutput(path, output)
 }
 
-async function runMeteredExperiment(command: string, data: unknown, signal: AbortSignal) {
+async function runMeteredExperiment(command: string, data: unknown, signal: AbortSignal, checkpointPath?: string) {
   if (command === 'probe') {
     const { probeExperimentSchema, runProbeExperiment } = await import('../bench/probe-runner.js')
     return runProbeExperiment(probeExperimentSchema.parse(data), process.env, signal)
@@ -108,7 +108,10 @@ async function runMeteredExperiment(command: string, data: unknown, signal: Abor
     return runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, signal)
   }
   const { memoryExperimentSchema, runMemoryExperiment } = await import('../bench/memory-runner.js')
-  return runMemoryExperiment(memoryExperimentSchema.parse(data), process.env, signal)
+  const { withMemoryCheckpoint } = await import('../bench/memory-checkpoint.js')
+  const plan = memoryExperimentSchema.parse(data)
+  return withMemoryCheckpoint(checkpointPath, 'compare-memory', hashJson(plan), checkpoint =>
+    runMemoryExperiment(plan, process.env, signal, checkpoint))
 }
 
 async function analyzeStudy(kind: string | undefined, data: unknown, options: { seed: number; resamples: number }) {
@@ -146,7 +149,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog org compare --input comparison-plan.json --report comparison-run.json',
       'omnicog org viability --input continuing-plan.json --report continuing-run.json',
       'omnicog bench --manifest suite.json --report summary.json',
-      'omnicog org compare-memory --input memory-plan.json --report memory-run.json',
+      'omnicog org compare-memory --input memory-plan.json --report memory-run.json [--checkpoint progress.sqlite]',
       'omnicog org verify-memory --kind compare-memory|memory-sentinel --input plan.json --report saved-report.json [--sha256 digest]',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
@@ -380,11 +383,18 @@ export async function runOrgCli(args: string[]): Promise<void> {
   if (['analyze', 'probe', 'compare', 'compile', 'fit-compiler', 'viability', 'compare-memory'].includes(command)) {
     const { values } = parseArgs({ args: flags, options: {
       input: { type: 'string' }, report: { type: 'string' },
+      ...(command === 'compare-memory' ? { checkpoint: { type: 'string' } } as const : {}),
       ...(command === 'analyze' ? { kind: { type: 'string' }, seed: { type: 'string' }, resamples: { type: 'string' } } as const : {}),
     } })
     const input = resolve(required(values.input, 'input'))
     const output = resolve(required(values.report, 'report'))
     if (input === output) throw new Error('Choose a report path different from the input.')
+    const checkpoint = typeof values.checkpoint === 'string' ? resolve(values.checkpoint) : undefined
+    if (checkpoint) {
+      const destination = (path: string) => realpath(dirname(path)).then(parent => resolve(parent, basename(path)))
+      const [checkpointFile, inputFile, outputFile] = await Promise.all([destination(checkpoint), realpath(input), destination(output)])
+      if (checkpointFile === inputFile || checkpointFile === outputFile) throw new Error('Choose a checkpoint path separate from the input and report.')
+    }
     const data: unknown = JSON.parse(await readText(input, configLimit))
     if (command === 'fit-compiler') {
       const policy = fitCharterPolicy(charterPolicyTrainingSchema.parse(data))
@@ -401,7 +411,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       process.on('SIGINT', interrupt)
       process.on('SIGTERM', interrupt)
       try {
-        const result = await runMeteredExperiment(command, data, controller.signal)
+        const result = await runMeteredExperiment(command, data, controller.signal, checkpoint)
         await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
         const summary = 'usable' in result ? { expected: result.expected, usable: result.usable }
           : 'acceptedEnvironments' in result ? { environments: result.reports.length, qualified: result.acceptedEnvironments }
