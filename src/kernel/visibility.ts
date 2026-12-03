@@ -1,5 +1,5 @@
 import { sha256Hex } from './spec.js'
-import type { DisclosedPeerView, InternalClaimRecord, RoleSpec, VisibilityMask } from './types.js'
+import type { DisclosedPeerView, EvidenceReceipt, InternalClaimRecord, RoleSpec, VisibilityMask } from './types.js'
 
 const PROHIBITED_METADATA_PATTERNS = [
   /\b(claude[\w.-]*|anthropic|openai|gpt-[\w.-]+|chatgpt|gemini[\w.-]*|google|llama[\w.-]*|qwen[\w.-]*|deepseek[\w.-]*|mistral[\w.-]*|grok[\w.-]*|sonnet|opus|haiku|codex|vllm|o[134]-?mini|o[134]-?pro)\b/gi,
@@ -70,9 +70,55 @@ export function projectDisclosedViews(params: {
   seedKey: string
   maxPremiseChars: number
   roster?: readonly RoleSpec[]
+  receipts?: Record<string, EvidenceReceipt>
 }): DisclosedPeerView[] {
-  const { claims, mask, requestingAgentId, seedKey, maxPremiseChars, roster } = params
+  const { claims, mask, requestingAgentId, seedKey, maxPremiseChars, roster, receipts } = params
   if (mask === 'evidence_receipts_only') return []
+
+  // Strict zero-prose checked-evidence packet mode: projects claims solely to pinned,
+  // verified receipt digests & outcomes, deduplicated per receipt ID (eliminating draft prose injection).
+  if (mask === 'checked_evidence_packets') {
+    const receiptMap = receipts ?? {}
+    const seenReceiptIds = new Set<string>()
+    const shuffled = deterministicShuffle(claims, seedKey)
+    const packets: DisclosedPeerView[] = []
+    for (const claim of shuffled) {
+      const validIds = claim.evidenceReceiptIds.filter(id => id in receiptMap && !seenReceiptIds.has(id))
+      if (validIds.length === 0) continue
+      for (const id of validIds) seenReceiptIds.add(id)
+      const firstReceipt = receiptMap[validIds[0]]
+      const packetLines = validIds.map(id => {
+        const r = receiptMap[id]
+        const outcome = r.oracleIntegrityFlag ? 'ORACLE_TAMPER' : r.passed ? 'PASS' : 'FAIL'
+        return `${r.id} [${r.kind}:${outcome}] pin=${r.versionPin} hash=${r.rawOutputHash.slice(0, 12)}`
+      })
+      const packetFields: Record<string, string | number | boolean | null> = {
+        packetMode: 'checked_evidence_only',
+        receiptCount: validIds.length,
+        allPassed: validIds.every(id => receiptMap[id].passed && !receiptMap[id].oracleIntegrityFlag),
+        artifactRef: firstReceipt.artifactRef,
+        versionPin: firstReceipt.versionPin,
+      }
+      packets.push({
+        anonymizedSlotId: 'Packet-' + (packets.length + 1),
+        claimId: claim.claimId,
+        phaseId: claim.phaseId,
+        round: claim.round,
+        claimClass: 'checked_evidence_packet',
+        scopeRef: firstReceipt.artifactRef,
+        stance: claim.stance,
+        targetClaimId: claim.targetClaimId,
+        neutralPremise: packetLines.join(' ; ').slice(0, maxPremiseChars),
+        structuredFields: packetFields,
+        evidenceReceiptIds: validIds,
+        reproducerReceiptId: claim.reproducerReceiptId && validIds.includes(claim.reproducerReceiptId)
+          ? claim.reproducerReceiptId
+          : undefined,
+      })
+    }
+    return packets
+  }
+
   const filtered = mask === 'self_only'
     ? claims.filter(claim => claim.authorAgentId === requestingAgentId)
     : [...claims]

@@ -14,6 +14,7 @@ export const visibilityMaskSchema = z.enum([
   'anonymized_peer_claims',
   'evidence_receipts_only',
   'anonymized_claims_and_receipts',
+  'checked_evidence_packets',
 ])
 export type VisibilityMask = z.infer<typeof visibilityMaskSchema>
 
@@ -148,6 +149,14 @@ export type OrgArchetype = z.infer<typeof orgArchetypeSchema>
 
 export const RESERVED_ORG_IDS = new Set(['runs', 'snapshot'])
 
+export const reorganizationPolicySchema = z.strictObject({
+  mode: z.enum(['skip_phase_on_unanimous_clean', 'escalate_phase_on_disagreement']),
+  triggerPhaseId: z.string().regex(/^[a-z][a-z0-9_-]{0,48}$/),
+  targetPhaseId: z.string().regex(/^[a-z][a-z0-9_-]{0,48}$/),
+  requireAllReceiptsPassed: z.boolean().default(true),
+})
+export type ReorganizationPolicy = z.infer<typeof reorganizationPolicySchema>
+
 export const orgSpecSchema = z.strictObject({
   id: z.string().regex(/^[a-z][a-z0-9._-]{1,79}$/).refine(id => !RESERVED_ORG_IDS.has(id) && !id.includes('..'), {
     message: 'Organization ID cannot be a reserved name ("runs", "snapshot") or contain "..".',
@@ -169,6 +178,7 @@ export const orgSpecSchema = z.strictObject({
     targetViabilityProbability: 0.95,
   }),
   shadowBaseline: shadowBaselineSpecSchema.optional(),
+  reorganizationPolicy: reorganizationPolicySchema.optional(),
 })
 export type OrgSpec = z.infer<typeof orgSpecSchema>
 
@@ -357,6 +367,8 @@ export const organizationCertificateSchema = z.strictObject({
   issuedAt: z.number().int().min(0),
   expiresAt: z.number().int().min(0),
   signingKeyId: z.string().min(1),
+  signatureAlgorithm: z.enum(['ed25519', 'hmac-sha256']).optional(),
+  issuerPublicKeyPem: z.string().min(32).optional(),
   signature: z.string().min(8),
 })
 export type OrganizationCertificate = z.infer<typeof organizationCertificateSchema>
@@ -388,6 +400,7 @@ export type OrgEvent =
   | { type: 'claim_submitted'; at: number; claim: InternalClaimRecord; inference: InferenceReceipt; reservationId?: string }
   | { type: 'role_failed'; at: number; phaseId: string; roleId: string; error: string; reservationId?: string; costUsd?: number; tokens?: number }
   | { type: 'barrier_revealed'; at: number; phaseId: string; round: number; disclosedCount: number; distinctFamilies: ModelFamily[] }
+  | { type: 'reorganization_applied'; at: number; rule: string; triggerPhaseId: string; targetPhaseId: string; action: 'skipped' | 'activated'; reason: string }
   | { type: 'minority_veto_triggered'; at: number; dossier: DissentDossier }
   | { type: 'docket_opened'; at: number; item: AdjudicationDocketItem }
   | { type: 'docket_resolved'; at: number; docketId: string; ruling: NonNullable<AdjudicationDocketItem['ruling']>; rationale: string }
@@ -470,6 +483,7 @@ export type OrgState = {
   reliabilityMatrix: ReliabilityEntry[]
   consecutiveFaults: number
   chaosDrills: { at: number; roleId: string; faultKind: string; detail: string }[]
+  reorganizationHistory: { at: number; rule: string; triggerPhaseId: string; targetPhaseId: string; action: 'skipped' | 'activated'; reason: string }[]
   shadowComparison?: ShadowComparison
   certificate?: OrganizationCertificate
 }

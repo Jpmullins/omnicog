@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
   checkSeparationOfDuties,
   computeEffectiveSampleDiagnostic,
@@ -7,12 +6,18 @@ import {
 } from './adjudicator.js'
 import { emptyBudgetUsage, evaluateHardViability, reserveBudget, settleBudget } from './budget.js'
 import {
+  resolveEd25519PrivateKey,
+  signCertificatePayload,
+  verifyCertificateSignature,
+  verifyCertificateWithPublicKey,
+} from './crypto.js'
+import {
   createPrecedentFromDocket,
   evaluateArtifactMutations,
   evaluateEpistemicContradictions,
   mintCrystal,
 } from './memory.js'
-import { canonicalJson } from './spec.js'
+import { evaluatePhaseReorganization } from './reorganization.js'
 import { projectDisclosedViews } from './visibility.js'
 import type {
   AdjudicationDocketItem,
@@ -27,6 +32,8 @@ import type {
   PhaseSpec,
   ReliabilityEntry,
 } from './types.js'
+
+export { signCertificatePayload, verifyCertificateSignature, verifyCertificateWithPublicKey }
 
 const DEFAULT_RESERVE_USD = 0.05
 const DEFAULT_RESERVE_TOKENS = 8_000
@@ -43,31 +50,6 @@ export type ReduceOrgResult = {
   state: OrgState
   commands: KernelCommand[]
   auditEvents: OrgEvent[]
-}
-
-function assertSigningSecret(signingSecret: string): void {
-  if (!signingSecret || signingSecret.trim().length === 0) {
-    throw new Error('Explicit non-empty signingSecret is required for institutional certificate signing.')
-  }
-}
-
-export function signCertificatePayload(
-  payload: Omit<OrganizationCertificate, 'signature'>,
-  signingSecret: string,
-): string {
-  assertSigningSecret(signingSecret)
-  return createHmac('sha256', signingSecret).update(canonicalJson(payload), 'utf8').digest('hex')
-}
-
-export function verifyCertificateSignature(cert: OrganizationCertificate, signingSecret: string): boolean {
-  if (!signingSecret || signingSecret.trim().length === 0) return false
-  const { signature, ...rest } = cert
-  if (!/^[0-9a-f]{64}$/i.test(signature)) return false
-  const expected = signCertificatePayload(rest, signingSecret)
-  const expectedBuf = Buffer.from(expected, 'hex')
-  const actualBuf = Buffer.from(signature, 'hex')
-  if (expectedBuf.length !== actualBuf.length) return false
-  return timingSafeEqual(expectedBuf, actualBuf)
 }
 
 export function phaseRoundKey(phaseId: string, round: number): string {
@@ -170,6 +152,7 @@ function buildPhaseDispatchCommands(
       seedKey: state.runId + '|' + phase.id + '|' + state.round + '|' + role.id,
       maxPremiseChars: phase.maxPremiseChars,
       roster: state.spec.roles,
+      receipts: state.evidenceReceipts,
     })
 
     const visibleReceipts: EvidenceReceipt[] = phase.visibility === 'self_only' ? [] : [...allReceipts]
@@ -278,6 +261,7 @@ function finalizeRun(
   const effectiveIndependentVotes = computeEffectiveSampleDiagnostic(n, priorMeanRho)
 
   const reconciledShadow = reconcileShadowComparison(state, state.shadowComparison)
+  const keyMeta = resolveEd25519PrivateKey(signingSecret)
   const certBody: Omit<OrganizationCertificate, 'signature'> = {
     runId: state.runId,
     orgId: state.orgId,
@@ -295,7 +279,9 @@ function finalizeRun(
     shadowComparison: reconciledShadow,
     issuedAt: at,
     expiresAt: at + 30 * 24 * 60 * 60 * 1000,
-    signingKeyId: 'cie-kernel-hmac-v1',
+    signingKeyId: keyMeta.keyId,
+    signatureAlgorithm: 'ed25519',
+    issuerPublicKeyPem: keyMeta.publicKeyPem,
   }
   const certificate: OrganizationCertificate = {
     ...certBody,
@@ -497,8 +483,32 @@ function proceedAfterBarrier(
     }
   }
 
-  // Advance to next phase OR finalize run
-  const nextIndex = nextState.currentPhaseIndex + 1
+  // Bounded phase-boundary charter reorganization (head-pinned & auditable)
+  const reorg = evaluatePhaseReorganization(nextState, phase, phaseClaims, at)
+  const skippedIds = new Set(reorg.skipPhaseIds)
+  if (reorg.event) {
+    auditEvents.push(reorg.event)
+    nextState = {
+      ...nextState,
+      reorganizationHistory: [
+        ...nextState.reorganizationHistory,
+        {
+          at: reorg.event.at,
+          rule: reorg.event.rule,
+          triggerPhaseId: reorg.event.triggerPhaseId,
+          targetPhaseId: reorg.event.targetPhaseId,
+          action: reorg.event.action,
+          reason: reorg.event.reason,
+        },
+      ],
+    }
+  }
+
+  // Advance to next non-skipped phase OR finalize run
+  let nextIndex = nextState.currentPhaseIndex + 1
+  while (nextIndex < nextState.spec.phases.length && skippedIds.has(nextState.spec.phases[nextIndex].id)) {
+    nextIndex += 1
+  }
   if (nextIndex < nextState.spec.phases.length) {
     const nextPhase = nextState.spec.phases[nextIndex]
     const progressed: OrgState = {
@@ -938,6 +948,32 @@ export function reduceOrg(
           ...baseState,
           chaosDrills: [...baseState.chaosDrills, { at: event.at, roleId: event.roleId, faultKind: event.faultKind, detail: event.detail }],
         },
+        commands: [],
+        auditEvents: [],
+      }
+    }
+
+    case 'reorganization_applied': {
+      const alreadyRecorded = baseState.reorganizationHistory.some(
+        r => r.at === event.at && r.triggerPhaseId === event.triggerPhaseId && r.targetPhaseId === event.targetPhaseId,
+      )
+      return {
+        state: alreadyRecorded
+          ? baseState
+          : {
+              ...baseState,
+              reorganizationHistory: [
+                ...baseState.reorganizationHistory,
+                {
+                  at: event.at,
+                  rule: event.rule,
+                  triggerPhaseId: event.triggerPhaseId,
+                  targetPhaseId: event.targetPhaseId,
+                  action: event.action,
+                  reason: event.reason,
+                },
+              ],
+            },
         commands: [],
         auditEvents: [],
       }
