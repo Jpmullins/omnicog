@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "corpusSha256": "b0b0971c65f054da9554fa7f5ae9dd812c91c43278c153bd3fae9a998b60f7d5",
+  "parentCohortHash": "c323bc61549453733b5e8c8a5596d1f7367d909bfc407b37de9e6b227ab07a33",
+  "seed": "10499c9894ab7587195f161e21319898",
+  "pairsPerBasin": 16,
+  "criteria": {
+    "alpha": 0.025,
+    "maxError": 0.02,
+    "minCorrectCommitment": 0.9
+  },
+  "diagnostic": {
+    "priorReportSha256": "29b042e28efed1e9b366c4f12ba1c21ca2cf6553a693ae83ed757b1eb48bb7e8",
+    "priorReportHash": "7731903974460301460eccf00c9556b4af0e02fee539a5decc33775fc806291e",
+    "calls": 1344,
+    "totalBudget": {
+      "inputTokens": 5505024,
+      "outputTokens": 10752,
+      "costMicros": 0,
+      "inferenceCalls": 1344,
+      "toolCalls": 0
+    },
+    "bootstrap": {
+      "seed": 20261213,
+      "resamples": 5000
+    }
+  },
+  "models": [
+    {
+      "id": "qwen-letters",
+      "model": "qwen3.8-27b",
+      "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+      "route": {
+        "id": "qwen-local",
+        "kind": "compatible",
+        "endpoint": "http://127.0.0.1:18005/v1",
+        "inputMicrosPerMillion": 0,
+        "outputMicrosPerMillion": 0,
+        "maxInputTokens": 4096,
+        "maxOutputTokens": 8,
+        "timeoutMs": 90000,
+        "temperature": 0,
+        "thinking": "disabled"
+      },
+      "experimentConcurrency": 8,
+      "choiceDecoding": "constrained"
+    },
+    {
+      "id": "qwen-words",
+      "model": "qwen3.8-27b",
+      "modelRevision": "017b9c7af6b5689d5dd426a76e0bc077eb5ca20a",
+      "route": {
+        "id": "qwen-local",
+        "kind": "compatible",
+        "endpoint": "http://127.0.0.1:18005/v1",
+        "inputMicrosPerMillion": 0,
+        "outputMicrosPerMillion": 0,
+        "maxInputTokens": 4096,
+        "maxOutputTokens": 8,
+        "timeoutMs": 90000,
+        "temperature": 0,
+        "thinking": "disabled"
+      },
+      "experimentConcurrency": 8,
+      "choiceDecoding": "action-words"
+    },
+    {
+      "id": "smollm-letters",
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "modelRevision": "31b70e2e869a7173562077fd711b654946d38674",
+      "route": {
+        "id": "smollm-local",
+        "kind": "compatible",
+        "endpoint": "http://127.0.0.1:18007/v1",
+        "inputMicrosPerMillion": 0,
+        "outputMicrosPerMillion": 0,
+        "maxInputTokens": 4096,
+        "maxOutputTokens": 8,
+        "timeoutMs": 90000,
+        "temperature": 0
+      },
+      "experimentConcurrency": 4,
+      "choiceDecoding": "constrained"
+    },
+    {
+      "id": "smollm-words",
+      "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+      "modelRevision": "31b70e2e869a7173562077fd711b654946d38674",
+      "route": {
+        "id": "smollm-local",
+        "kind": "compatible",
+        "endpoint": "http://127.0.0.1:18007/v1",
+        "inputMicrosPerMillion": 0,
+        "outputMicrosPerMillion": 0,
+        "maxInputTokens": 4096,
+        "maxOutputTokens": 8,
+        "timeoutMs": 90000,
+        "temperature": 0
+      },
+      "experimentConcurrency": 4,
+      "choiceDecoding": "action-words"
+    }
+  ],
+  "population": {
+    "EP/hold": 202,
+    "EP/release": 233,
+    "NA/hold": 161,
+    "NA/release": 219,
+    "NI/hold": 45,
+    "NI/release": 57,
+    "SI/hold": 168,
+    "SI/release": 231,
+    "SP/hold": 80,
+    "SP/release": 133,
+    "WP/hold": 257,
+    "WP/release": 435
+  },
+  "cohortHash": "928e3dfbc6b0680bde6c0052db2107d6fcfd653bb7fb2f2f032fa71cb3f30604",
+  "plans": {
+    "qwen-letters": "7bd621f8b34cd3209fd6aec0b748346d7c99498a3454bbb970b6a97655da7dc6",
+    "qwen-words": "74167fc5fb2fa1330fdb9a4bbe2535dc95666f79d6d98033f6ca5c792f46721e",
+    "smollm-letters": "e4efd9be47ba8b41dae81b89e94594a030c45c64432bbf3a11ae7208bfdecf92",
+    "smollm-words": "5efdc3ce77a0139dbf04bb1c1503ed331d933184d1d2626aeea8be1cc8027f4e"
+  }
+}

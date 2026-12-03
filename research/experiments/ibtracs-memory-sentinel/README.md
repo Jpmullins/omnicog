@@ -37,4 +37,4 @@ Qwen completed and metered all 1,728 calls. Every recorded judgment matched a pe
 | Ordinary retrieval | 101 | 66 | 25 |
 | Disabled memory | 31 | 29 | 132 |
 
-An exploratory breakdown of the verified arm found zero correct commitments in 66 cases when `A` encoded the correct action, 69 of 69 when `B` did, and 47 of 57 when `C` did. The committed actions and their digests replayed against each case's map. The pattern warrants a same-case comparison across answer permutations and a fresh cohort before attributing the observed failures to the memory mechanism.
+An exploratory breakdown of the verified arm found zero correct commitments in 66 cases when `A` encoded the correct action, 69 of 69 when `B` did, and 47 of 57 when `C` did. The committed actions and their digests replayed against each case's map. The follow-up isolates the effect of changing the adjudicator's answer representation and measures both formats on a fresh cohort. [Answer representation study](../ibtracs-choice-format/README.md)

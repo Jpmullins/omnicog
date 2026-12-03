@@ -30,6 +30,7 @@ import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
+import { choiceFormatVariants, formatStudyPlans, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -211,6 +212,43 @@ const qwenWindLetters = Object.fromEntries(['A', 'B', 'C'].map(letter => {
     arms.verified.decision.judgment.action === context.world.preferred).length }]
 }))
 assert.deepEqual(qwenWindLetters, qwenWindProof.correctLetter)
+
+const choiceFormatRegistration = await json('ibtracs-choice-format/registration.json')
+assert.equal(choiceFormatRegistration.corpusSha256, windSentinelRegistration.corpusSha256)
+assert.equal(choiceFormatRegistration.diagnostic.priorReportSha256, qwenWindProof.rawSha256)
+assert.equal(choiceFormatRegistration.diagnostic.priorReportHash, qwenWindProof.reportHash)
+assert.deepEqual(choiceFormatRegistration.criteria, windSentinelRegistration.criteria)
+assert.match(choiceFormatRegistration.seed, /^[0-9a-f]{32}$/)
+const choiceFormatStudy = formatStudyPlans(windCorpus, windSentinelRegistration, choiceFormatRegistration)
+assert.equal(choiceFormatStudy.fresh.histories.length, 192)
+assert.equal(new Set(choiceFormatStudy.fresh.histories.map(history => history.storm)).size, 192)
+assert.ok(choiceFormatStudy.fresh.histories.every(history => !windLongStorms.has(history.storm)))
+assert.equal(hashJson(choiceFormatStudy.fresh.histories), choiceFormatRegistration.cohortHash)
+assert.deepEqual(choiceFormatStudy.fresh.groupCounts, choiceFormatRegistration.population)
+let choiceFormatFreshCalls = 0
+for (const id of ['qwen', 'smollm']) {
+  const letterPlan = choiceFormatStudy.plans[id + '-letters']
+  const wordPlan = choiceFormatStudy.plans[id + '-words']
+  assert.deepEqual(letterPlan, { ...wordPlan, choiceDecoding: 'constrained' })
+  assert.deepEqual(wordPlan.route, windSentinelPlans[id].route)
+  assert.equal(wordPlan.choiceDecoding, 'action-words')
+  assert.equal(wordPlan.totalBudget.inferenceCalls, 1728)
+  choiceFormatFreshCalls += letterPlan.totalBudget.inferenceCalls + wordPlan.totalBudget.inferenceCalls
+}
+assert.deepEqual(Object.fromEntries(Object.entries(choiceFormatStudy.plans).map(([id, plan]) => [id, hashJson(plan)])), choiceFormatRegistration.plans)
+assert.equal(choiceFormatFreshCalls, 6912)
+const choiceFormatMaps = choiceFormatVariants(windSentinelPlans.qwen)
+assert.equal(choiceFormatRegistration.diagnostic.calls, qwenWindRun.cases.length * choiceFormatMaps.length)
+assert.equal(choiceFormatRegistration.diagnostic.calls, 1344)
+for (const action of ['release', 'hold', 'defer']) {
+  assert.ok(['A', 'B', 'C'].every(letter => choiceFormatMaps.slice(0, 6).filter(({ map }) => map[letter] === action).length === 2))
+}
+const formatFixture = [{ preferred: 'release', trials: choiceFormatMaps.map(({ id, map }) => ({
+  id, receipt: { judgment: { action: id !== 'action-words' && map.A === 'release' ? 'hold' : 'release' } },
+})) }]
+const formatFixtureResult = summarizeChoiceFormat(formatFixture, choiceFormatMaps, choiceFormatRegistration.diagnostic.bootstrap)
+assert.deepEqual(formatFixtureResult.correctByFormat, { A: 0, B: 1, C: 1, actionWord: 1 })
+assert.equal(formatFixtureResult.aMinusOtherLetters.estimate, -1)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1635,6 +1673,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,
   ibtracsQwenSentinelCalls: qwenWindReplay.measuredCalls,
+  ibtracsChoiceFormatFreshCalls: choiceFormatFreshCalls, ibtracsChoiceFormatDiagnosticCalls: choiceFormatRegistration.diagnostic.calls,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

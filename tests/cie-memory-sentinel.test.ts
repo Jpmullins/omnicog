@@ -121,7 +121,7 @@ test('Offline replay binds a report to its plan and rejects altered context, res
   const response = structuredClone(original)
   const letter = Object.entries(memoryChoices(plan.ibtracsHistories[0].seed, 9)).find(([, action]) => action === 'release')![0]
   response.cases[0].arms.verified.decision.responseHash = contentHash(letter)
-  assert.throws(() => verifyMemorySentinel(plan, response), /chosen letter/)
+  assert.throws(() => verifyMemorySentinel(plan, response), /chosen response/)
   const price = structuredClone(original)
   price.cases[0].arms.verified.decision.usage.costMicros = 0
   price.used.costMicros--
@@ -141,4 +141,23 @@ test('Offline replay binds a report to its plan and rejects altered context, res
   const { stdout } = await promisify(execFile)(process.execPath, [...args, contentHash(bytes)], { env: {} })
   assert.equal(JSON.parse(stdout).reportHash, verified.reportHash)
   await assert.rejects(promisify(execFile)(process.execPath, [...args, '1'.repeat(64)], { env: {} }), /does not match/)
+})
+
+test('Action words go directly from the constrained response to the recorded judgment', async t => {
+  t.mock.method(globalThis, 'fetch', async (_url: string, request: RequestInit) => {
+    const body = JSON.parse(String(request.body))
+    const prompt = JSON.parse(body.messages[1].content)
+    assert.equal(prompt.actionMap, undefined)
+    assert.deepEqual(body.structured_outputs.choice, ['release', 'hold', 'defer'])
+    const observed = prompt.retrievedHistory[0]?.windKnots
+    const action = observed === undefined ? 'defer' : observed >= 40 ? 'release' : 'hold'
+    return Response.json({ choices: [{ message: { content: action }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 100, completion_tokens: 1 } })
+  })
+  const plan = memorySentinelSchema.parse({ ...fixturePlan(), choiceDecoding: 'action-words' })
+  const report = await runMemorySentinels(plan, {}, new AbortController().signal)
+  const verified = verifyMemorySentinel(plan, JSON.parse(JSON.stringify(report)))
+  assert.equal(verified.measuredCalls, 18)
+  assert.equal(verified.unresolvedChoiceDigests, 0)
+  assert.equal(verified.summary.byArm[0].correct, 2)
 })

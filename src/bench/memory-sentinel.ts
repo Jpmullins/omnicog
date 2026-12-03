@@ -23,7 +23,7 @@ export const memorySentinelSchema = z.strictObject({
   modelRevision: z.string().regex(/^[a-f0-9]{40}$/),
   route: orgRouteSchema.refine(route => route.kind === 'compatible' && route.temperature === 0,
     'Use a deterministic compatible route.'),
-  choiceDecoding: z.literal('constrained'),
+  choiceDecoding: z.enum(['constrained', 'action-words']),
   ibtracsHistories: z.array(historySchema).min(2).max(384),
   experimentConcurrency: z.number().int().min(1).max(8),
   alpha: z.number().gt(0).lt(1),

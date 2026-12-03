@@ -1,0 +1,25 @@
+# Answer representation in the storm memory benchmark
+
+Qwen's adjudicator selected zero `A` responses across all three evidence views in the first 192-storm study. With verified evidence it was correct on zero of 66 cases where `A` meant the correct answer. It was correct in all 69 cases where `B` was correct and 47 of 57 where `C` was correct. This study evaluates the effect of changing the choice representation while holding the checked evidence constant. [Original result](../ibtracs-memory-sentinel/README.md#qwen-results)
+
+## Same-case diagnosis
+
+Replay the 192 original Qwen cases with verified evidence. Keep the two saved draft judgments and evidence text fixed. For each case, rerun only the adjudicator with all six action-to-letter mappings. Hold the list of permitted output letters fixed. A seventh condition uses the action words `release`, `hold`, and `defer` as the permitted responses. Rotate the execution order by case. The registration binds all 1,344 calls to the exact original report.
+
+Report correctness by the letter assigned to the true action and the number of cases with more than one decoded action across the six maps. Use the paired case bootstrap for correctness when the answer is `A` minus mean correctness when it is `B` or `C`, and for action-word correctness minus mean letter-map correctness. Unavailable judgments count as incorrect. This diagnosis measures the effect of remapping the adjudicator alone on previously observed cases.
+
+## Independent institutional comparison
+
+Freeze a second 192-storm cohort, excluding all storms used in the first 192-case study and the 36 histories in the long study. Keep the original six-basin balance and one genuine six-hour crossing per storm. Run both choice formats with both pinned models. All three agents in an institution use its assigned format. Match the case order, model, route settings, evidence views, and the total budget across formats. Retain both sets of receipts. Reserve 1,728 calls per model-format plan.
+
+The two action-word routes use the original upper 2% adverse-rate and lower 90% correct-commitment criteria. The matched letter routes provide the baseline on the fresh cohort. Report paired case-bootstrap contrasts in correct commitments and adverse decisions using the same registered resampling settings as the diagnosis. The verified arm is primary. Preserve comparisons with ordinary retrieval and disabled memory. Passing on this frame qualifies the specified archived-observation operating point. The long study supplies the separate evidence on sequential adaptation. [Registration](registration.json)
+
+```sh
+study_dir=$(mktemp -d)
+node research/experiments/ibtracs-choice-format/study.mjs diagnose "$study_dir/diagnostic.json"
+node research/experiments/ibtracs-choice-format/study.mjs prepare "$study_dir"
+for route in qwen-letters qwen-words smollm-letters smollm-words; do
+  node build/src/daemon/cli.js bench --manifest "$study_dir/$route-manifest.json" --report "$study_dir/$route-summary.json"
+done
+node research/experiments/ibtracs-choice-format/study.mjs analyze "$study_dir" "$study_dir/fresh-analysis.json"
+```

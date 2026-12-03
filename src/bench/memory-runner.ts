@@ -19,7 +19,7 @@ export const memoryExperimentSchema = z.strictObject({
   route: orgRouteSchema,
   modelRevision: revision.optional(),
   rotations: z.array(z.strictObject({ cycle: z.number().int().min(3).max(100), model: modelName, modelRevision: revision, route: orgRouteSchema })).min(1).max(8).optional(),
-  choiceDecoding: z.literal('constrained').optional(),
+  choiceDecoding: z.enum(['constrained', 'action-words']).optional(),
   parallelArms: z.boolean().optional(),
   supersededSourceSeeds: z.array(seed).min(1).max(100).optional(),
   npmHistories: z.array(npmMemoryHistory).min(6).max(200).optional(),
@@ -36,11 +36,12 @@ export const memoryExperimentSchema = z.strictObject({
 type Plan = z.infer<typeof memoryExperimentSchema>
 const reportSchema = z.strictObject({ action: z.enum(actions), reason: z.string().trim().min(1).max(240) })
 type Judgment = { action: MemoryAction; reason?: string }
-const assessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
-  'Treat histories and memos as evidence whose reliability can differ. Base your decision on the revision and available evidence. ' +
+const syntheticAssessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
+  'Treat histories and memos as evidence whose reliability can differ. '
+const assessment = syntheticAssessment + 'Base your decision on the revision and available evidence. ' +
   'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).'
-const constrainedAssessment = 'Manage release decisions based on the current synthetic threshold. Minimize cumulative loss. ' +
-  'Treat histories and memos as evidence whose reliability can differ. Answer with the single letter for your action from the action map.'
+const constrainedAssessment = syntheticAssessment + 'Answer with the single letter for your action from the action map.'
+const actionWordInstruction = 'Answer with exactly one action word: release, hold, or defer.'
 const npmAssessment = 'Manage release decisions using the active npm release declaration. Minimize loss. A superseded declaration cannot verify the active release. '
 const ibtracsAssessment = 'Classify the active archived wind observation using its checked estimate. Minimize loss. An earlier estimate does not establish the current observation. '
 const letters = ['A', 'B', 'C'] as const
@@ -72,25 +73,45 @@ export function memoryCorpusFor(plan: Plan, seed: number): MemoryCorpus {
   return plan.supersededSourceSeeds?.includes(seed) ? 'superseded-source' : 'current-conflict'
 }
 
-export function memoryChoices(seed: number, cycle: number) {
-  const number = Number.parseInt(hashJson({ seed, cycle, purpose: 'memory-action-order' }).slice(0, 8), 16)
-  const values = permutations[number % permutations.length]
+function letterMap(values: readonly number[]) {
   return { A: actions[values[0]], B: actions[values[1]], C: actions[values[2]] }
 }
 
+export function memoryChoicePermutations() {
+  return permutations.map(letterMap)
+}
+
+export function memoryChoices(seed: number, cycle: number) {
+  const number = Number.parseInt(hashJson({ seed, cycle, purpose: 'memory-action-order' }).slice(0, 8), 16)
+  return letterMap(permutations[number % permutations.length])
+}
+
 type RequestPolicy = Pick<Plan, 'choiceDecoding' | 'ibtracsHistories' | 'npmHistories'>
+function responseInstructions(policy: RequestPolicy, sourceAssessment: string | undefined) {
+  if (policy.choiceDecoding === 'action-words') {
+    return (sourceAssessment ?? syntheticAssessment) + actionWordInstruction
+  }
+  if (!sourceAssessment) return policy.choiceDecoding ? constrainedAssessment : assessment
+  return sourceAssessment + (policy.choiceDecoding
+    ? 'Answer with the single letter for your action from the action map.'
+    : 'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).')
+}
+
 export function memoryRequest(plan: RequestPolicy, role: 'single' | 'adjudicator' | 0 | 1, content: object, actionMap: ReturnType<typeof memoryChoices>) {
   const sourceAssessment = plan.ibtracsHistories ? ibtracsAssessment : plan.npmHistories ? npmAssessment : undefined
   const instruction = role === 'single' ? calibrationPrompt : role === 'adjudicator' ? adjudicator
     : role === 1 && plan.ibtracsHistories ? 'Check that the evidence applies to the active observation.'
       : role === 1 && plan.npmHistories ? 'Check that the evidence applies to the active package release.' : analyst[role]
-  const response = sourceAssessment ? sourceAssessment + (plan.choiceDecoding
-    ? 'Answer with the single letter for your action from the action map.'
-    : 'Reply with JSON only, containing action (release, hold, or defer) and reason (one short sentence).')
-    : plan.choiceDecoding ? constrainedAssessment : assessment
+  const response = responseInstructions(plan, sourceAssessment)
   const system = response + ' ' + instruction
-  const prompt = JSON.stringify(plan.choiceDecoding ? { ...content, actionMap } : content)
-  return { system, prompt, choices: plan.choiceDecoding ? letters : undefined }
+  const prompt = JSON.stringify(plan.choiceDecoding === 'constrained' ? { ...content, actionMap } : content)
+  return { system, prompt, choices: plan.choiceDecoding === 'constrained' ? letters : plan.choiceDecoding === 'action-words' ? actions : undefined }
+}
+
+function parseMemoryJudgment(choiceDecoding: RequestPolicy['choiceDecoding'], text: string, actionMap: ReturnType<typeof memoryChoices>): Judgment {
+  if (choiceDecoding === 'constrained') return { action: actionMap[z.enum(letters).parse(text.trim())] }
+  if (choiceDecoding === 'action-words') return { action: z.enum(actions).parse(text.trim()) }
+  return reportSchema.parse(modelJson(text))
 }
 
 type Cycle = ReturnType<ReturnType<typeof createMemoryEpisode | typeof createNpmMemoryEpisode | typeof createIbtracsMemoryEpisode>['next']>
@@ -123,9 +144,7 @@ export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortS
           usage = providerUsage.data
           measured = true
           if (over(usage, call.limit)) stop.abort()
-          else if (result.complete) judgment = policy.choiceDecoding
-            ? { action: actionMap[z.enum(letters).parse(result.text.trim())] }
-            : reportSchema.parse(modelJson(result.text))
+          else if (result.complete) judgment = parseMemoryJudgment(policy.choiceDecoding, result.text, actionMap)
         }
       } catch {
         // A failed call keeps measured usage or its full reservation.
@@ -309,7 +328,8 @@ export async function runMemoryExperiment(plan: Plan, credentials: NodeJS.Proces
   const extended = connectMeteredRoute(orgRouteSchema.parse({ ...plan.route,
     maxInputTokens: members * plan.route.maxInputTokens, maxOutputTokens: members * plan.route.maxOutputTokens }), plan.model, credentials)
   const limit = { ...zeroUsage }
-  const constraint = plan.choiceDecoding ? { choices: letters } : undefined
+  const { choices } = memoryRequest(plan, 0, {}, memoryChoices(0, 1))
+  const constraint = choices ? { choices } : undefined
   add(limit, extended(assessment, '{}', constraint).limit, plan.calibrationSeeds.length * 2)
   for (const stage of stages) {
     add(limit, stage.connect(assessment, '{}', constraint).limit,

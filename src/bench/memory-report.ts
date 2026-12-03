@@ -45,7 +45,7 @@ const sentinelReport = envelope.extend({
     season: z.number().int(), context: z.unknown(), ...evidence, arms,
   })).max(384),
 })
-const receiptLetter = new Map(['A', 'B', 'C'].map(letter => [contentHash(letter), letter as 'A' | 'B' | 'C']))
+const receiptChoice = new Map((['A', 'B', 'C', ...actions] as const).map(choice => [contentHash(choice), choice]))
 type Receipt = z.infer<typeof receiptSchema>
 type Plan = z.infer<typeof memoryExperimentSchema> | z.infer<typeof memorySentinelSchema>
 type Schedule = { model: string; modelRevision?: string; route: OrgRoute }
@@ -97,8 +97,12 @@ function memoryReplay(plan: Plan, configHash: string) {
     if (!judgment) unusableCalls++
     else if (choices) {
       assert.equal(judgment.reason, undefined)
-      const letter = responseHash && receiptLetter.get(responseHash)
-      if (letter) assert.equal(mapping[letter], judgment.action, 'The chosen letter disagrees with the recorded action.')
+      const choice = responseHash && receiptChoice.get(responseHash)
+      if (choice) {
+        assert.ok((choices as readonly string[]).includes(choice), 'The recorded response used a choice outside this request.')
+        const action = choice === 'A' || choice === 'B' || choice === 'C' ? mapping[choice] : choice
+        assert.equal(action, judgment.action, 'The chosen response disagrees with the recorded action.')
+      }
       else unresolvedChoiceDigests++
     } else assert.ok(judgment.reason, 'An unconstrained judgment must retain its parsed reason.')
     for (const unit of usageKeys) usage[unit] += receipt.usage[unit]

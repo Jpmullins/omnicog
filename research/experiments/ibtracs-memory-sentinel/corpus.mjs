@@ -16,9 +16,10 @@ const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0
 const stratum = ({ basin, direction }) => basin + '/' + direction
 const groupNames = memorySentinelBasins.flatMap(basin => ['hold', 'release'].map(direction => stratum({ basin, direction })))
 
-export function selectWindSentinels(corpus, { seed, pairsPerBasin }) {
+export function selectWindSentinels(corpus, { seed, pairsPerBasin }, additionalExclusions = []) {
   const long = selectWindHistories(corpus)
-  const excluded = new Set([...long.calibration, ...long.holdout].map(history => history.storm))
+  const excluded = new Set([...long.calibration.map(history => history.storm),
+    ...long.holdout.map(history => history.storm), ...additionalExclusions])
   const candidates = new Map(groupNames.map(name => [name, []]))
   const rankBy = purpose => {
     const rank = ({ storm, observations }) => hashJson([purpose, seed, storm, observations[1].observedUtc])
@@ -51,12 +52,12 @@ export function selectWindSentinels(corpus, { seed, pairsPerBasin }) {
   return { groupCounts, histories }
 }
 
-export function makeMemorySentinelPlans(corpus, registration) {
-  const { histories } = selectWindSentinels(corpus, registration)
-  const plans = registration.models.map(({ id, model, modelRevision, route, experimentConcurrency }) => {
+export function makeMemorySentinelPlans(corpus, registration, excluded = []) {
+  const { histories } = selectWindSentinels(corpus, registration, excluded)
+  const plans = registration.models.map(({ id, model, modelRevision, route, experimentConcurrency, choiceDecoding = 'constrained' }) => {
     const inferenceCalls = histories.length * memoryArms.length * memoryInstitutionSize
     const plan = memorySentinelSchema.parse({ version: 1, model, modelRevision, route, experimentConcurrency,
-      choiceDecoding: 'constrained', ibtracsHistories: histories, ...registration.criteria,
+      choiceDecoding, ibtracsHistories: histories, ...registration.criteria,
       totalBudget: { inputTokens: inferenceCalls * route.maxInputTokens, outputTokens: inferenceCalls * route.maxOutputTokens,
         costMicros: 0, inferenceCalls, toolCalls: 0 },
     })
