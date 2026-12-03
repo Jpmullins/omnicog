@@ -8,6 +8,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { checkedHandoff, generateHandoffCorpus, scoreHandoff } from '../src/bench/handoff-corpus.js'
+import { verifyHandoffReport } from '../src/bench/handoff-report.js'
 import { generateStudyHandoffs, handoffRequest, handoffStudySchema, interpretHandoff, runHandoffStudy } from '../src/bench/handoff-study.js'
 import { hashJson } from '../src/kernel/canonical.js'
 import { zeroUsage } from '../src/kernel/spec.js'
@@ -131,6 +132,13 @@ test('The benchmark CLI compares raw and checked handoffs with fully generated p
   assert.equal(result.holdout.decisions.learned.correct, corpus.holdout.length)
   assert.equal(result.holdout.invalidPackets, 0)
   assert.equal(result.holdout.metadataLeaks, 0)
+  const verified = await promisify(execFile)(process.execPath, [cli, 'org', 'verify-handoff', '--input', 'plan.json', '--report', 'run.json'],
+    { cwd: root, signal: t.signal, timeout: 15_000 })
+  const proof = JSON.parse(verified.stdout)
+  assert.equal(proof.reportHash, summary.reports[0].reportHash)
+  assert.equal(proof.measuredCalls, cases.length * 4)
+  assert.equal(proof.usableDecisions, cases.length * 3)
+  assert.deepEqual(observed, { extractions: cases.length, raw: cases.length, packets: cases.length * 2 })
 })
 
 test('Published handoffs admit only exact source-backed claims and replay without additional inference', async t => {
@@ -187,6 +195,23 @@ test('Published handoffs admit only exact source-backed claims and replay withou
   assert.equal(missing.decisions.learned.choice, 'approve')
   assert.equal(missing.decisions.verified?.choice, 'abstain')
   assert.ok(missing.augmentation?.packet.claims.every(claim => claim.criterion !== 'safari'))
+  assert.equal(verifyHandoffReport(plan, result).byCoverage.partial.verified?.correct, 3)
+  const reattributed = structuredClone(result)
+  reattributed.trials[0].decisions.verified!.receipt.requestHash = '0'.repeat(64)
+  assert.throws(() => verifyHandoffReport(plan, reattributed), /handoff request differs/)
+  const inflated = structuredClone(result)
+  inflated.trials[0].extraction.usage.costMicros++
+  inflated.spent.costMicros++
+  assert.throws(() => verifyHandoffReport(plan, inflated), /costMicros/)
+  const replaced = structuredClone(result)
+  replaced.trials[0].extraction.content = '{}'
+  assert.throws(() => verifyHandoffReport(plan, replaced), /handoff response differs/)
+  const added = structuredClone(result)
+  added.trials[0].augmentation!.added++
+  assert.throws(() => verifyHandoffReport(plan, added), /augmented handoff differs/)
+  const improved = structuredClone(result)
+  improved.byCoverage.partial.verified!.correct++
+  assert.throws(() => verifyHandoffReport(plan, improved), /Handoff coverage metrics/)
   const replayed = await runHandoffStudy(plan, {}, t.signal, path)
   assert.equal(JSON.stringify(replayed), JSON.stringify(result))
   assert.equal(requests, 20)

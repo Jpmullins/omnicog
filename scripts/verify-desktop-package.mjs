@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { gunzipSync } from 'node:zlib'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -316,6 +317,26 @@ try {
   assert.equal(replayedViability.acceptedEnvironments, viabilityProof.acceptedEnvironments)
   institution.viabilityReplay = { reportHash: replayedViability.reportHash, measuredCalls: replayedViability.measuredCalls,
     acceptedEnvironments: replayedViability.acceptedEnvironments }
+
+  const probeSource = new URL('../research/experiments/paired-context-probes/', import.meta.url)
+  const probeReplay = await packagedOrg('verify-probe', '--input', fileURLToPath(new URL('plan.json', probeSource)),
+    '--report', fileURLToPath(new URL('probe-run.json', probeSource)),
+    '--sha256', 'f0bce37a21b564a4762822b19556e3aa1b4c8d3dfae453a74f8b774d443b9967')
+  assert.equal(probeReplay.complete, true)
+  assert.equal(probeReplay.usable, 220)
+  institution.probeReplay = { reportHash: probeReplay.reportHash, usable: probeReplay.usable }
+
+  const handoffSource = new URL('../research/experiments/published-browser-handoff/', import.meta.url)
+  const handoffProof = JSON.parse(await readFile(new URL('summary.json', handoffSource), 'utf8'))
+  const handoffReport = join(root, 'handoff-report.json')
+  await writeFile(handoffReport, gunzipSync(await readFile(new URL('run.json.gz', handoffSource))))
+  const handoffReplay = await packagedOrg('verify-handoff', '--input', fileURLToPath(new URL('plan.json', handoffSource)),
+    '--report', handoffReport, '--sha256', handoffProof.rawSha256)
+  assert.equal(handoffReplay.reportHash, handoffProof.reports[0].reportHash)
+  assert.equal(handoffReplay.measuredCalls, handoffProof.measuredCalls)
+  assert.equal(handoffReplay.byCoverage.partial.verified.correct, 16)
+  institution.handoffReplay = { reportHash: handoffReplay.reportHash, measuredCalls: handoffReplay.measuredCalls,
+    partialCoverageCorrect: handoffReplay.byCoverage.partial.verified.correct }
 
   const checkpointPath = join(root, 'charter-progress.sqlite')
   const checkpointPlan = contentHash('packaged charter checkpoint fixture')

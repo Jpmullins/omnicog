@@ -12,8 +12,9 @@ import { continuingExperimentSchema } from '../build/src/bench/continuing-runner
 import {
   initialControlState, observeEnvironment, stepEnvironment, summarizeTrajectory,
 } from '../build/src/bench/continuing-environments.js'
-import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff, verifiedHandoff } from '../build/src/bench/handoff-corpus.js'
-import { generateStudyHandoffs, handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
+import { generateHandoffCorpus } from '../build/src/bench/handoff-corpus.js'
+import { verifyHandoffReport } from '../build/src/bench/handoff-report.js'
+import { generateStudyHandoffs, handoffStudySchema } from '../build/src/bench/handoff-study.js'
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
 import { liveReorganizationStudySchema, verifyLiveReorganizationStudy } from '../build/src/bench/live-reorganization-study.js'
@@ -1312,66 +1313,16 @@ async function verifyHandoffStudy(folder) {
   const report = await compressed(folder + '/run.json.gz')
   const summary = await json(folder + '/summary.json')
   const published = plan.corpus.version === 2
-  const corpus = generateStudyHandoffs(plan.corpus)
-  const dossiers = [...corpus.calibration, ...corpus.holdout]
-  assert.equal(report.planHash, hashJson(plan))
-  assert.equal(report.corpusHash, corpus.corpusHash)
-  assert.equal(report.complete, true)
-  assert.equal(report.exceeded, false)
-  assert.equal(report.promptAllowanceFailures, 0)
+  const replayed = verifyHandoffReport(plan, report)
   assert.equal(summary.complete, true)
   assert.equal(summary.manifestHash, hashJson(await json(folder + '/manifest.json')))
   assert.deepEqual(summary.reports, [{ id: published ? folder : 'handoff', kind: 'handoff-study', inputHash: hashJson(input), report: 'run.json.gz',
     complete: true, reportHash: hashJson(report) }])
   assert.equal(summary.reportSha256, contentHash(await bytes(folder + '/run.json.gz')))
-  assert.deepEqual(report.trials.map(item => item.id), dossiers.map(item => item.id))
-  const spent = { ...zeroUsage }
-  const connect = connectMeteredRoute(plan.route, plan.model.id, {})
-
-  function verifyReceipt(receipt, dossier, arm, packet) {
-    const request = handoffRequest(dossier, arm, packet)
-    const call = connect(request.system, JSON.stringify(request.input), request.format)
-    assert.equal(receipt.requestHash, call.requestHash)
-    if (!published) {
-      assert.equal(receipt.measured, true)
-      assert.equal(receipt.finished, true)
-    }
-    if (receipt.content !== undefined) assert.equal(receipt.responseHash, contentHash(receipt.content))
-    else assert.equal(receipt.responseHash, undefined)
-    if (!receipt.measured) assert.deepEqual(receipt.usage, call.limit)
-    for (const unit of usageKeys) {
-      assert.ok(receipt.usage[unit] <= call.limit[unit])
-      spent[unit] += receipt.usage[unit]
-    }
-  }
-
-  for (const [index, item] of report.trials.entries()) {
-    const dossier = dossiers[index]
-    assert.equal(item.expected, dossier.expected)
-    assert.equal(item.family, dossier.family)
-    assert.equal(item.coverage, dossier.coverage)
-    const checked = checkedHandoff(dossier)
-    assert.deepEqual(item.checked, checked)
-    verifyReceipt(item.extraction, dossier, 'extract')
-    const answer = interpretHandoff(item.extraction.content ?? '', dossier, item.extraction.measured && !!item.extraction.finished)
-    assert.deepEqual(item.answer, answer)
-    assert.deepEqual(item.scores, { checked: scoreHandoff(dossier, checked), learned: scoreHandoff(dossier, answer.packet) })
-    const augmentation = published ? verifiedHandoff(dossier, answer.packet) : undefined
-    assert.deepEqual(item.augmentation, augmentation)
-    for (const arm of (published ? ['raw', 'checked', 'learned', 'verified'] : ['raw', 'checked', 'learned'])) {
-      const { receipt, choice } = item.decisions[arm]
-      verifyReceipt(receipt, dossier, arm, arm === 'checked' ? checked : arm === 'verified' ? augmentation.packet : answer.packet)
-      assert.equal(choice, receipt.measured && receipt.finished ? handoffDisposition.safeParse(receipt.content?.trim()).data ?? null : null)
-    }
-  }
-  assert.deepEqual(report.spent, spent)
-  assert.equal(spent.inferenceCalls, (published ? 5 : 4) * dossiers.length)
-  for (const unit of usageKeys) assert.ok(spent[unit] <= plan.budget[unit])
-  const holdout = report.trials.slice(corpus.calibration.length)
-  assert.deepEqual(report.calibration, summarizeHandoffTrials(report.trials.slice(0, corpus.calibration.length), plan))
-  assert.deepEqual(report.holdout, summarizeHandoffTrials(holdout, plan))
-  for (const coverage of ['complete', 'partial']) {
-    assert.deepEqual(report.byCoverage[coverage], summarizeHandoffTrials(holdout.filter(item => item.coverage === coverage), plan))
+  if (!published) {
+    assert.equal(replayed.measuredCalls, replayed.spent.inferenceCalls)
+    assert.ok(report.trials.every(item => item.extraction.finished
+      && Object.values(item.decisions).every(decision => decision.receipt.finished)))
   }
   return report
 }

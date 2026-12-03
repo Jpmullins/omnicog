@@ -4,7 +4,7 @@ import { contentHash, hashJson } from '../kernel/canonical.js'
 import { inferenceFailureSchema } from '../kernel/events.js'
 import { digest, usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
-import { connectMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
+import { connectMeteredRoute, describeMeteredRoute, orgRouteSchema } from '../runtime/org-models.js'
 import {
   checkedHandoff, generateHandoffCorpus, handoffCorpusPlan, handoffDisposition, handoffPacketSchema, scoreHandoff, verifiedHandoff,
 } from './handoff-corpus.js'
@@ -62,7 +62,7 @@ export function interpretHandoff(raw: string, dossier: HandoffDossier, usable = 
   return { packet: empty, metadata, valid: false }
 }
 
-const handoffReceipt = z.strictObject({ requestHash: digest, responseHash: digest.optional(), content: z.string().max(4_000_000).optional(),
+export const handoffReceipt = z.strictObject({ requestHash: digest, responseHash: digest.optional(), content: z.string().max(4_000_000).optional(),
   finished: z.boolean().optional(), providerRequestId: z.string().min(1).max(256).optional(), measured: z.boolean(),
   usage: usageSchema, durationMs: z.number().int().nonnegative().max(100_000_000_000), failure: inferenceFailureSchema.optional() })
 type Receipt = z.infer<typeof handoffReceipt>
@@ -119,18 +119,26 @@ export function generateStudyHandoffs(corpus: Study['corpus']) {
   return corpus.version === 1 ? generateHandoffCorpus(corpus) : generatePublishedHandoffs(corpus)
 }
 
-export async function runHandoffStudy(plan: Study, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
+export function prepareHandoffStudy(plan: Study) {
   if (plan.route.kind !== 'compatible') throw new Error('The handoff experiment requires a compatible endpoint with structured reports and constrained decisions.')
   const corpus = generateStudyHandoffs(plan.corpus)
   const dossiers = [...corpus.calibration, ...corpus.holdout]
   const reviewArms: ReviewArm[] = plan.corpus.version === 2 ? [...arms, 'verified'] : [...arms]
+  const route = describeMeteredRoute(plan.route, plan.model.id)
+  const extraction = handoffRequest(dossiers[0], 'extract')
+  const { limit } = route.describe(extraction.system, JSON.stringify(extraction.input), extraction.format)
+  const expectedCalls = (reviewArms.length + 1) * dossiers.length
+  if (usageKeys.some(unit => expectedCalls * limit[unit] > plan.budget[unit])) {
+    throw new Error(`The total budget does not reserve all ${reviewArms.length === 3 ? 'four' : 'five'} calls per dossier.`)
+  }
+  return { corpus, dossiers, reviewArms, route, expectedCalls }
+}
+
+export async function runHandoffStudy(plan: Study, credentials: NodeJS.ProcessEnv, signal: AbortSignal, checkpointPath?: string) {
+  const { corpus, dossiers, reviewArms, expectedCalls } = prepareHandoffStudy(plan)
   const connect = connectMeteredRoute(plan.route, plan.model.id, credentials)
   function prepare(request: ReturnType<typeof handoffRequest>) {
     return connect(request.system, JSON.stringify(request.input), request.format)
-  }
-  const reserved = prepare(handoffRequest(dossiers[0], 'extract')).limit
-  if (usageKeys.some(unit => (reviewArms.length + 1) * dossiers.length * reserved[unit] > plan.budget[unit])) {
-    throw new Error(`The total budget does not reserve all ${reviewArms.length === 3 ? 'four' : 'five'} calls per dossier.`)
   }
   const planHash = hashJson(plan)
   const checkpoint = checkpointPath === undefined ? undefined : new BenchmarkCheckpoint<{ requestHash: string; limit: Usage }, Receipt>(
@@ -237,7 +245,7 @@ export async function runHandoffStudy(plan: Study, credentials: NodeJS.ProcessEn
     }))
     const failed = workers.find(item => item.status === 'rejected')
     if (failed) throw failed.reason
-    if (!active.aborted) checkpoint?.assertSettled((reviewArms.length + 1) * dossiers.length)
+    if (!active.aborted) checkpoint?.assertSettled(expectedCalls)
   } finally { checkpoint?.close() }
   const recorded = trials.filter((item): item is Trial => item !== undefined)
   const spent = { ...zeroUsage }
