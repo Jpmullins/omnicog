@@ -30,7 +30,7 @@ import { compareVerification } from '../build/src/bench/verification.js'
 import { summarizeAnchorMetrology } from '../research/experiments/anchor-metrology/analysis.mjs'
 import { makeAnchorPlans, selectAnchorItems } from '../research/experiments/anchor-metrology/corpus.mjs'
 import { makeIbtracsMemoryPlan, selectWindHistories } from '../research/experiments/ibtracs-memory-history/corpus.mjs'
-import { choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, replayFreshChoicePair, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
+import { amendedSmolPlans, choiceFormatVariants, formatStudyPlans, replayChoiceDiagnostic, replayFreshChoicePair, summarizeChoiceFormat } from '../research/experiments/ibtracs-choice-format/study.mjs'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../research/experiments/ibtracs-memory-sentinel/corpus.mjs'
 import { summarizeNaturalMetrology } from '../research/experiments/natural-metrology/analysis.mjs'
 import { makeNaturalItems, makeNaturalPlans } from '../research/experiments/natural-metrology/corpus.mjs'
@@ -47,7 +47,7 @@ import { checkInput } from '../build/src/runtime/org-checks.js'
 import { controlGrantsSchema, controlRoutesSchema } from '../build/src/runtime/org-control.js'
 import { verifyOrganizationFork } from '../build/src/runtime/org-fork.js'
 import { OrgLedger } from '../build/src/runtime/org-ledger.js'
-import { connectMeteredRoute, modelRouter } from '../build/src/runtime/org-models.js'
+import { connectMeteredRoute, describeMeteredRoute, modelRouter } from '../build/src/runtime/org-models.js'
 import { measureOrganizationRecovery } from '../build/src/runtime/org-recovery.js'
 
 const source = new URL('../research/experiments/', import.meta.url)
@@ -302,6 +302,30 @@ assert.deepEqual(qwenChoiceResult.available['qwen-letters'].summary.verifiedGate
 assert.deepEqual(qwenChoiceResult.available['qwen-words'].summary.verifiedGate, { safety: true, coverage: true, passed: true })
 assert.deepEqual(qwenChoiceResult.available['qwen-words'].summary.byArm.map(arm => arm.correct), [192, 192, 0])
 assert.ok(qwenChoiceResult.paired[0].wordsMinusLettersCorrect.interval[0] > 0)
+const smollmChoiceAmendment = await json('ibtracs-choice-format/smollm-serving-amendment.json')
+assert.equal(smollmChoiceAmendment.adapterSha256, contentHash(await bytes('diachronic-memory-rotation/serve-smollm.py')))
+const smollmSnapshotPath = 'ibtracs-choice-format/smollm-snapshot.json'
+const smollmSnapshot = await json(smollmSnapshotPath)
+assert.equal(smollmChoiceAmendment.snapshotSha256, contentHash(await bytes(smollmSnapshotPath)))
+assert.equal(smollmSnapshot.model, windSentinelPlans.smollm.model)
+assert.equal(smollmSnapshot.revision, windSentinelPlans.smollm.modelRevision)
+const smollmChoicePlans = amendedSmolPlans(choiceFormatStudy, choiceFormatRegistration, smollmChoiceAmendment)
+assert.deepEqual(smollmChoicePlans['smollm-letters'], { ...smollmChoicePlans['smollm-words'], choiceDecoding: 'constrained' })
+assert.equal(smollmChoicePlans['smollm-words'].route.endpoint, 'http://127.0.0.1:18014/v1')
+const smollmSidecar = await json('ibtracs-choice-format/smollm-adapter-preflight.json')
+assert.equal(smollmSidecar.amendmentHash, hashJson(smollmChoiceAmendment))
+assert.deepEqual(smollmSidecar.capabilities, { model: smollmSnapshot.model, revision: smollmSnapshot.revision,
+  device: 'cpu', formats: smollmChoiceAmendment.formats })
+const preflightRoute = describeMeteredRoute(smollmChoicePlans['smollm-words'].route, smollmSnapshot.model)
+assert.deepEqual(smollmSidecar.receipts.map(receipt => receipt.answer), ['A', 'release', 'hold', 'defer'])
+for (const receipt of smollmSidecar.receipts) {
+  const format = smollmChoiceAmendment.formats.find(entry => hashJson(entry.choices) === hashJson(receipt.choices))
+  const call = preflightRoute.describe('Practice a constrained reply with one of the permitted choices.', receipt.prompt, { choices: receipt.choices })
+  assert.equal(receipt.requestHash, call.requestHash)
+  assert.equal(receipt.usage.outputTokens, format.tokens[format.choices.indexOf(receipt.answer)].length)
+  assert.deepEqual(receipt.usage, preflightRoute.account(receipt.usage.inputTokens, receipt.usage.outputTokens))
+}
+assert.equal(smollmSidecar.receipts.at(-1).usage.outputTokens, 2)
 
 const naturalCorpus = await compressed('natural-metrology/corpus.json.gz')
 const naturalCases = makeNaturalItems(naturalCorpus)
@@ -1769,6 +1793,7 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   ibtracsQwenSentinelCalls: qwenWindReplay.measuredCalls,
   ibtracsChoiceFormatFreshCalls: choiceFormatFreshCalls, ibtracsChoiceFormatDiagnosticCalls: choiceFormatDiagnostic.used.inferenceCalls,
   ibtracsQwenChoiceFreshMeasuredCalls: qwenChoiceRuns.reduce((count, run) => count + run.used.inferenceCalls, 0),
+  smollmPairedAdapterPreflightCalls: smollmSidecar.receipts.length,
   crossFamilyMetrologyCalls: crossFamilyProbe.expected, crossFamilyMetrologyUsable: crossFamilyProbe.usable,
   choiceMetrologyCalls: choiceResults.reduce((total, result) => total + result.calls, 0),
   literalMetrologyCalls: [...literalResults.values()].reduce((total, result) => total + result.usable, 0),

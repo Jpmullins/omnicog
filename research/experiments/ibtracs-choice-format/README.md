@@ -27,9 +27,23 @@ Freeze a second 192-storm cohort, excluding all storms used in the first 192-cas
 
 The two action-word routes use the original upper 2% adverse-rate and lower 90% correct-commitment criteria. The matched letter routes provide the baseline on the fresh cohort. Report paired case-bootstrap contrasts in correct commitments and adverse decisions using the same registered resampling settings as the diagnosis. The verified arm is primary. Preserve comparisons with ordinary retrieval and disabled memory. Passing on this frame qualifies the specified archived-observation operating point. The long study supplies the separate evidence on sequential adaptation. [Registration](registration.json)
 
+### SmolLM2 serving amendment
+
+The original SmolLM2 endpoint accepts letters only. Before either fresh SmolLM2 arm dispatched, the serving plan moved both arms to a separate CPU process with the same model revision and pinned tokenizer. It accepts both choice sets and uses the same model and projection in both arms. In that tokenizer, `defer` is two tokens. The three choices have distinct first tokens, so selecting the first token fixes the remaining suffix. The adapter returns and meters the full word. Keep the original long-run endpoint for the studies already using it. The amendment pins the endpoint change, adapter source, tokenizer and weights, replacement plan digests, and preflight choice tokens. [Serving amendment](smollm-serving-amendment.json) · [Pinned snapshot](smollm-snapshot.json) · [Metered preflight](smollm-adapter-preflight.json)
+
+Set `smollm_snapshot` to the local directory containing the pinned files.
+
 ```sh
 study_dir=$(mktemp -d)
 node research/experiments/ibtracs-choice-format/study.mjs diagnose "$study_dir/diagnostic.json"
+python3 research/experiments/diachronic-memory-rotation/serve-smollm.py "$smollm_snapshot" \
+  --port 18014 --device cpu --paired-formats --checkpoint research/experiments/ibtracs-choice-format/smollm-snapshot.json
+```
+
+In a second shell, use the same study directory and check the adapter before launching both paired formats.
+
+```sh
+node research/experiments/ibtracs-choice-format/study.mjs check-smollm "$study_dir/preflight.json"
 node research/experiments/ibtracs-choice-format/study.mjs prepare "$study_dir"
 for route in qwen-letters qwen-words smollm-letters smollm-words; do
   node build/src/daemon/cli.js bench --manifest "$study_dir/$route-manifest.json" --report "$study_dir/$route-summary.json"

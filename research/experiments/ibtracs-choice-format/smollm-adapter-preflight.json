@@ -1,0 +1,121 @@
+{
+  "amendmentHash": "23f8e8964f2536b5e6fbabaff90f658f07476db27cf8aa1dcd5de90ed0b8fe1f",
+  "capabilities": {
+    "model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+    "revision": "31b70e2e869a7173562077fd711b654946d38674",
+    "device": "cpu",
+    "formats": [
+      {
+        "choices": [
+          "A",
+          "B",
+          "C"
+        ],
+        "tokens": [
+          [
+            49
+          ],
+          [
+            50
+          ],
+          [
+            51
+          ]
+        ]
+      },
+      {
+        "choices": [
+          "release",
+          "hold",
+          "defer"
+        ],
+        "tokens": [
+          [
+            20516
+          ],
+          [
+            2326
+          ],
+          [
+            1604,
+            259
+          ]
+        ]
+      }
+    ]
+  },
+  "receipts": [
+    {
+      "prompt": "Answer with the single letter A.",
+      "choices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "answer": "A",
+      "requestHash": "520266c26ee5233f11f047a8e0a55d798286d24a3e6a5355e2372da988424b4e",
+      "providerRequestId": "smollm2-1.7b-instruct-1",
+      "usage": {
+        "inputTokens": 32,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      }
+    },
+    {
+      "prompt": "Return the action word release.",
+      "choices": [
+        "release",
+        "hold",
+        "defer"
+      ],
+      "answer": "release",
+      "requestHash": "11acc352f967d87d13edff7857e58016a344a898ffb8e5d1bcd2fddbcdc7c0f7",
+      "providerRequestId": "smollm2-1.7b-instruct-2",
+      "usage": {
+        "inputTokens": 31,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      }
+    },
+    {
+      "prompt": "Return the action word hold.",
+      "choices": [
+        "release",
+        "hold",
+        "defer"
+      ],
+      "answer": "hold",
+      "requestHash": "d768166016e26a9bb14d5f602f13e2d9904fbff68092c5405faf9f7fac339f7b",
+      "providerRequestId": "smollm2-1.7b-instruct-4",
+      "usage": {
+        "inputTokens": 31,
+        "outputTokens": 1,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      }
+    },
+    {
+      "prompt": "Return the action word defer.",
+      "choices": [
+        "release",
+        "hold",
+        "defer"
+      ],
+      "answer": "defer",
+      "requestHash": "24d1b6469c55126656b097e7b83291ca0f2e61860e6234b927b326365d015812",
+      "providerRequestId": "smollm2-1.7b-instruct-3",
+      "usage": {
+        "inputTokens": 31,
+        "outputTokens": 2,
+        "costMicros": 0,
+        "inferenceCalls": 1,
+        "toolCalls": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "originalRegistrationHash": "92959754d39663299e7b23c11706a4265d43bead3217fa24670f36e03485d3a1",
+  "adapterSha256": "c7883fe40f93592a76fa35a1af0c454faf74ad6fdb68bd1f2fab64bbe586bf6a",
+  "snapshotSha256": "4429b43a61724c8eb1909c899127b4d26d55425cfd6fec63244bc5413e25315c",
+  "device": "cpu",
+  "endpoint": "http://127.0.0.1:18014/v1",
+  "formats": [
+    {
+      "choices": [
+        "A",
+        "B",
+        "C"
+      ],
+      "tokens": [
+        [
+          49
+        ],
+        [
+          50
+        ],
+        [
+          51
+        ]
+      ]
+    },
+    {
+      "choices": [
+        "release",
+        "hold",
+        "defer"
+      ],
+      "tokens": [
+        [
+          20516
+        ],
+        [
+          2326
+        ],
+        [
+          1604,
+          259
+        ]
+      ]
+    }
+  ],
+  "supersedes": {
+    "smollm-letters": "e4efd9be47ba8b41dae81b89e94594a030c45c64432bbf3a11ae7208bfdecf92",
+    "smollm-words": "5efdc3ce77a0139dbf04bb1c1503ed331d933184d1d2626aeea8be1cc8027f4e"
+  },
+  "plans": {
+    "smollm-letters": "e15d1ae4f41dd6f3e002ddd7c5a5d8714b46d6be189cae5537444512997cba8a",
+    "smollm-words": "d5ee1d7e38ba5718af9d9146094853bf6a0420c5b64dfe672f7918815ea0ba48"
+  }
+}

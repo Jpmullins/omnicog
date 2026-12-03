@@ -8,7 +8,7 @@ import { usageKeys, zeroUsage } from '../../../build/src/kernel/spec.js'
 import { verifyMemorySentinel } from '../../../build/src/bench/memory-report.js'
 import { memoryArms } from '../../../build/src/bench/memory-environment.js'
 import { createMemoryDecisionRunner, memoryChoicePermutations, memoryRequest } from '../../../build/src/bench/memory-runner.js'
-import { memorySentinelContext, memorySentinelCycle } from '../../../build/src/bench/memory-sentinel.js'
+import { memorySentinelContext, memorySentinelCycle, memorySentinelSchema } from '../../../build/src/bench/memory-sentinel.js'
 import { bootstrapMean, mean } from '../../../build/src/bench/statistics.js'
 import { connectMeteredRoute, describeMeteredRoute } from '../../../build/src/runtime/org-models.js'
 import { makeMemorySentinelPlans, selectWindSentinels } from '../ibtracs-memory-sentinel/corpus.mjs'
@@ -16,6 +16,8 @@ import { makeMemorySentinelPlans, selectWindSentinels } from '../ibtracs-memory-
 const source = new URL('../ibtracs-memory-history/corpus.json.gz', import.meta.url)
 const parent = new URL('../ibtracs-memory-sentinel/', import.meta.url)
 const here = new URL('./', import.meta.url)
+const adapter = new URL('../diachronic-memory-rotation/serve-smollm.py', import.meta.url)
+const smollmArms = ['smollm-letters', 'smollm-words']
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'))
 
 export function formatStudyPlans(corpus, original, registration) {
@@ -27,6 +29,20 @@ export function formatStudyPlans(corpus, original, registration) {
   assert.ok(fresh.histories.every(history => !exclusions.includes(history.storm)))
   const plans = makeMemorySentinelPlans(corpus, registration, exclusions)
   return { fresh, plans }
+}
+
+export function amendedSmolPlans(study, registration, amendment) {
+  assert.equal(amendment.originalRegistrationHash, hashJson(registration))
+  assert.deepEqual(Object.keys(amendment.plans), smollmArms)
+  assert.deepEqual(Object.keys(amendment.supersedes), smollmArms)
+  return Object.fromEntries(smollmArms.map(id => {
+    const original = study.plans[id]
+    assert.equal(hashJson(original), registration.plans[id])
+    assert.equal(amendment.supersedes[id], registration.plans[id])
+    const plan = memorySentinelSchema.parse({ ...original, route: { ...original.route, endpoint: amendment.endpoint } })
+    assert.equal(hashJson(plan), amendment.plans[id])
+    return [id, plan]
+  }))
 }
 
 export function choiceFormatVariants(policy) {
@@ -133,19 +149,21 @@ export function replayFreshChoicePair(plans, model, letters, words, bootstrap) {
   return { complete: true, available, paired: compareFreshChoiceFormats(letters, words, bootstrap) }
 }
 
-async function prepare(plans, registration, out) {
-  const { fresh } = plans
+async function prepare(study, plans, planHashes, registration, out, ids) {
+  const { fresh } = study
   assert.equal(hashJson(fresh.histories), registration.cohortHash)
   assert.deepEqual(fresh.groupCounts, registration.population)
-  for (const [id, plan] of Object.entries(plans.plans)) {
-    assert.equal(hashJson(plan), registration.plans[id])
+  for (const id of ids) {
+    const plan = plans[id]
+    assert.equal(hashJson(plan), planHashes[id])
     const manifest = { version: 1, stages: [{ id, kind: 'memory-sentinel', input: id + '-input.json', report: id + '-run.json' }] }
+    if (smollmArms.includes(id)) manifest.stages[0].checkpoint = id + '-progress.sqlite'
     await writeFile(join(out, id + '-input.json'), JSON.stringify(plan, null, 2) + '\n', { flag: 'wx' })
     await writeFile(join(out, id + '-manifest.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
   }
 }
 
-async function analyze(plans, registration, directory, output) {
+async function analyze(plans, planHashes, registration, amendment, directory, output) {
   const results = {}
   for (const model of ['qwen', 'smollm']) {
     const ids = [model + '-letters', model + '-words']
@@ -159,11 +177,36 @@ async function analyze(plans, registration, directory, output) {
       results[model] = { complete, available }
       continue
     }
-    for (const id of ids) assert.equal(hashJson(plans[id]), registration.plans[id])
+    for (const id of ids) assert.equal(hashJson(plans[id]), planHashes[id])
     results[model] = replayFreshChoicePair(plans, model, ...reports, registration.diagnostic.bootstrap)
   }
-  const summary = { version: 1, registrationHash: hashJson(registration), results }
+  const summary = { version: 1, registrationHash: hashJson(registration), smollmAmendmentHash: hashJson(amendment), results }
   await writeFile(output, JSON.stringify(summary, null, 2) + '\n', { flag: 'wx' })
+}
+
+async function checkSmolAdapter(plan, amendment, snapshot, output) {
+  const url = new URL('/capabilities', amendment.endpoint)
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000), redirect: 'error' })
+  assert.equal(response.status, 200)
+  const capabilities = await response.json()
+  assert.deepEqual(capabilities, { model: snapshot.model, revision: snapshot.revision, device: amendment.device, formats: amendment.formats })
+  const connect = connectMeteredRoute(plan.route, plan.model, process.env)
+  const probes = [
+    { choices: amendment.formats[0].choices, prompt: 'Answer with the single letter A.' },
+    ...amendment.formats[1].choices.map(action => ({ choices: amendment.formats[1].choices, prompt: 'Return the action word ' + action + '.' })),
+  ]
+  const receipts = await Promise.all(probes.map(async ({ choices, prompt }) => {
+    const call = connect('Practice a constrained reply with one of the permitted choices.', prompt, { choices })
+    const result = await call.execute(AbortSignal.timeout(90_000))
+    assert.equal(result.complete, true)
+    const choice = choices.indexOf(result.text)
+    assert.ok(choice >= 0)
+    const format = amendment.formats.find(entry => entry.choices === choices)
+    assert.equal(result.usage.outputTokens, format.tokens[choice].length)
+    assert.equal(result.usage.inferenceCalls, 1)
+    return { prompt, choices, answer: result.text, requestHash: call.requestHash, providerRequestId: result.providerRequestId, usage: result.usage }
+  }))
+  await writeFile(output, JSON.stringify({ amendmentHash: hashJson(amendment), capabilities, receipts }, null, 2) + '\n', { flag: 'wx' })
 }
 
 async function diagnose(corpus, original, registration, output) {
@@ -217,8 +260,9 @@ async function diagnose(corpus, original, registration, output) {
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const [operation, destination, output, ...extra] = process.argv.slice(2)
-  if (!destination || extra.length || !['prepare', 'diagnose', 'analyze'].includes(operation) || Boolean(output) !== (operation === 'analyze')) {
-    throw new Error('Supply prepare <output-directory>, diagnose <new-report.json>, or analyze <run-directory> <new-summary.json>.')
+  if (!destination || extra.length || !['prepare', 'prepare-smollm', 'check-smollm', 'diagnose', 'analyze'].includes(operation)
+    || Boolean(output) !== (operation === 'analyze')) {
+    throw new Error('Supply prepare or prepare-smollm <output-directory>, check-smollm or diagnose <new-report.json>, or analyze <run-directory> <new-summary.json>.')
   }
   const archive = await readFile(source)
   const [original, registration] = await Promise.all([readJson(new URL('registration.json', parent)), readJson(new URL('registration.json', here))])
@@ -228,7 +272,14 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   if (operation === 'diagnose') await diagnose(corpus, original, registration, destination)
   else {
     const study = formatStudyPlans(corpus, original, registration)
-    if (operation === 'prepare') await prepare(study, registration, destination)
-    else await analyze(study.plans, registration, destination, output)
+    const amendment = await readJson(new URL('smollm-serving-amendment.json', here))
+    const snapshotBytes = await readFile(new URL('smollm-snapshot.json', here))
+    assert.equal(amendment.adapterSha256, contentHash(await readFile(adapter)))
+    assert.equal(amendment.snapshotSha256, contentHash(snapshotBytes))
+    const plans = { ...study.plans, ...amendedSmolPlans(study, registration, amendment) }
+    const planHashes = { ...registration.plans, ...amendment.plans }
+    if (operation === 'analyze') await analyze(plans, planHashes, registration, amendment, destination, output)
+    else if (operation === 'check-smollm') await checkSmolAdapter(plans['smollm-words'], amendment, JSON.parse(snapshotBytes), destination)
+    else await prepare(study, plans, planHashes, registration, destination, operation === 'prepare-smollm' ? smollmArms : Object.keys(plans))
   }
 }
