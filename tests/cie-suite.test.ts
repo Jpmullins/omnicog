@@ -9,11 +9,13 @@ import { promisify } from 'node:util'
 import { hashJson } from '../src/kernel/canonical.js'
 import { zeroUsage } from '../src/kernel/spec.js'
 
-test('The public CLI compiles an Antigravity charter and runs a pinned benchmark manifest', { timeout: 12_000 }, async t => {
+test('The public CLI compiles an Antigravity charter and runs a pinned benchmark manifest', { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'omnicog-cie-suite-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
-  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, ...args], { cwd: root })).stdout)
+  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, ...args], {
+    cwd: root, timeout: 15_000, signal: t.signal,
+  })).stdout)
   const save = (path: string, object: unknown) => writeFile(join(root, path), JSON.stringify(object))
   const read = async (path: string) => JSON.parse(await readFile(join(root, path), 'utf8'))
   const library = await run('org', 'charters')

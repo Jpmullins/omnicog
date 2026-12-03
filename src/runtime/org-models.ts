@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { connectA2aWorker, dispatchA2aWorker } from '../daemon/a2a-client.js'
 import { generateMetered, providerUrl, validateKey } from '../daemon/providers.js'
 import type { MeteredCompletion } from '../daemon/providers.js'
 import { hashJson } from '../kernel/canonical.js'
@@ -52,7 +51,7 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
   const endpoint = provider ? providerUrl(provider) : workerAddress(route.endpoint!).href
   if (provider) validateKey(provider, key)
   else if (!workerToken.safeParse(key).success) throw new Error('Set a worker pairing token for ' + route.id + '.')
-  let connection: ReturnType<typeof connectA2aWorker> | undefined
+  let connection: ReturnType<typeof import('../daemon/a2a-client.js').connectA2aWorker> | undefined
   return (system: string, prompt: string, choices?: readonly string[]) => {
     if (Buffer.byteLength(system, 'utf8') + Buffer.byteLength(prompt, 'utf8') + 256 > route.maxInputTokens) {
       throw new Error('The prompt exceeds the route’s conservative input-token allowance.')
@@ -82,6 +81,8 @@ export function connectMeteredRoute(route: OrgRoute, model: string, credentials:
 
         async function remote() {
           const active = AbortSignal.any([signal, AbortSignal.timeout(route.timeoutMs)])
+          active.throwIfAborted()
+          const { connectA2aWorker, dispatchA2aWorker } = await import('../daemon/a2a-client.js')
           active.throwIfAborted()
           const metered = workerMeteredRequest.parse({ system, maxOutputTokens: route.maxOutputTokens, temperature: route.temperature })
           const pending = connection ??= connectA2aWorker(endpoint, key!, AbortSignal.timeout(Math.min(20_000, route.timeoutMs)))

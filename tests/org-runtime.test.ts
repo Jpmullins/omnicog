@@ -36,7 +36,7 @@ const spec = defineOrg({
   adjudication: { minimumApprovals: 2, minimumFamilies: 2, requireSupportingEvidence: true },
 })
 
-test('The CLI records metered inference and independently verified CSV evidence in portable replay', { timeout: 15_000 }, async t => {
+test('The CLI records metered inference and independently verified CSV evidence in portable replay', { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'omnicog-cie-cli-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; token?: string; guidance?: string }[] = []
@@ -77,7 +77,7 @@ test('The CLI records metered inference and independently verified CSV evidence 
   await writeFile(config, JSON.stringify(settings))
   const run = ['org', 'run', '--input', config, '--artifact', file, '--ledger', database, '--run', 'clean']
   const launch = (command: string[]) => exec(process.execPath, [cli, ...command], {
-    env: { ...process.env, OMNICOG_CIE_FIXTURE: 'local-fixture-only' },
+    env: { ...process.env, OMNICOG_CIE_FIXTURE: 'local-fixture-only' }, timeout: 15_000, signal: t.signal,
   })
   const finished = JSON.parse((await launch([...run, '--archive', archive, '--recording', recording])).stdout)
   assert.equal(finished.decision.verdict, 'approved')

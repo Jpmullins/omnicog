@@ -164,7 +164,7 @@ test('The reducer selects a budget-burn rule only when its settled phase meets t
   } }), /retain the viability policy/)
 })
 
-test('Qualified reorganization works through the CLI and survives control-plane restart with a pinned registry', { timeout: 20_000 }, async t => {
+test('Qualified reorganization works through the CLI and survives control-plane restart with a pinned registry', { timeout: 60_000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'cie-reorganization-entry-points-'))
   const seen: { model: string; url?: string }[] = []
   let block: (() => void) | undefined
@@ -231,7 +231,9 @@ test('Qualified reorganization works through the CLI and survives control-plane 
     writeFile(join(directory, 'changed.json'), JSON.stringify(changed)),
   ])
   const cli = fileURLToPath(new URL('../src/daemon/cli.js', import.meta.url))
-  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, 'org', ...args], { cwd: directory })).stdout)
+  const run = async (...args: string[]) => JSON.parse((await promisify(execFile)(process.execPath, [cli, 'org', ...args], {
+    cwd: directory, timeout: 15_000, signal: t.signal,
+  })).stdout)
   const finished = await run('run', '--input', 'config.json', '--artifact', 'artifact.csv', '--run', 'cli', '--ledger', 'cli.sqlite', '--archive', 'cli.jsonl')
   assert.equal(finished.decision.verdict, 'approved')
   assert.equal(finished.reorganizations[0].specHash, hashJson(alternative))

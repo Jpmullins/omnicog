@@ -3,15 +3,6 @@ import { link, open, unlink, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
-import { comparisonPlanSchema, runComparison } from '../bench/comparison-runner.js'
-import { continuingExperimentSchema, runContinuingExperiment } from '../bench/continuing-runner.js'
-import { memoryExperimentSchema, runMemoryExperiment } from '../bench/memory-runner.js'
-import { assessMetrology, metrologyDataset } from '../bench/metrology.js'
-import { analyzePanel, panelStudySchema } from '../bench/panel-statistics.js'
-import { probeExperimentSchema, runProbeExperiment } from '../bench/probe-runner.js'
-import { analyzeScaling, scalingStudySchema } from '../bench/scaling-analysis.js'
-import { runBenchSuite } from '../bench/suite.js'
-import { compareVerification, verificationDataset } from '../bench/verification.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { charterPlanSchema, createCharter, listCharters } from '../kernel/charters.js'
 import { evidenceSchema } from '../kernel/events.js'
@@ -24,11 +15,9 @@ import { EvidenceMemory } from './evidence-memory.js'
 import { docketResolutionSchema, resolveOrganizationDocket } from './org-adjudication.js'
 import { checkInput, organizationCheck } from './org-checks.js'
 import { compileOrganization, compileRunSpecification, orgCompilationSchema, pinnedCompilationSchema } from './org-compiler.js'
-import { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } from './org-control.js'
 import { createOrganizationFork, verifyOrganizationFork } from './org-fork.js'
 import { certificateCommand, memoryCommand } from './org-governance-cli.js'
 import { OrgLedger } from './org-ledger.js'
-import { runOrganizationMcp } from './org-mcp.js'
 import { modelRouter, orgRouteSchema } from './org-models.js'
 import { projectOrganization } from './org-observation.js'
 import { charterPolicyTrainingSchema, fitCharterPolicy } from './org-policy.js'
@@ -105,6 +94,43 @@ async function recording(path: string, records: JournalRecord[], head?: string) 
   await saveOutput(path, output)
 }
 
+async function runMeteredExperiment(command: string, data: unknown, signal: AbortSignal) {
+  if (command === 'probe') {
+    const { probeExperimentSchema, runProbeExperiment } = await import('../bench/probe-runner.js')
+    return runProbeExperiment(probeExperimentSchema.parse(data), process.env, signal)
+  }
+  if (command === 'compare') {
+    const { comparisonPlanSchema, runComparison } = await import('../bench/comparison-runner.js')
+    return runComparison(comparisonPlanSchema.parse(data), process.env, signal)
+  }
+  if (command === 'viability') {
+    const { continuingExperimentSchema, runContinuingExperiment } = await import('../bench/continuing-runner.js')
+    return runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, signal)
+  }
+  const { memoryExperimentSchema, runMemoryExperiment } = await import('../bench/memory-runner.js')
+  return runMemoryExperiment(memoryExperimentSchema.parse(data), process.env, signal)
+}
+
+async function analyzeStudy(kind: string | undefined, data: unknown, options: { seed: number; resamples: number }) {
+  if (kind === 'metrology') {
+    const { assessMetrology, metrologyDataset } = await import('../bench/metrology.js')
+    return assessMetrology(metrologyDataset.parse(data), options)
+  }
+  if (kind === 'verification') {
+    const { compareVerification, verificationDataset } = await import('../bench/verification.js')
+    return compareVerification(verificationDataset.parse(data), { ...options, maxFalseRejection: 0.05 })
+  }
+  if (kind === 'panel') {
+    const { analyzePanel, panelStudySchema } = await import('../bench/panel-statistics.js')
+    return analyzePanel(panelStudySchema.parse(data))
+  }
+  if (kind === 'scaling') {
+    const { analyzeScaling, scalingStudySchema } = await import('../bench/scaling-analysis.js')
+    return analyzeScaling(scalingStudySchema.parse(data))
+  }
+  throw new Error('Choose metrology, verification, panel, or scaling analysis.')
+}
+
 export async function runOrgCli(args: string[]): Promise<void> {
   const [command, ...flags] = args
   if (command === undefined || command === '--help') {
@@ -160,6 +186,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     process.on('SIGINT', interrupt)
     process.on('SIGTERM', interrupt)
     try {
+      const { runBenchSuite } = await import('../bench/suite.js')
       const result = await runBenchSuite(manifest, report, path => readText(path, configLimit), saveOutput, process.env, controller.signal)
       console.log(JSON.stringify({ output: report, complete: result.complete, stages: result.reports.length }))
       if (!result.complete) process.exitCode = controller.signal.aborted ? 130 : 2
@@ -170,6 +197,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
     return
   }
   if (command === 'serve') {
+    const { controlGrantsSchema, controlRoutesSchema, startOrganizationControl } = await import('./org-control.js')
     const { values } = parseArgs({ args: flags, options: {
       ledger: { type: 'string' }, routes: { type: 'string' }, port: { type: 'string' },
       workers: { type: 'string' }, 'private-key': { type: 'string' }, memory: { type: 'string' }, 'reorganization-registry': { type: 'string' },
@@ -207,6 +235,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
   }
   if (command === 'mcp') {
     const { values } = parseArgs({ args: flags, options: { manifest: { type: 'string' } } })
+    const { runOrganizationMcp } = await import('./org-mcp.js')
     await runOrganizationMcp(resolve(required(values.manifest, 'manifest')), readText)
     return
   }
@@ -302,11 +331,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       process.on('SIGINT', interrupt)
       process.on('SIGTERM', interrupt)
       try {
-        const result = command === 'probe'
-          ? await runProbeExperiment(probeExperimentSchema.parse(data), process.env, controller.signal)
-          : command === 'compare' ? await runComparison(comparisonPlanSchema.parse(data), process.env, controller.signal)
-          : command === 'viability' ? await runContinuingExperiment(continuingExperimentSchema.parse(data), process.env, controller.signal)
-          : await runMemoryExperiment(memoryExperimentSchema.parse(data), process.env, controller.signal)
+        const result = await runMeteredExperiment(command, data, controller.signal)
         await saveOutput(output, JSON.stringify(result, null, 2) + '\n')
         const summary = 'usable' in result ? { expected: result.expected, usable: result.usable }
           : 'acceptedEnvironments' in result ? { environments: result.reports.length, qualified: result.acceptedEnvironments }
@@ -320,12 +345,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       }
     } else {
       const options = { seed: Number(values.seed ?? 20261202), resamples: Number(values.resamples ?? 5000) }
-      const report = values.kind === 'metrology' ? assessMetrology(metrologyDataset.parse(data), options)
-        : values.kind === 'verification' ? compareVerification(verificationDataset.parse(data), { ...options, maxFalseRejection: 0.05 })
-        : values.kind === 'panel' ? analyzePanel(panelStudySchema.parse(data))
-        : values.kind === 'scaling' ? analyzeScaling(scalingStudySchema.parse(data))
-        : undefined
-      if (!report) throw new Error('Choose metrology, verification, panel, or scaling analysis.')
+      const report = await analyzeStudy(typeof values.kind === 'string' ? values.kind : undefined, data, options)
       await saveOutput(output, JSON.stringify(report, null, 2) + '\n')
       console.log(JSON.stringify({ output }))
     }
