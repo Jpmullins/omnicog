@@ -14,6 +14,7 @@ import { checkedHandoff, generateHandoffCorpus, handoffDisposition, scoreHandoff
 import { handoffRequest, handoffStudySchema, interpretHandoff, summarizeHandoffTrials } from '../build/src/bench/handoff-study.js'
 import { createIbtracsMemoryEpisode, prepareIbtracsHistory, windLabelAction } from '../build/src/bench/ibtracs-memory-environment.js'
 import { kernelReorganizationStudySchema, runKernelReorganizationStudy } from '../build/src/bench/kernel-reorganization-study.js'
+import { liveReorganizationStudySchema } from '../build/src/bench/live-reorganization-study.js'
 import { memoryArms } from '../build/src/bench/memory-environment.js'
 import { verifyMemorySentinel, verifyMemoryTrajectory } from '../build/src/bench/memory-report.js'
 import { memoryChoices, memoryExperimentSchema, memoryInstitutionSize, memoryRequest, memorySchedule } from '../build/src/bench/memory-runner.js'
@@ -1674,6 +1675,22 @@ assert.equal(reorganizationStudy.eligible, true)
 const reorganizationSample = replayJournal(reorganizationStudy.sampleJournal)
 assert.equal(reorganizationSample.state.reorganizationHistory[0].rule, 'consult-handoff')
 assert.ok(reorganizationStudy.episodes.some(episode => episode.adaptive.cycles.some(cycle => cycle.head === reorganizationSample.head.hash)))
+const liveReorganizationFolder = 'live-kernel-reorganization'
+const liveReorganizationPlan = liveReorganizationStudySchema.parse(await json(liveReorganizationFolder + '/plan.json'))
+const liveReorganizationPlanStages = (await json(liveReorganizationFolder + '/manifest.json')).stages
+assert.deepEqual(liveReorganizationPlanStages, [{ id: liveReorganizationFolder, kind: 'live-reorganization-study', input: 'plan.json', report: 'run.json' }])
+const precedingMirrorPlan = await json(mirrorFolder + '/plan.json')
+const precedingReorganizationSeeds = new Set([...precedingMirrorPlan.calibrationSeeds, ...precedingMirrorPlan.holdoutSeeds,
+  ...reorganizationPlan.earlyGateSeeds, ...reorganizationPlan.calibrationSeeds, ...reorganizationPlan.holdoutSeeds])
+for (const [cohort, count, seeds] of [['early', 8, liveReorganizationPlan.earlySeeds], ['conditional', 120, liveReorganizationPlan.calibrationSeeds],
+  ['holdout', 16, liveReorganizationPlan.holdoutSeeds]]) {
+  const registeredSeeds = Array.from({ length: count }, (_, index) => Number.parseInt(contentHash(`omnicog/live-kernel-reorganization/v1/${cohort}/${index}`).slice(0, 8), 16))
+  assert.deepEqual(seeds, registeredSeeds)
+  assert.ok(seeds.every(seed => !precedingReorganizationSeeds.has(seed)))
+}
+const liveReorganizationCycles = 2 * liveReorganizationPlan.holdoutSeeds.length * liveReorganizationPlan.rounds
+assert.equal(liveReorganizationPlan.totalBudget.inferenceCalls,
+  4 * liveReorganizationPlan.earlySeeds.length + 3 * liveReorganizationPlan.calibrationSeeds.length + 9 * liveReorganizationCycles)
 for (const episode of reorganizationStudy.episodes) {
   const world = { kind: reorganizationPlan.environment, seed: episode.seed,
     shockProbability: reorganizationPlan.shockProbability, feedbackDelay: reorganizationPlan.feedbackDelay }

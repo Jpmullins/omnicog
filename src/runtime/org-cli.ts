@@ -151,6 +151,7 @@ export async function runOrgCli(args: string[]): Promise<void> {
       'omnicog bench --manifest suite.json --report summary.json',
       'omnicog org compare-memory --input memory-plan.json --report memory-run.json [--checkpoint progress.sqlite]',
       'omnicog org verify-memory --kind compare-memory|memory-sentinel --input plan.json --report saved-report.json [--sha256 digest]',
+      'omnicog org verify-reorganization-study --input plan.json --report saved-report.json [--sha256 digest]',
       'omnicog org compile --input compilation-plan.json --report compilation.json',
       'omnicog org fit-compiler --input training-episodes.json --report routing-policy.json',
       'omnicog org charters [--input charter-plan.json --report spec.json]',
@@ -366,15 +367,21 @@ export async function runOrgCli(args: string[]): Promise<void> {
     else await certificateCommand(command, flags, files)
     return
   }
-  if (command === 'verify-memory') {
+  if (command === 'verify-memory' || command === 'verify-reorganization-study') {
     const { values } = parseArgs({ args: flags, options: {
-      kind: { type: 'string' }, input: { type: 'string' }, report: { type: 'string' }, sha256: { type: 'string' },
+      ...(command === 'verify-memory' ? { kind: { type: 'string' } as const } : {}),
+      input: { type: 'string' }, report: { type: 'string' }, sha256: { type: 'string' },
     } })
-    const kind = z.enum(['compare-memory', 'memory-sentinel']).parse(values.kind)
+    const kind = command === 'verify-memory' ? z.enum(['compare-memory', 'memory-sentinel']).parse(values.kind) : undefined
     const report = await readText(resolve(required(values.report, 'report')), archiveLimit)
     const sha256 = contentHash(report)
     if (values.sha256 && digest.parse(values.sha256) !== sha256) throw new Error('The saved report does not match the supplied SHA-256 digest.')
     const input = JSON.parse(await readText(resolve(required(values.input, 'input')), archiveLimit))
+    if (command === 'verify-reorganization-study') {
+      const { verifyLiveReorganizationStudy } = await import('../bench/live-reorganization-study.js')
+      console.log(JSON.stringify({ sha256, ...await verifyLiveReorganizationStudy(input, JSON.parse(report)) }))
+      return
+    }
     const { verifyMemoryTrajectory, verifyMemorySentinel } = await import('../bench/memory-report.js')
     const verify = kind === 'compare-memory' ? verifyMemoryTrajectory : verifyMemorySentinel
     console.log(JSON.stringify({ sha256, ...verify(input, JSON.parse(report)) }))

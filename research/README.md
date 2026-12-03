@@ -27,6 +27,7 @@ This research directory contains the scientific foundations, experimental roadma
 - [Best-of-two shadow benchmark](./experiments/viability-shadow/README.md) defines the stronger baseline and amended input allowances.
 - [Adaptive compiler transfer study](./experiments/adaptive-compiler/README.md) compares a frozen contextual selector with three fixed resource allocations on a separate continuing workload.
 - [Continuing kernel reorganization study](./experiments/kernel-reorganization/README.md) measures a qualified mid-run charter change against two fixed reading allocations through the production reducer and journal.
+- [Metered charter reorganization](./experiments/live-kernel-reorganization/README.md) tests whether disagreement-triggered review preserves decisions and saves provider tokens against fixed reviewers and a strong single-agent control.
 - [Institution-specialized post-training pilot](./experiments/institutional-specialists/README.md) trains and evaluates 7B choice heads on independent task families and replays their decisions through the kernel.
 - [Matched institutional memory comparison](./experiments/diachronic-memory/README.md) compares checked history, ordinary retrieval, and disabled memory over changing source revisions.
 - [100-cycle memory rotation](./experiments/diachronic-memory-rotation/README.md) evaluates those memory conditions across two model rotations and independent holdout episodes.
