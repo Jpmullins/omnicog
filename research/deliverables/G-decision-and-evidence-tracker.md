@@ -65,6 +65,8 @@ The [paired context metrology study](../experiments/paired-context-probes/README
 
 The [evidence memory check](../experiments/verified-memory/README.md) reproduced a source update across two model-backed decisions, then verified the conflict and operator resolution. A deterministic 100-revision check covers stale-state exclusion. In the [matched memory pilot](../experiments/diachronic-memory/README.md), checked memory reduced mean twelve-cycle regret by 12 units versus ordinary retrieval and by 17 units versus disabled memory. The four paired episodes and one model family leave the long-run adaptation and error-rate gates open.
 
+The [100-cycle rotation study](../experiments/diachronic-memory-rotation/README.md) followed eight paired synthetic episodes through a Qwen–SmolLM2–Qwen model schedule. It recorded all 7,216 planned calls. Verified memory reduced mean cumulative regret by 29.75 units versus retrieval and 47.50 versus no memory. The paired episode-bootstrap intervals excluded zero on both cumulative endpoints. Both same-model adaptation intervals included zero. The verified arm made two of eight sentinel errors, with a 60.0% one-sided upper bound.
+
 The [continuing viability pilot](../experiments/continuing-viability/README.md) met the early baseline identification gate in both environments. With four independent held-out episodes each, institutional cumulative loss was higher in service capacity and lower in evidence continuity. Both paired intervals touched zero. The wider viability and scaling claims remain open.
 
 ---

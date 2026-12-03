@@ -254,7 +254,8 @@ async function verifyMemoryStudy(folder) {
     const { system, prompt, choices } = memoryRequest(plan, role, input, mapping)
     const call = (role === 'single' ? solo : stage.connect)(system, prompt, choices)
     assert.equal(receipt.requestHash, call.requestHash)
-    if (plan.choiceDecoding && receipt.judgment) {
+    if (plan.choiceDecoding) {
+      assert.ok(receipt.judgment)
       const answer = Object.keys(mapping).find(letter => mapping[letter] === receipt.judgment.action)
       assert.ok(answer)
       assert.equal(receipt.responseHash, contentHash(answer))
@@ -319,6 +320,14 @@ async function verifyMemoryStudy(folder) {
   return memory
 }
 const memory = await verifyMemoryStudy('diachronic-memory')
+const rotationFolder = 'diachronic-memory-rotation'
+const rotation = await verifyMemoryStudy(rotationFolder)
+const rotationManifest = await json(rotationFolder + '/manifest.json')
+const rotationSummary = await json(rotationFolder + '/summary.json')
+assert.equal(rotationSummary.manifestHash, hashJson(rotationManifest))
+assert.equal(rotationSummary.complete, true)
+assert.deepEqual(rotationSummary.reports, [{ id: rotationManifest.stages[0].id, kind: 'compare-memory',
+  complete: true, inputHash: hashJson(await json(rotationFolder + '/plan.json')), report: 'memory-run.json.gz', reportHash: hashJson(rotation) }])
 
 const lifecycle = await json('live-lifecycle/summary.json')
 const lifecycleConfig = await json('live-lifecycle/config.json')
@@ -521,5 +530,6 @@ console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyT
   signedDecisions: 2, liveLifecycleCalls: lifecycleCalls, a2aCalls: a2aCalls.length,
   continuingEnvironments: viability.acceptedEnvironments, continuingCalls: viability.used.inferenceCalls,
   shadowCalls: shadow.used.inferenceCalls, reviewerFaultCalls: faults.used.inferenceCalls,
-  memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
+  memoryEpisodes: memory.holdout.length, memoryCalls: memory.used.inferenceCalls,
+  memoryRotationEpisodes: rotation.holdout.length, memoryRotationCalls: rotation.used.inferenceCalls, compilerEpisodes: compilerReport.episodes.length,
   reorganizationEpisodes: reorganizationStudy.episodes.length, specialistHoldout: specialistCorpus.splits.holdout.length }))

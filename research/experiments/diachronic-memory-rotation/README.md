@@ -17,3 +17,17 @@ node build/src/daemon/cli.js bench \
 ```
 
 The plan reserves 7,216 calls. Report measured and unmeasured calls and any unusable decisions before interpreting the scores. The report records a deferral when a decision is unusable. Retain such failures in the archive and withhold claims that depend on a complete measured comparison if either route fails to provide decisions.
+
+## Results
+
+The run used the preregistered code and plan at `1fabff5e4af0d7924132bac36adfe9f73e0a0051`. All 7,216 calls returned measured, usable decisions within budget. Providers recorded 1,334,730 input and 11,840 output tokens. The single agent was correct in 4/8 cases in each of its first two cycles, with average regrets of 4 and 3. The independent post-decision loss applied to every action, including actions chosen using correct evidence. [Run archive](memory-run.json.gz) · [Manifest and report digests](summary.json)
+
+| Matched arm | Mean regret per 100-cycle episode | Incorrect commitments over 800 cycles |
+| :--- | ---: | ---: |
+| Verified evidence memory | 238.50 | 162 |
+| Ordinary retrieval | 268.25 | 189 |
+| Memory disabled | 286.00 | 205 |
+
+Paired cumulative regret for verified memory fell by 29.75 units versus retrieval, with a 95% episode-bootstrap interval of 19.50 to 40.50 units of improvement. It fell by 47.50 versus no memory, with an interval of 31.25 to 66.75. Both simulated corpora showed lower mean regret. The matched same-model adaptation estimate, which compares the first and last 24-cycle windows, was −0.260 per cycle versus retrieval (95% interval −0.542 to 0.052) and −0.188 versus no memory (−0.708 to 0.375). Both intervals span zero. The first six cycles after the switch to SmolLM2 had a paired interval against retrieval that spanned zero. After the return to Qwen, that interval was −1.417 to −0.125 per cycle.
+
+Ordinary retrieval exposed a wrong threshold in all 608 shared opportunity cycles. Verified memory forwarded no wrong thresholds in those cycles. It still made 150 wrong commitments during the shared opportunities, compared with 176 for retrieval and 187 without memory. Under the registered one-opportunity-per-episode analysis, verified memory made two errors in eight opportunities, with an exact one-sided 95% upper bound of 60.0%. These results support lower regret in the simulated trajectories and leave the adaptation and 2% rare-error gates open. Independent living codebases and research corpora remain outside the measured population.

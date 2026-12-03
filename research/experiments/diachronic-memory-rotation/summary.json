@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "manifestHash": "9fd915e1c1a1ef79e94af22d938d681cbfb9e554dfe65598bf7e37b85bada9bd",
+  "complete": true,
+  "reports": [
+    {
+      "id": "model-rotation",
+      "kind": "compare-memory",
+      "inputHash": "0a5442d7225f9eee368725d225cc7db9f2f4cbfbcb56c20c4b4283c1f5bce1e1",
+      "report": "memory-run.json.gz",
+      "complete": true,
+      "reportHash": "6019dde8e330f682445abb9b729820df6d2bdaa55fc5836707fa4224979d7679"
+    }
+  ]
+}
