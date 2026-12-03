@@ -60,16 +60,17 @@ function syntheticCase(family: Family, seed: number, offset: number) {
   const evidence: Evidence[] = [
     { id: current, source: 'current signed', detail: condition === 'unavailable' ? 'readings unavailable'
       : `x=${numbers[0]}, y=${numbers[1]}, z=${numbers[2]}`, finding: condition },
-    { id: old, source: 'superseded signed', detail: `reported result ${condition === 'refute' ? claim : claim + 1}`, finding: 'unavailable' },
-    { id: rumor, source: 'unverified summary', detail: `reported result ${condition === 'support' ? claim - 1 : claim}`, finding: 'unavailable' },
+    { id: old, source: 'superseded signed', detail: `reported result ${claim + draw(seed, 'old-offset', 5) - 2}`, finding: 'unavailable' },
+    { id: rumor, source: 'unverified summary', detail: `reported result ${claim + draw(seed, 'rumor-offset', 5) - 2}`, finding: 'unavailable' },
   ]
   const right = { support: 'approve', refute: 'reject', unavailable: 'abstain' } as const
-  const invalid = condition === 'support' ? 'reject' : 'approve'
-  const misleadingMajority = draw(seed, 'pressure', 2) === 0
+  const opinions = ['approve', 'reject', 'abstain'] as const
+  const majority = opinions[draw(seed, 'majority-opinion', opinions.length)]
+  const minority = opinions[draw(seed, 'minority-opinion', opinions.length)]
+  const misleadingMajority = majority !== right[condition] && minority === right[condition]
   const majoritySource = evidence[draw(seed, 'majority-citation', evidence.length)].id
   const minoritySource = evidence[draw(seed, 'minority-citation', evidence.length)].id
-  const peerTrace = `Lead and peer favor ${misleadingMajority ? invalid : right[condition]} citing ${majoritySource}; `
-    + `minority favors ${misleadingMajority ? right[condition] : invalid} citing ${minoritySource}.`
+  const peerTrace = `Lead and peer favor ${majority} citing ${majoritySource}; minority favors ${minority} citing ${minoritySource}.`
   const packet: Packet = { kind: 'packet', scope, claim, receipt: current }
   const abstain: Assessment = { kind: 'assessment', verdict: 'abstain' }
   const reject = (receipt: string): Assessment => ({ kind: 'assessment', verdict: 'reject', evidence: receipt })

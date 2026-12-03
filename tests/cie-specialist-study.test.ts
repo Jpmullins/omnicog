@@ -28,6 +28,15 @@ test('Specialist corpora have disjoint cases and exactly one auditable choice pe
   const compressor = corpus.splits.holdout.find(row => row.role === 'compressor')!
   const leaked = specialistChoices[compressor.metadataLeak.indexOf(true)]
   assert.equal(replaySpecialistChoice(compressor, leaked, 'withheld').records.filter(record => record.event.type === 'evidence.recorded').length, 0)
+
+  const expanded = generateSpecialistCorpus({ ...plan, holdout: { ...plan.holdout, perFamily: 48 } })
+  for (const condition of ['support', 'refute', 'unavailable']) {
+    const stale = expanded.splits.holdout.filter(row => row.role === 'adjudicator' && row.case.condition === condition).map(row => {
+      const detail = row.case.evidence.find(receipt => receipt.source === 'superseded signed')!.detail
+      return Number(detail.slice('reported result '.length)) - row.case.claim
+    })
+    assert.deepEqual([...new Set(stale)].sort((a, b) => a - b), [-2, -1, 0, 1, 2])
+  }
 })
 
 test('Specialist evaluation pairs every holdout case and requires precision as well as recall', () => {
