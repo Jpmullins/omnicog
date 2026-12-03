@@ -11,6 +11,8 @@ This Experiment 5 pilot tests three low-rank choice heads on a frozen Qwen2.5-7B
 - Measure paired exact role accuracy, minority correctness when the majority is misleading, precision and recall of grounded rejection, and compressor metadata leaks. Evaluate decisions using ordinary kernel journals. Use one-sided exact binomial precision bounds adjusted across model arms and rejection roles. Report paired case-bootstrap intervals adjusted across role and comparator contrasts. A role clears the rejection gate only when its lower precision bound reaches 0.80 and observed recall reaches 0.50. Treat an invalid response as a role error.
 - The bounded choice head tests verifiable policy optimization with a complete action set. Open-ended generation, sampled rollout training, frontier-model parity, and the roadmap's inference-cost gate require separate experiments. Report token counters separately for local readout and provider completion. Their counts alone do not establish a serving-cost ratio.
 
+For the registered rejection precision floor $p$, the training constraint is $\mathbb{E}[pI_{\rm reject}-I_{\rm verified\ reject}]\le0$. A separate constraint requires recall on cases with a verified contradiction. Projected dual ascent adjusts the penalties for both violations. Each head maximizes the exact probability-weighted reward over its four legal actions, with a KL penalty against the frozen choice distribution. A rank-eight linear update changes only the four registered output rows. Checkpoint selection minimizes the registered empirical constraint violation on calibration, then prefers higher exact accuracy and the earlier step. [Low-rank adaptation](https://arxiv.org/abs/2106.09685)
+
 ## Prepare the registered corpus
 
 From a compiled checkout, copy the two input files to a new output directory.
@@ -20,3 +22,16 @@ study_dir=$(mktemp -d)
 cp research/experiments/institutional-specialists/{plan,corpus-manifest}.json "$study_dir/"
 node build/src/daemon/cli.js bench --manifest "$study_dir/corpus-manifest.json" --report "$study_dir/corpus-summary.json"
 ```
+
+## Train and evaluate
+
+Use the pinned model snapshot and a Python environment with Torch, Transformers 5.17.0, and Safetensors. The trainer checks all model shards and registered config and tokenizer files. Its CUDA mode transfers one decoder layer at a time and caps its allocator at 3 GiB. It verifies streamed features against the native CPU model on development prompts. The default CPU mode uses the standard decoder. Holdout extraction starts after the selected heads have been saved, hashed, and loaded back from Safetensors.
+
+```sh
+python research/experiments/institutional-specialists/train-specialists.py \
+  --training research/experiments/institutional-specialists/training.json \
+  --corpus "$study_dir/corpus.json" --snapshot /path/to/pinned/snapshot \
+  --output "$study_dir/trained" --device cuda
+```
+
+For the live comparison, combine `plan.json` as the `plan` property of `reference-route.json` and save `reference-input.json` alongside `reference-manifest.json`. Run `bench` with that manifest and a fresh summary path. For evaluation, write `{ "plan": ..., "predictions": ... }` as `evaluation-input.json` alongside `evaluation-manifest.json`. Use the trainer's `predictions.json` and attach `reference-run.json`'s `reference` object as its optional `reference` field. The evaluation regenerates the corpus, checks its digest and complete split coverage, and produces ordinary institutional sample journals.
