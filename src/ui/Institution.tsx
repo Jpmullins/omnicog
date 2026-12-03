@@ -7,7 +7,7 @@ import type { ReplayPosition } from './ReplayTransport.js'
 
 const number = new Intl.NumberFormat()
 const currency = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 6 })
-const visibility = { 'self-only': 'Isolated', 'anonymized-claims': 'Anonymized prior claims', 'evidence-only': 'Evidence only' }
+const visibility = { 'self-only': 'Isolated', 'anonymized-claims': 'Anonymized prior claims', 'evidence-only': 'Evidence only', 'evidence-packets': 'Checked evidence packets' }
 const budgetUnits = { inputTokens: 'input tokens', outputTokens: 'output tokens', costMicros: 'millionths of a dollar',
   inferenceCalls: 'inference calls', toolCalls: 'tool calls' }
 const decisionReason = {

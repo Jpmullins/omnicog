@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { decisionReasonSchema, degradedQuorumSchema, docketRulingSchema, forkOriginSchema, memoryFactSchema, operatorGuidanceSchema, viabilitySignalsSchema } from '../kernel/events.js'
-import { degradedQuorumPolicySchema } from '../kernel/spec.js'
+import { degradedQuorumPolicySchema, phaseVisibilitySchema } from '../kernel/spec.js'
 
 const timestamp = z.number().int().min(0).max(8_640_000_000_000_000)
 const digest = z.string().regex(/^[a-f0-9]{64}$/)
@@ -17,7 +17,7 @@ const approvalRule = z.strictObject({
   degradedQuorum: degradedQuorumPolicySchema.optional(),
 })
 const phases = z.array(z.strictObject({
-  id, kind: z.enum(['draft', 'review', 'falsify']), visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
+  id, kind: z.enum(['draft', 'review', 'falsify']), visibility: phaseVisibilitySchema,
   participants: z.number().int().positive(), openedAt: timestamp.optional(), closedAt: timestamp.optional(),
 })).min(1).max(32)
 export const institutionObservationSchema = z.strictObject({

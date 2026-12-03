@@ -75,6 +75,40 @@ test('Blind phases isolate current submissions and private receipts, and the nex
   assert.deepEqual(peerView(firstAssessed, 'review-b'), peerView(review, 'review-b'))
 })
 
+test('Checked packets collapse duplicate draft citations without forwarding authorship or unchecked evidence', () => {
+  const packetSpec = defineOrg({ ...spec, budget: { ...spec.budget, toolCalls: 3 }, phases: [
+    spec.phases[0], { ...spec.phases[1], visibility: 'evidence-packets' }, { ...spec.phases[2], visibility: 'evidence-packets' },
+  ] })
+  const inputs: OrgEvent[] = [
+    { type: 'input.checked', receipt: receipt('support', 'supports') },
+    { type: 'input.checked', receipt: receipt('conflict', 'contradicts') },
+    { type: 'input.checked', receipt: receipt('uncited', 'inconclusive') },
+    { type: 'evidence.recorded', receipt: receipt('unchecked', 'supports') },
+    { type: 'evidence.recorded', role: 'author-a', receipt: { ...receipt('private-a', 'supports'), summary: 'Author A says to approve.' } },
+  ]
+  const draft = inputs.reduce<OrgState>(reduceOrg, reduceOrg(undefined, { ...opened, spec: packetSpec }))
+  const first = claim('author-a', 'support', 'private-a', 'unchecked')
+  const second = claim('author-b', 'support', 'conflict')
+  assert.equal(peerView(reduceOrg(draft, first), 'author-b').packets, undefined)
+  const review = [first, second, close('draft')].reduce<OrgState>(reduceOrg, draft)
+  const reordered = [second, first, close('draft')].reduce<OrgState>(reduceOrg, draft)
+  const view = peerView(review, 'review-a')
+  assert.deepEqual(view, peerView(reordered, 'review-b'))
+  assert.deepEqual(view.claims, [])
+  assert.deepEqual(view.packets, [
+    { artifactHash: artifact.sha256, finding: 'contradicts', receiptId: 'conflict' },
+    { artifactHash: artifact.sha256, finding: 'supports', receiptId: 'support' },
+  ])
+  assert.deepEqual(view.evidence.map(entry => entry.id), ['support', 'conflict', 'uncited'])
+  assert.throws(() => reduceOrg(review, assess('review-a', 'approve', 'unchecked')), /unavailable evidence/)
+  const falsify = [assess('review-a', 'approve', 'support'), assess('review-b', 'approve', 'support'), close('review')]
+    .reduce<OrgState>(reduceOrg, review)
+  assert.deepEqual(peerView(falsify, 'counter').packets, view.packets)
+  const result = reduceOrg(reduceOrg(falsify, assess('counter', 'reject', 'conflict')), close('verify'))
+  assert.equal(result.decision?.verdict, 'rejected')
+  assert.deepEqual(result.decision?.evidence, ['conflict'])
+})
+
 test('Adjudication requires a supported quorum and retains a grounded minority veto', () => {
   const review = start(
     { type: 'evidence.recorded', receipt: receipt('public', 'supports') },

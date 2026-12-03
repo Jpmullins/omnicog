@@ -21,19 +21,26 @@ test('The public CLI compiles an Antigravity charter and runs a pinned benchmark
   const library = await run('org', 'charters')
   const institute = library.find((data: { id: string }) => data.id === 'living-research-institute')
   assert.equal(library.length, 3)
-  await save('charter.json', {
+  const plan = {
     version: 1, archetype: institute.id,
     bindings: Object.fromEntries(institute.requiredBindings.map((role: { id: string }) => [role.id, { route: 'local', family: role.id, model: 'fixture' }])),
     budget: { ...zeroUsage, inferenceCalls: 5, inputTokens: 20480, outputTokens: 960, toolCalls: 1 },
     viability: { phaseFailureLimit: 1, burn: { unit: 'inputTokens', basisPoints: 8000 } },
-  })
+  }
+  await save('charter.json', plan)
   const compiled = await run('org', 'charters', '--input', 'charter.json', '--report', 'spec.json')
   const spec = await read('spec.json')
   assert.equal(hashJson(spec), compiled.specHash)
   assert.deepEqual(spec.phases.map((phase: { kind: string }) => phase.kind), ['draft', 'review', 'falsify'])
+  assert.deepEqual(spec.phases.map((phase: { visibility: string }) => phase.visibility), ['self-only', 'anonymized-claims', 'evidence-only'])
   assert.equal(spec.adjudication.humanReview, 'nonapproval')
   assert.equal(spec.adjudication.minimumFamilies, 2)
   assert.deepEqual(spec.viability, { phaseFailureLimit: 1, burn: { unit: 'inputTokens', basisPoints: 8000 } })
+
+  await save('packet-charter.json', { ...plan, checkedEvidenceHandoff: true })
+  await run('org', 'charters', '--input', 'packet-charter.json', '--report', 'packet-spec.json')
+  assert.deepEqual((await read('packet-spec.json')).phases.map((phase: { visibility: string }) => phase.visibility),
+    ['self-only', 'evidence-packets', 'evidence-packets'])
 
   await save('scaling.json', {
     version: 1, axis: 'cost-micros', reference: { cost: 10, quality: 0 },

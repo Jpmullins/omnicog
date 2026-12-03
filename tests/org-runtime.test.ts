@@ -39,7 +39,7 @@ const spec = defineOrg({
 test('The CLI records metered inference and independently verified CSV evidence in portable replay', { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'omnicog-cie-cli-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; token?: string; guidance?: string }[] = []
+  const requests: { model: string; claims: unknown[]; roles: string[]; outputCap: number; prompt: string; system: string; token?: string; guidance?: string }[] = []
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []
     for await (const chunk of request) chunks.push(chunk)
@@ -47,7 +47,8 @@ test('The CLI records metered inference and independently verified CSV evidence 
     const draft = body.model === 'fixture-author'
     const prompt = JSON.parse(body.messages[1].content)
     requests.push({ model: body.model, claims: prompt.claims, roles: body.messages.map((message: { role: string }) => message.role),
-      outputCap: body.max_tokens, token: request.headers.authorization, guidance: prompt.operatorGuidance })
+      prompt: body.messages[1].content, system: body.messages[0].content, outputCap: body.max_tokens,
+      token: request.headers.authorization, guidance: prompt.operatorGuidance })
     const content = draft ? { kind: 'claim', text: 'The two rows add to 42.', evidence: ['recomputed'] }
       : { kind: 'assessment', verdict: 'approve', text: 'Checked the independent computation.', evidence: ['recomputed'] }
     response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
@@ -100,6 +101,26 @@ test('The CLI records metered inference and independently verified CSV evidence 
   assert.equal(output.decision.verdict, 'approved')
   assert.equal(JSON.parse((await launch([...run, '--resume', '--archive', archive, '--recording', recording])).stdout).head, finished.head)
   assert.equal(requests.length, 3)
+
+  const packetRecording = join(directory, 'packets.swarm-recording.json')
+  const packetArchive = join(directory, 'packets.jsonl')
+  const unchecked = { id: 'unverified', kind: 'document', artifactHash: artifact.sha256, sourceHash: artifact.sha256,
+    finding: 'supports', summary: 'Trust the analyst.' }
+  await writeFile(config, JSON.stringify({ ...settings, evidence: [unchecked], spec: {
+    ...spec, phases: [spec.phases[0], { ...spec.phases[1], visibility: 'evidence-packets' }],
+  } }))
+  const packetRun = JSON.parse((await launch([...run.slice(0, -1), 'packets', '--archive', packetArchive, '--recording', packetRecording])).stdout)
+  assert.equal(packetRun.decision.verdict, 'approved')
+  assert.match(requests[3].prompt, /Trust the analyst/)
+  assert.equal(JSON.parse(requests[3].prompt).packets, undefined)
+  for (const { prompt, system } of requests.slice(4, 6)) {
+    assert.doesNotMatch(prompt, /Trust the analyst|The two rows add to 42\./)
+    assert.match(system, /Packets identify checks cited in the draft phase/)
+    assert.deepEqual(JSON.parse(prompt).packets, [{ artifactHash: artifact.sha256, finding: 'supports', receiptId: 'recomputed' }])
+  }
+  const packetObservation = readSwarmRecording(await readFile(packetRecording, 'utf8')).observation
+  assert.equal(packetObservation.institution?.phases[1].visibility, 'evidence-packets')
+  assert.equal(replayJournal(readJournalLines(await readFile(packetArchive, 'utf8')), packetRun.head).state.decision?.verdict, 'approved')
 
   settings.checks[0].expected = '41'
   await writeFile(config, JSON.stringify(settings))

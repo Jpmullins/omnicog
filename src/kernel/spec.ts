@@ -38,11 +38,12 @@ const roleSchema = z.strictObject({
 })
 export type OrgRole = z.infer<typeof roleSchema>
 
+export const phaseVisibilitySchema = z.enum(['self-only', 'anonymized-claims', 'evidence-only', 'evidence-packets'])
 const phaseSchema = z.strictObject({
   id: identifier,
   kind: z.enum(['draft', 'review', 'falsify']),
   participants: z.array(identifier).min(1).max(1024),
-  visibility: z.enum(['self-only', 'anonymized-claims', 'evidence-only']),
+  visibility: phaseVisibilitySchema,
 })
 export type OrgPhase = z.infer<typeof phaseSchema>
 

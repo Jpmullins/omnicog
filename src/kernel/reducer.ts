@@ -119,8 +119,10 @@ export function nextViabilityPause(state: OrgState): ViabilityPause | undefined 
 }
 
 function evidenceVisible(state: OrgState, evidence: RecordedEvidence, role: string) {
+  const { visibility } = state.spec.phases[state.phase]
+  if (visibility === 'evidence-packets') return evidence.checked === true
   return evidence.role === undefined || evidence.role === role
-    || (evidence.phase < state.phase && state.spec.phases[state.phase].visibility !== 'self-only')
+    || (evidence.phase < state.phase && visibility !== 'self-only')
 }
 
 function phaseBinding(spec: OrgSpec, index: number) {
@@ -139,9 +141,18 @@ export function peerView(state: OrgState, role: string) {
       .sort((a, b) => a.order < b.order ? -1 : a.order > b.order ? 1 : 0)
       .map(({ text, evidence }, index) => ({ slot: index + 1, text, evidence }))
     : []
+  let packets: { artifactHash: string; finding: EvidenceReceipt['finding']; receiptId: string }[] | undefined
+  if (phase.visibility === 'evidence-packets') {
+    const cited = new Set(state.outcomes.flatMap(({ phase: index, outcome }) =>
+      index < state.phase && outcome.kind === 'claim' ? outcome.evidence : []))
+    packets = evidence.filter(receipt => cited.has(receipt.id))
+      .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+      .map(receipt => ({ artifactHash: receipt.artifactHash, finding: receipt.finding, receiptId: receipt.id }))
+  }
   const steering = state.steering?.find(entry => entry.phaseIndex === state.phase)
   const operatorGuidance = steering && steering.binding === phaseBinding(state.spec, state.phase) ? steering.guidance : undefined
   return structuredClone({ objective: state.objective, artifact: state.artifact, phase: phase.id, claims, evidence,
+    ...(packets && { packets }),
     ...(operatorGuidance && { operatorGuidance }),
     ...(state.memory?.length ? { memory: state.memory } : {}) })
 }

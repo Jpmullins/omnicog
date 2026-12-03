@@ -40,6 +40,7 @@ export const charterPlanSchema = z.strictObject({
   version: z.literal(1), archetype, id: identifier.optional(), name: summary.max(160).optional(),
   bindings: z.record(identifier, binding), budget: usageSchema, minimumFamilies: z.number().int().min(1).max(2).default(2),
   viability: viabilityPolicySchema.optional(),
+  checkedEvidenceHandoff: z.boolean().optional(),
 })
 
 export function listCharters() {
@@ -63,8 +64,8 @@ export function createCharter(plan: z.infer<typeof charterPlanSchema>) {
     ...(plan.viability && { viability: plan.viability }),
     phases: [
       { id: 'draft', kind: 'draft', visibility: 'self-only', participants: participants('author') },
-      { id: 'review', kind: 'review', visibility: 'anonymized-claims', participants: participants('reviewer') },
-      { id: 'falsify', kind: 'falsify', visibility: 'evidence-only', participants: participants('falsifier') },
+      { id: 'review', kind: 'review', visibility: plan.checkedEvidenceHandoff ? 'evidence-packets' : 'anonymized-claims', participants: participants('reviewer') },
+      { id: 'falsify', kind: 'falsify', visibility: plan.checkedEvidenceHandoff ? 'evidence-packets' : 'evidence-only', participants: participants('falsifier') },
     ],
     adjudication: { minimumApprovals: 2, minimumFamilies: plan.minimumFamilies, requireSupportingEvidence: true, humanReview: 'nonapproval' },
   })
