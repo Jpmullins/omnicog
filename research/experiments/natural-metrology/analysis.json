@@ -188,7 +188,66 @@
       }
     },
     "smollm-samples": {
-      "status": "missing"
+      "status": "complete",
+      "pooled": {
+        "claims": 24,
+        "icc": {
+          "estimate": 0.08411620997730522,
+          "interval": [
+            -0.010376772413460201,
+            0.1755889931400873
+          ],
+          "resamples": 5000
+        },
+        "auroc": {
+          "estimate": 0.6875,
+          "interval": [
+            0.4583333333333333,
+            0.8680555555555556
+          ],
+          "resamples": 5000
+        }
+      },
+      "domains": {
+        "usgs": {
+          "claims": 12,
+          "icc": {
+            "estimate": 0.0047267280553387105,
+            "interval": [
+              -0.0988710395367124,
+              0.1453385937774364
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.5,
+            "interval": [
+              0.16666666666666666,
+              0.8340277777777677
+            ],
+            "resamples": 5000
+          }
+        },
+        "wb": {
+          "claims": 12,
+          "icc": {
+            "estimate": 0.15899244896676654,
+            "interval": [
+              0.021946894652969073,
+              0.25578204737579846
+            ],
+            "resamples": 5000
+          },
+          "auroc": {
+            "estimate": 0.8333333333333334,
+            "interval": [
+              0.5555555555555556,
+              1
+            ],
+            "resamples": 5000
+          }
+        }
+      }
     },
     "olmo": {
       "status": "complete",
@@ -387,6 +446,18 @@
         "interval": [
           -0.0004916238078422015,
           0.0067235353150537115
+        ]
+      }
+    },
+    "smollm": {
+      "claims": 24,
+      "meanSquaredError": 0.017862645972990036,
+      "meanBinomialVariance": 0.014422199308515356,
+      "excessSquaredError": {
+        "estimate": 0.00344044666447468,
+        "interval": [
+          -0.00053224667580881,
+          0.00737741969001294
         ]
       }
     },

@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "sourceCommit": "53031a9a347db16bcbe3471deaf96a47be053e5a",
+  "analysisSha256": "600d0bd98fec1e362d8d53bc11e13bbea363b25193f5d90374c1f1209a80d76d",
+  "routes": {
+    "olmo": [
+      {
+        "id": "allenai/OLMo-2-0425-1B-Instruct",
+        "revision": "48d788eca847d4d7548f375ad03d3c9312f6139e"
+      }
+    ],
+    "untrained": [
+      {
+        "id": "smollm2-1.7b-random-728113",
+        "revision": "31b70e2e869a7173562077fd711b654946d38674"
+      }
+    ]
+  },
+  "runs": {
+    "olmo-unanchored": {
+      "configHash": "1e2758d09a9788ab5253111c8d20c853bcd0ee00fedfb4b2e09923318cd9672e",
+      "planSha256": "b6b98d01a02051a8b6323d2b402cfe829a892a483b8a264cac648c53a632046f",
+      "reportHash": "a7d1c264f26f791c677f4c9974c3c5f0e064a8f10a1fa104937c868b1a02edd7",
+      "archiveSha256": "38d8e3ad97157c0bd94396bdc43b9320ca5c2eeaa82ac7db5837627b1063c351",
+      "attempted": 240,
+      "usable": 240
+    },
+    "olmo-masked": {
+      "configHash": "8a713d792c0bb368772607862933c0ed194c4b520d0ee8a7d0b2162cdc344262",
+      "planSha256": "67fb97b1668ffd6a86cc83a5d7e3eef42810cdf305a38e19ddbd2dfd905d35b1",
+      "reportHash": "0df16a01916597202978d029e475da00105bef6edb482b8cb128147528a3ae58",
+      "archiveSha256": "dc2ee0f90c5718d5300c2d09a32befd6b597f85a46bad79ee157949ee733fb39",
+      "attempted": 240,
+      "usable": 240
+    },
+    "olmo-checked": {
+      "configHash": "9634a536c3079db2b8ef3a03a553f26827499e88854fe8ef08ae26c7ca9216e4",
+      "planSha256": "798169d7764676e06cb70d00dbec226f190c3f68da392a6b8f99f2583e307bf9",
+      "reportHash": "c741403a89f43f2a60c262ad168993c8ecce3e879dbebc4b837a906c68fd4faf",
+      "archiveSha256": "0fbf409f8cfd53a37503acfb104894bcf8fdcafe6486f1edb4469231828b3bf2",
+      "attempted": 240,
+      "usable": 240
+    },
+    "untrained-unanchored": {
+      "configHash": "7f56a038ce329900da6aab794182cbc62cea03d03da2b07ba40ec2a4eedaa5be",
+      "planSha256": "dc0dfccdd67cfea7e3db14cc593d110c0435d478b2acc8657effcaf603e7901f",
+      "reportHash": "e7df7357a8c8bc5123fd1a395006c524a074ed0c3c0e297484dfa5b4de193017",
+      "archiveSha256": "4be2690855256e99b2819f1f00bb57991daeebc1b6cc090a3dbff9dd9167d610",
+      "attempted": 240,
+      "usable": 240
+    },
+    "untrained-masked": {
+      "configHash": "7b872de0aefbb30c5e3b22602882f93989d8898a02730ca7a28cc17c462e38b4",
+      "planSha256": "6863c5ba0050898f355ee671fe4682fe685aeeffb296112fb2da28efd27da6dd",
+      "reportHash": "d1b7042251fbccdc3602982bb9256f6f97a8b42fab6ff9fe43eddd2fb519b6c4",
+      "archiveSha256": "24e9f47ed9d007075364345cd4d9de45f54badce70dd8254475f3e08275500ae",
+      "attempted": 240,
+      "usable": 240
+    },
+    "untrained-checked": {
+      "configHash": "bb8f9ee88cc584637649fb9773f32c4c584f109bc538ec3c4a7d8f9f8c54eaf4",
+      "planSha256": "58856a8a3b69aa59ef533275b0ec5d3898b3ac71edbcca1e4e35c431df946ee3",
+      "reportHash": "0cbc25c01a0aa85284c5b2758d4eabe2fd2989de94e8f93f9ba10489f1dd9327",
+      "archiveSha256": "6d28c902d13c8b995692c3c1500c976bba0187e5de1599216e5cbad4a696e55d",
+      "attempted": 240,
+      "usable": 240
+    }
+  }
+}

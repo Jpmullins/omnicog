@@ -420,10 +420,12 @@ async function verifyProbeStudy(folder, planFile, resultsFile, { allowUnusable =
 }
 const qwenAnchorProof = await json('anchor-metrology/original-qwen-evidence.json')
 assert.equal(qwenAnchorProof.sourceCommit, '53031a9a347db16bcbe3471deaf96a47be053e5a')
+const originalAnchorRuns = {}
 const qwenAnchorGaps = new Map()
 for (const [id, usable] of [['qwen-unanchored', 239], ['qwen-masked', 236], ['qwen-checked', 240]]) {
   const filename = id + '-run.json.gz'
   const report = await verifyProbeStudy('anchor-metrology', anchorPlans[id], filename, { allowUnusable: true })
+  originalAnchorRuns[id] = report
   const proof = qwenAnchorProof.runs[id]
   assert.equal(proof.reportHash, hashJson(report))
   assert.equal(proof.planSha256, anchorRegistration.plans[id].sha256)
@@ -465,6 +467,34 @@ for (const { plan: id, case: item, condition: name, requestHash, body, raw, mass
 }
 assert.equal(qwenAnchorGaps.size, 0)
 assert.equal(reproducedAnchorScoreGaps, 3)
+
+const originalOtherAnchorProof = await json('anchor-metrology/original-other-evidence.json')
+const originalAnchorAnalysis = 'anchor-metrology/original-anchor-analysis.json'
+assert.equal(originalOtherAnchorProof.sourceCommit, qwenAnchorProof.sourceCommit)
+assert.equal(originalOtherAnchorProof.analysisSha256, contentHash(await bytes(originalAnchorAnalysis)))
+for (const id of ['olmo', 'untrained']) {
+  const model = anchorRegistration.models.find(route => route.id === id)
+  assert.deepEqual(originalOtherAnchorProof.routes[id], [{ id: model.model, revision: model.revision }])
+}
+const originalOtherAnchorIds = Object.keys(anchorPlans).filter(id => /^(olmo|untrained)-/.test(id))
+assert.deepEqual(Object.keys(originalOtherAnchorProof.runs).sort(), originalOtherAnchorIds.sort())
+for (const id of originalOtherAnchorIds) {
+  const filename = id + '-run.json.gz'
+  const report = await verifyProbeStudy('anchor-metrology', anchorPlans[id], filename)
+  const proof = originalOtherAnchorProof.runs[id]
+  assert.equal(proof.reportHash, hashJson(report))
+  assert.equal(proof.planSha256, anchorRegistration.plans[id].sha256)
+  assert.equal(proof.archiveSha256, contentHash(await bytes('anchor-metrology/' + filename)))
+  assert.equal(proof.configHash, report.configHash)
+  assert.equal(proof.attempted, report.observed)
+  assert.equal(proof.usable, report.usable)
+  assert.ok(report.trials.every(trial => trial.accounting === 'measured'))
+  originalAnchorRuns[id] = report
+}
+const originalAnchorArchivedCalls = Object.values(originalAnchorRuns).reduce((sum, report) => sum + report.observed, 0)
+assert.equal(originalAnchorArchivedCalls, 2160)
+const originalAnchorSummary = regular(summarizeAnchorMetrology(anchorPlans, originalAnchorRuns, anchorRegistration))
+verifyMetrologySummary(originalAnchorSummary, await json(originalAnchorAnalysis))
 
 const conditionalAnchorProof = await json('anchor-metrology/conditional-qwen-evidence.json')
 const conditionalAnchorAnalysis = 'anchor-metrology/conditional-qwen-analysis.json'
@@ -527,7 +557,8 @@ for (const [id, proof] of Object.entries(naturalRouteProof.runs)) {
   naturalArchived[id] = report
 }
 const naturalCompletedCalls = Object.values(naturalArchived).reduce((sum, report) => sum + report.usable, 0)
-assert.equal(naturalCompletedCalls, 8064)
+assert.equal(naturalCompletedCalls, naturalRegisteredCalls)
+assert.deepEqual(Object.keys(naturalArchived).sort(), Object.keys(naturalPlans).sort())
 const naturalAnalysis = summarizeNaturalMetrology(naturalPlans, naturalArchived, naturalRegistration)
 verifyMetrologySummary(regular(naturalAnalysis), await json('natural-metrology/analysis.json'))
 assert.deepEqual(naturalAnalysis.routeGate, { qwen: false, smollm: false, olmo: false })
@@ -1645,7 +1676,7 @@ for (const { id, sample, calibration } of specialistEvaluation.reports) {
 }
 console.log(JSON.stringify({ metrologyTrials: probe.usable, contextualMetrologyTrials: contextualProbe.usable,
   naturalMetrologyCases: naturalCases.usgs.length + naturalCases.worldBank.length, naturalRegisteredCalls, naturalQwenCalls: naturalQwen.usable, naturalCompletedCalls,
-  anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls, conditionalAnchorCalls, reproducedAnchorScoreGaps,
+  anchorMetrologyCases: anchorCases.length, anchorRegisteredCalls, originalAnchorArchivedCalls, conditionalAnchorCalls, reproducedAnchorScoreGaps,
   ibtracsMemoryTracks: windEpisodes.length, ibtracsMemoryRevisions: windEpisodes.reduce((total, track) => total + track.observations.length, 0),
   ibtracsStaleCycles: windStaleOpportunities, ibtracsStaleTracks: stormsWithStaleEvidence,
   ibtracsSentinelStorms: windSentinelHistories.length, ibtracsSentinelRegisteredCalls: windSentinelRegisteredCalls,

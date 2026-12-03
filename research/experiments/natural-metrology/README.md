@@ -56,7 +56,7 @@ Disclosing the source facts shifted scores 2.06 log odds toward the correct clai
 
 ## Other direct routes and repeated draws
 
-The other direct routes and the Qwen and OLMo repeated-draw routes add 7,584 usable calls. Each call was metered. Six of the seven registered routes are archived. [Recomputed estimates and intervals](analysis.json) · [Run and provider digests](route-evidence.json)
+The other direct routes and three repeated-draw routes add 10,656 usable calls to the 480 Qwen direct calls. All 11,136 registered calls across the seven routes were usable and metered. [Recomputed estimates and intervals](analysis.json) · [Run and provider digests](route-evidence.json)
 
 | Direct route | Pooled ICC | Pooled AUROC | Earthquake AUROC | Economy directory AUROC |
 | :--- | ---: | ---: | ---: | ---: |
@@ -68,4 +68,6 @@ All three trained routes missed the registered direct route gate. The untrained 
 
 On the 24-claim repeated-draw subset, Qwen had ICC 0.670 and AUROC 0.896. The mean squared discrepancy between draw frequencies and direct probabilities at temperature 0.7 was 0.01182. Expected sampling variance was 0.00875. Their difference was 0.00306, with a 95% case interval of −0.00049 to 0.00672. [Qwen repeated-draw trials](qwen-samples-run.json.gz)
 
-OLMo completed all 3,072 repeated draws on the same claims. It had pooled ICC 0.090 and AUROC 0.646. Its mean squared discrepancy was 0.00850 and expected sampling variance was 0.00818, an excess of 0.00032 with a 95% case interval of −0.00195 to 0.00268. Both intervals for excess discrepancy include zero. The SmolLM2 repeated-draw result is pending. [OLMo repeated-draw trials](olmo-samples-run.json.gz)
+OLMo completed all 3,072 repeated draws on the same claims. It had pooled ICC 0.090 and AUROC 0.646. Its mean squared discrepancy was 0.00850 and expected sampling variance was 0.00818, an excess of 0.00032 with a 95% case interval of −0.00195 to 0.00268. [OLMo repeated-draw trials](olmo-samples-run.json.gz)
+
+SmolLM2 completed all 3,072 repeated draws. Its pooled ICC was 0.084 and AUROC was 0.688. Its mean squared discrepancy was 0.01786 and expected sampling variance was 0.01442, an excess of 0.00344 with a 95% case interval of −0.00053 to 0.00738. All three case intervals for excess sampling discrepancy include zero. These comparisons leave the size of the excess discrepancy unresolved. [SmolLM2 repeated-draw trials](smollm-samples-run.json.gz)
