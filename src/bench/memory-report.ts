@@ -72,13 +72,14 @@ function memoryReplay(plan: Plan, configHash: string) {
   let measuredCalls = 0
   let unusableCalls = 0
   let unresolvedChoiceDigests = 0
+  const failureCounts: Partial<Record<NonNullable<Receipt['failure']>['kind'] | 'unclassified', number>> = {}
 
   function call(receipt: Receipt, stage: Stage, role: Parameters<typeof memoryRequest>[1], input: object, mapping: ReturnType<typeof memoryChoices>) {
     const { system, prompt, choices } = memoryRequest(plan, role, input, mapping)
     const { requestHash, limit } = stage.descriptor.describe(system, prompt, choices ? { choices } : undefined)
     assert.equal(receipt.requestHash, requestHash, 'A recorded request differs from the replayed request.')
     assert.deepEqual(receipt.assignment, stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined)
-    const { measured, responseHash, judgment } = receipt
+    const { measured, responseHash, judgment, failure } = receipt
     if (measured) {
       measuredCalls++
       assert.ok(responseHash, 'A measured call must retain a response digest.')
@@ -89,7 +90,21 @@ function memoryReplay(plan: Plan, configHash: string) {
       assert.equal(judgment, undefined, 'A judgment needs measured usage.')
       assert.deepEqual(receipt.usage, limit, 'An unmeasured call must retain its full reservation.')
     }
-    if (!judgment) unusableCalls++
+    if (failure) {
+      assert.equal(judgment, undefined, 'A failed call cannot carry a judgment.')
+      if (failure.kind === 'missing-metering') {
+        assert.ok(responseHash && !measured, 'Missing metering requires an unmetered response.')
+      } else if (failure.kind === 'incomplete-model-output' || failure.kind === 'invalid-model-output') {
+        assert.ok(measured, 'A model-output failure requires measured usage.')
+      } else {
+        assert.ok(!measured && !responseHash && !receipt.providerRequestId, 'A failed request cannot carry a model response.')
+      }
+    }
+    if (!judgment) {
+      unusableCalls++
+      const cause = failure?.kind ?? 'unclassified'
+      failureCounts[cause] = (failureCounts[cause] ?? 0) + 1
+    }
     else if (choices) {
       assert.equal(judgment.reason, undefined)
       const choice = responseHash && receiptChoice.get(responseHash)
@@ -121,7 +136,7 @@ function memoryReplay(plan: Plan, configHash: string) {
     assert.deepEqual(usage, recorded, 'The aggregate usage differs from its receipts.')
     assert.equal(usage.inferenceCalls, expected, 'The report does not cover the planned inference calls.')
     assert.ok(usageKeys.every(unit => usage[unit] <= plan.totalBudget[unit]), 'The report exceeds the total budget.')
-    return { inferenceCalls: usage.inferenceCalls, measuredCalls, unusableCalls, unresolvedChoiceDigests }
+    return { inferenceCalls: usage.inferenceCalls, measuredCalls, unusableCalls, unresolvedChoiceDigests, failureCounts }
   }
   return { call, decision, finish }
 }

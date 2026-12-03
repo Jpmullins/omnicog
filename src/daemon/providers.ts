@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import type { RouteUnavailable } from '../kernel/events.js'
+import type { InferenceFailure, RouteUnavailable } from '../kernel/events.js'
 import { providerSchema } from '../shared/protocol.js'
 import type { Discovery, Provider, ProviderModel, ProviderRoute } from '../shared/protocol.js'
 
@@ -42,6 +42,7 @@ function modelHeaders(kind: Provider['kind'], key?: string): Record<string, stri
 class ProviderStatusError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
+class InvalidProviderResponse extends Error {}
 
 const outageStatuses = new Set([429, 500, 502, 503, 504, 529])
 const connectionFailures = new Set(['ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_SOCKET'])
@@ -54,6 +55,19 @@ export function meteredRouteUnavailable(error: unknown): RouteUnavailable | unde
   if (typeof code === 'string' && connectionFailures.has(code)) return 'connection'
 }
 
+export function meteredFailure(error: unknown): InferenceFailure {
+  if (error instanceof ProviderStatusError) {
+    if (error.status >= 300 && error.status <= 599) return { kind: 'provider-http', status: error.status }
+    return { kind: 'invalid-provider-response' }
+  }
+  const unavailable = meteredRouteUnavailable(error)
+  if (unavailable === 'connection' || unavailable === 'timeout') return { kind: unavailable }
+  if (error instanceof SyntaxError || error instanceof z.ZodError || error instanceof InvalidProviderResponse) {
+    return { kind: 'invalid-provider-response' }
+  }
+  return { kind: 'execution-error' }
+}
+
 async function request(url: string, signal: AbortSignal, options: RequestInit = {}, timeoutMs = 120_000): Promise<unknown> {
   const response = await fetch(url, {
     ...options,
@@ -63,11 +77,13 @@ async function request(url: string, signal: AbortSignal, options: RequestInit = 
   if (!response.ok) {
     await response.body?.cancel()
     if (response.status === 429) throw new ProviderStatusError(response.status, 'Provider quota or rate limit reached.')
-    if (response.status === 401 || response.status === 403) throw new Error('Provider credentials or model access need attention.')
+    if (response.status === 401 || response.status === 403) {
+      throw new ProviderStatusError(response.status, 'Provider credentials or model access need attention.')
+    }
     throw new ProviderStatusError(response.status, 'Provider returned HTTP ' + response.status + '.')
   }
   const reader = response.body?.getReader()
-  if (!reader) throw new Error('The provider returned an empty response.')
+  if (!reader) throw new InvalidProviderResponse('The provider returned an empty response.')
   const decoder = new TextDecoder()
   let size = 0
   let body = ''
@@ -76,7 +92,7 @@ async function request(url: string, signal: AbortSignal, options: RequestInit = 
       const next = await reader.read()
       if (next.done) break
       size += next.value.byteLength
-      if (size > 4_000_000) throw new Error('The provider response exceeded the size limit.')
+      if (size > 4_000_000) throw new InvalidProviderResponse('The provider response exceeded the size limit.')
       body += decoder.decode(next.value, { stream: true })
     }
     return JSON.parse(body + decoder.decode())

@@ -101,6 +101,13 @@ export const forkOriginSchema = z.strictObject({
 export type ForkOrigin = z.infer<typeof forkOriginSchema>
 
 const measuredCounter = z.number().int().min(0).max(100_000_000_000)
+export const inferenceFailureSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('provider-http'), status: z.number().int().min(300).max(599) }),
+  z.strictObject({ kind: z.enum(['connection', 'timeout', 'invalid-provider-response', 'execution-error', 'missing-metering',
+    'incomplete-model-output', 'invalid-model-output', 'interrupted', 'unconfirmed-dispatch', 'budget-overrun']) }),
+])
+export type InferenceFailure = z.infer<typeof inferenceFailureSchema>
+
 export const inferenceReceiptSchema = z.strictObject({
   provider: identifier,
   model: z.string().trim().min(1).max(256),
@@ -108,6 +115,7 @@ export const inferenceReceiptSchema = z.strictObject({
   executor: z.strictObject({ instanceId: z.uuid(), taskId: z.string().min(1).max(256) }).optional(),
   requestHash: digest,
   responseHash: digest.optional(),
+  failure: inferenceFailureSchema.optional(),
   durationMs: measuredCounter,
   reasoningTokens: measuredCounter.optional(),
   cachedTokens: measuredCounter.optional(),

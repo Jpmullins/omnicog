@@ -309,6 +309,10 @@ export function reduceOrg(state: OrgState | undefined, event: OrgEvent): OrgStat
       && (event.accounting !== 'conservative' || event.receipt.responseHash || event.receipt.providerRequestId)) {
       throw new Error('A route outage requires an attempted call without a model response.')
     }
+    if (event.receipt.failure && (event.result.kind === 'report'
+      || (event.receipt.failure.kind === 'interrupted') !== (event.result.kind === 'interrupted'))) {
+      throw new Error('The inference failure diagnosis disagrees with the result.')
+    }
     if (settled.status !== 'running' || event.result.kind === 'interrupted') return settled
     if (event.result.kind === 'failure') return recordOutcome(settled, role.id, event.result)
     try {

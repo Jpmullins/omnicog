@@ -11,9 +11,11 @@ import { contentHash } from '../src/kernel/canonical.js'
 import { readJournalLines, replayJournal } from '../src/kernel/journal.js'
 import { defineOrg, zeroUsage } from '../src/kernel/spec.js'
 import { OrgLedger } from '../src/runtime/org-ledger.js'
+import { modelRouter, orgRouteSchema } from '../src/runtime/org-models.js'
 import { projectOrganization } from '../src/runtime/org-observation.js'
 import { runOrganization } from '../src/runtime/org-runner.js'
 import type { ModelRouter, RunOptions } from '../src/runtime/org-runner.js'
+import { exportInstitutionTrace } from '../src/runtime/org-trace.js'
 import { observationAt } from '../src/shared/observation.js'
 import { readSwarmRecording } from '../src/shared/recording.js'
 
@@ -206,6 +208,8 @@ test('Interrupted inference is charged conservatively and survives resume withou
   assert.deepEqual(paused.state.spent, requestLimit)
   assert.equal(paused.state.outcomes.length, 0)
   assert.deepEqual(paused.state.reserved, zeroUsage)
+  const interrupted = ledger.records('recovery').map(record => record.event).find(event => event.type === 'inference.completed')!
+  assert.deepEqual(interrupted.receipt.failure, { kind: 'interrupted' })
   const final = await runOrganization(ledger, { ...startRun(model), resume: true })
   assert.equal(final.state.decision?.verdict, 'approved')
   assert.equal(final.state.spent.inferenceCalls, 4)
@@ -226,6 +230,62 @@ test('An execution lease prevents another runtime from admitting duplicate infer
   assert.equal(ledger.acquire('recovery', 'owner-blue'), false)
   ledger.release('recovery', 'owner-red')
   assert.equal(ledger.acquire('recovery', 'owner-blue'), true)
+})
+
+test('Provider failures survive journal replay and trace export with the right budget charge', async t => {
+  const fixtures = [
+    { id: 'rate-limit', status: 429, cause: { kind: 'provider-http', status: 429 }, unavailable: 'provider-status' },
+    { id: 'unavailable', status: 503, cause: { kind: 'provider-http', status: 503 }, unavailable: 'provider-status' },
+    { id: 'rejected', status: 401, cause: { kind: 'provider-http', status: 401 } },
+    { id: 'timeout', cause: { kind: 'timeout' }, unavailable: 'timeout' },
+    { id: 'invalid-provider', cause: { kind: 'invalid-provider-response' } },
+    { id: 'missing-usage', cause: { kind: 'missing-metering' } },
+    { id: 'incomplete', cause: { kind: 'incomplete-model-output' }, measured: true },
+    { id: 'invalid-output', cause: { kind: 'invalid-model-output' }, measured: true },
+  ]
+  const sentinel = 'private-provider-text'
+  const server = createServer((request, response) => {
+    request.resume()
+    const fixture = fixtures.find(item => request.url === '/' + item.id + '/chat/completions')!
+    if (fixture.id === 'timeout') return
+    if (fixture.status || fixture.id === 'invalid-provider') {
+      response.writeHead(fixture.status ?? 200).end(sentinel)
+      return
+    }
+    response.end(JSON.stringify({
+      choices: [{ message: { content: sentinel }, finish_reason: fixture.id === 'incomplete' ? 'length' : 'stop' }],
+      ...(fixture.measured && { usage: { prompt_tokens: 20, completion_tokens: 4 } }),
+    }))
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const ledger = new OrgLedger(':memory:')
+  t.after(() => ledger.close())
+
+  for (const fixture of fixtures) {
+    const route = orgRouteSchema.parse({ id: 'local', kind: 'compatible',
+      endpoint: `http://127.0.0.1:${address.port}/${fixture.id}`, timeoutMs: fixture.id === 'timeout' ? 100 : 5_000,
+      inputMicrosPerMillion: 0, outputMicrosPerMillion: 0, maxInputTokens: 6_000, maxOutputTokens: 128 })
+    const model = modelRouter([route], spec.roles, {})
+    const final = await runOrganization(ledger, { ...startRun(model), run: fixture.id })
+    const raw = ledger.export(fixture.id, final.head.hash)
+    const records = ledger.records(fixture.id, final.head.hash)
+    const events = records.map(record => record.event)
+    const reservation = events.find(event => event.type === 'budget.reserved')!
+    const inference = events.find(event => event.type === 'inference.completed')!
+    assert.deepEqual(inference.receipt.failure, fixture.cause)
+    assert.equal(inference.accounting, fixture.measured ? 'measured' : 'conservative')
+    assert.deepEqual(inference.usage, fixture.measured
+      ? { ...zeroUsage, inputTokens: 20, outputTokens: 4, inferenceCalls: 1 } : reservation.limit)
+    assert.equal(inference.result.kind, 'failure')
+    assert.equal(inference.result.unavailable, fixture.unavailable)
+    const trace = JSON.stringify(exportInstitutionTrace(records, final.head.hash))
+    assert.ok(trace.includes(fixture.cause.kind))
+    assert.equal(trace.includes('http.response.status_code'), Boolean(fixture.status))
+    assert.ok(!raw.includes(sentinel) && !trace.includes(sentinel))
+  }
 })
 
 test('Metered adapters preserve provider accounting for cached and reasoning tokens', async t => {

@@ -49,4 +49,6 @@ The single-agent screen qualified with 0 of 6 correct commitments in cycle one a
 
 Verified memory changed mean cumulative regret by +0.50 versus ordinary retrieval (paired 95% episode interval −27.76 to 27.75) and by −19.25 versus disabled memory (−47.75 to 7.26). Both intervals span zero. The adaptation comparisons between the first and last same-model windows also span zero. These estimates include the registered penalties for the serving failures.
 
+The current replay classifies the 858 historical calls as `unclassified`. New runs can record an HTTP status, timeout, connection failure, missing token accounting, unusable model output, or an unconfirmed dispatch recovered from a checkpoint. The archived npm receipts give no basis for assigning those outcomes retroactively.
+
 Verified memory withheld superseded ranges in all 27 cycles where ordinary retrieval carried an earlier opposing declaration. In those cycles, the model still made 7 wrong commitments with verified memory, compared with 6 under retrieval and 5 with memory disabled. The episode-level rare-error subset contained four cases. One verified-memory error gave a one-sided 95% upper bound of 75.1%, above the 2% target. The eight holdout packages and the unmetered model period limit the precision of this comparison.

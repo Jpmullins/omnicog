@@ -1019,6 +1019,7 @@ assert.deepEqual(npmMemoryReplay.earlyAccuracy, [0, 0.5])
 assert.equal(npmMemoryReplay.inferenceCalls, 7212)
 assert.equal(npmMemoryReplay.measuredCalls, 6354)
 assert.equal(npmMemoryReplay.unusableCalls, 858)
+assert.deepEqual(npmMemoryReplay.failureCounts, { unclassified: 858 })
 assert.equal(npmMemoryReplay.unresolvedChoiceDigests, 0)
 const npmMemoryCalls = [...npmMemoryResult.calibration.flatMap(row => row.decisions.map(item => item.decision)),
   ...npmMemoryResult.holdout.flatMap(row => row.cycles.flatMap(cycle => Object.values(cycle.arms).flatMap(arm => [...arm.drafts, arm.decision])))]

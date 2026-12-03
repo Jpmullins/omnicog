@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { modelJson } from '../daemon/providers.js'
+import { meteredFailure, modelJson } from '../daemon/providers.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { usageKeys, usageSchema, zeroUsage } from '../kernel/spec.js'
 import type { Usage } from '../kernel/spec.js'
@@ -142,7 +142,7 @@ export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortS
     const call = route(system, prompt, choices ? { choices } : undefined)
     const assignment = stage.modelRevision ? { route: stage.route.id, model: stage.model, revision: stage.modelRevision } : undefined
     const reservation = { usage: call.limit, measured: false, requestHash: call.requestHash, ...(assignment && { assignment }) }
-    if (active.aborted) return { ...reservation, usage: { ...zeroUsage } }
+    if (active.aborted) return { ...reservation, usage: { ...zeroUsage }, failure: { kind: 'interrupted' } }
     if (checkpoint) {
       if (!slot) throw new Error('A saved memory call needs a unique slot.')
       const recorded = checkpoint.reserve(slot, reservation)
@@ -155,22 +155,27 @@ export function createMemoryDecisionRunner(policy: RequestPolicy, signal: AbortS
     let responseHash: string | undefined
     let providerRequestId: string | undefined
     let judgment: Judgment | undefined
+    let failure: MemoryCallReceipt['failure']
     let measured = false
     try {
       const result = await call.execute(active)
       const providerUsage = usageSchema.safeParse(result.usage)
       providerRequestId = result.providerRequestId
       responseHash = contentHash(result.text)
-      if (providerUsage.success) {
+      if (!providerUsage.success) failure = { kind: 'missing-metering' }
+      else {
         usage = providerUsage.data
         measured = true
-        if (over(usage, call.limit)) stop.abort()
-        else if (result.complete) judgment = parseMemoryJudgment(policy.choiceDecoding, result.text, actionMap)
+        if (over(usage, call.limit)) {
+          failure = { kind: 'budget-overrun' }
+          stop.abort()
+        } else if (!result.complete) failure = { kind: 'incomplete-model-output' }
+        else judgment = parseMemoryJudgment(policy.choiceDecoding, result.text, actionMap)
       }
-    } catch {
-      // A failed call keeps measured usage or its full reservation.
+    } catch (error) {
+      failure = responseHash ? { kind: 'invalid-model-output' } : active.aborted ? { kind: 'interrupted' } : meteredFailure(error)
     }
-    const receipt = { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment,
+    const receipt = { usage, measured, responseHash, providerRequestId, requestHash: call.requestHash, judgment, failure,
       ...(assignment && { assignment }) }
     if (checkpoint && slot) checkpoint.settle(slot, receipt, over(usage, call.limit))
     add(used, receipt.usage)

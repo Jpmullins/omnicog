@@ -138,6 +138,8 @@ The server lists the granted IDs and digests, verifies closed journals for inspe
 
 Run `org trace --archive events.jsonl --head <digest> --report trace.json` to create an OTLP/JSON trace locally. The root span records the journal head and run disposition. Model spans record measured usage, model and route, request and response digests, and paired worker IDs where available. Timestamps come from the journal and recorded wall-clock duration. The trace contains no artifact content, prompts, model reports, or operator rationale. [OTLP encoding](https://opentelemetry.io/docs/specs/otlp/) · [GenAI attributes](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/)
 
+On failed inference, new receipts carry `omnicog.receipt.failure` in the trace and `http.response.status_code` when a model provider returned an HTTP error. The failure code distinguishes request failures, missing usage, and unusable model reports without retaining provider error text. A measured failed response keeps its actual token charge. An attempted call without trustworthy usage keeps its full reservation.
+
 ## Charter and benchmark manifests
 
 Run `org charters` to list the Living Research Institute, Living Codebase Guild, and Persistent Operations Council. Pass `--input charter-plan.json --report spec.json` to bind a template to specific models. A charter plan contains `version`, `archetype`, `bindings` keyed by the listed role IDs, and `budget`. Each binding supplies `route`, `model`, and `family`. Include the resulting spec in a normal institutional run configuration.

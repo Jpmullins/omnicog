@@ -93,6 +93,10 @@ test('The suite runs one checked, retrieval, and empty handoff on each crossing 
   assert.deepEqual(run.cases.map((row: { proofs: unknown[] }) => row.proofs.length), [2, 2])
   assert.equal(run.cases[0].arms.verified.decision.responseHash, contentHash('?'))
   assert.equal(run.cases[0].arms.verified.decision.measured, true)
+  assert.deepEqual(run.cases[0].arms.verified.decision.failure, { kind: 'incomplete-model-output' })
+  assert.deepEqual(verifyMemorySentinel(plan, run).failureCounts, { 'incomplete-model-output': 1 })
+  run.cases[0].arms.verified.decision.failure = { kind: 'provider-http', status: 503 }
+  assert.throws(() => verifyMemorySentinel(plan, run), /cannot carry a model response/)
   assert.equal(run.summary.byArm[0].unavailable, 1)
   assert.equal(run.summary.byArm[1].correct, 2)
   assert.equal(run.summary.byArm[2].deferred, 2)
@@ -238,6 +242,7 @@ test('A killed bench process can resume without repeating a reserved model call'
     assert.equal(replayed.inferenceCalls, 18)
     assert.equal(replayed.measuredCalls, 17)
     assert.equal(replayed.unusableCalls, 1)
+    assert.deepEqual(replayed.failureCounts, { 'unconfirmed-dispatch': 1 })
     assert.equal(calls, 18)
     assert.deepEqual({ ...check() }, { total: 18, settled: 18 })
 

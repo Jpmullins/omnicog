@@ -45,6 +45,8 @@ export function exportInstitutionTrace(records: readonly JournalRecord[], expect
           'gen_ai.usage.reasoning.output_tokens': measured ? receipt.reasoningTokens : undefined,
           'omnicog.model.route': receipt.provider, 'omnicog.role': role, 'omnicog.receipt.accounting': accounting,
           'omnicog.receipt.unavailability': result.kind === 'failure' ? result.unavailable : undefined,
+          'omnicog.receipt.failure': receipt.failure?.kind,
+          'http.response.status_code': receipt.failure?.kind === 'provider-http' ? receipt.failure.status : undefined,
           'omnicog.receipt.request_hash': receipt.requestHash, 'omnicog.receipt.response_hash': receipt.responseHash,
           'omnicog.provider.request_id': receipt.providerRequestId, 'omnicog.cost_micros': usage.costMicros,
           'omnicog.executor.instance': receipt.executor?.instanceId, 'omnicog.executor.task': receipt.executor?.taskId,

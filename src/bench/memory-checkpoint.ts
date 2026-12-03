@@ -98,9 +98,10 @@ export class MemoryCheckpoint {
       }
       if (previous.owner === this.lease.owner) throw new Error('The memory call is already in flight.')
       // A former owner might have dispatched the request. Retain the full charge and abstain.
+      const recovered: MemoryCallReceipt = { ...reservation, failure: { kind: 'unconfirmed-dispatch' } }
       this.database.prepare('UPDATE memory_calls SET receipt = ?, receipt_hash = ? WHERE slot = ?')
-        .run(JSON.stringify(reservation), hashJson(reservation), slot)
-      return reservation
+        .run(JSON.stringify(recovered), hashJson(recovered), slot)
+      return recovered
     })
   }
 

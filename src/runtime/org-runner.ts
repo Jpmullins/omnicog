@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { meteredRouteUnavailable, modelJson } from '../daemon/providers.js'
+import { meteredFailure, meteredRouteUnavailable, modelJson } from '../daemon/providers.js'
 import { contentHash, hashJson } from '../kernel/canonical.js'
 import { submissionSchema } from '../kernel/events.js'
 import type { CompilationReceipt, EvidenceReceipt, InferenceReceipt, MemoryFact, OrgEvent, ReorganizationPlan } from '../kernel/events.js'
@@ -77,11 +77,13 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
     let response: ModelOutput | undefined
     let accounting: InferenceFinished['accounting'] = 'conservative'
     let usage = call.limit
+    let failure: InferenceReceipt['failure']
     let result: InferenceFinished['result'] = { kind: 'failure', reason: 'The model call did not provide a usable response.' }
     if (signal.aborted) {
       accounting = 'unstarted'
       usage = { ...zeroUsage }
       result = { kind: 'interrupted' }
+      failure = { kind: 'interrupted' }
     } else {
       try {
         response = await call.execute(signal)
@@ -92,15 +94,21 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
         }
         if (signal.aborted) {
           result = { kind: 'interrupted' }
+          failure = { kind: 'interrupted' }
         } else if (accounting === 'conservative') {
           result = { kind: 'failure', reason: 'The model route did not report usable token accounting.' }
+          failure = { kind: 'missing-metering' }
         } else if (response.complete) {
           const submission = submissionSchema.parse(modelJson(response.text))
           result = { kind: 'report', submission }
-        }
+        } else failure = { kind: 'incomplete-model-output' }
       } catch (error) {
-        if (signal.aborted) result = { kind: 'interrupted' }
-        else if (!response) {
+        if (signal.aborted) {
+          result = { kind: 'interrupted' }
+          failure = { kind: 'interrupted' }
+        } else if (response) failure = { kind: 'invalid-model-output' }
+        else {
+          failure = meteredFailure(error)
           const unavailable = meteredRouteUnavailable(error)
           if (unavailable) result = { kind: 'failure', unavailable, reason: 'The assigned model route was unavailable.' }
         }
@@ -109,7 +117,7 @@ export async function runOrganization(ledger: OrgLedger, options: RunOptions): P
     const receipt: InferenceReceipt = {
       provider: role.route, model: role.model, requestHash: call.requestHash,
       providerRequestId: response?.providerRequestId, responseHash: response && contentHash(response.text),
-      executor: response?.executor,
+      executor: response?.executor, failure,
       durationMs: Math.round(performance.now() - started), reasoningTokens: response?.reasoningTokens, cachedTokens: response?.cachedTokens,
     }
     commit({ type: 'inference.completed', id: request, accounting, usage, receipt, result })
